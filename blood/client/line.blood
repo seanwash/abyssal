@@ -1,0 +1,135 @@
+/// The line to a buddy: a WebSocket to the server, which runs the dive for both of you. Your own
+/// diver swims at once and is corrected when the server answers. Everyone else is drawn a moment
+/// behind the server, between two of its reports, so they move smoothly however unevenly those come.
+namespace client
+
+pub extern service Wire {
+    /// Asks for a seat in this party's dive. The page answers through `abyssal_hear` or `abyssal_hung_up`.
+    fn call(party: [u8]) -> () = "wire_call";
+    fn send(bytes: [u8]) -> () = "wire_send";
+    /// Puts this page's address, which is the invitation, on the clipboard.
+    fn copy_address() -> () = "wire_copy_address";
+}
+
+/// Seconds behind the server that others are drawn: a little over two of its steps.
+const BEHIND: f64 = 0.08
+/// Inputs kept to swim again after a correction, four seconds of them.
+const KEPT: u64 = 120
+
+/// Where everyone but you was at one of the server's steps.
+@derive(Copy) struct Report { clock: f64, divers: [rules.Body; 2], ling: rules.Body }
+
+pub struct Line {
+    pub party: str
+    /// Whether the server has given you a seat.
+    pub open: bool
+    /// Seconds until it calls again, and how long it waits after the next failure.
+    wait: f64
+    patience: f64
+    step: u32
+    sent: Vec<rules.Input>
+    reports: Vec<Report>
+    /// The dive's clock as drawn.
+    pub clock: f64
+    /// How far your diver is drawn from where the server's answer puts them, fading to nothing.
+    pub slip: rules.P3
+}
+
+pub fn Line.new(party: str) -> Line {
+    Line { party: party.clone(), open: false, wait: 0.0, patience: 1.0, step: 0, sent: [], reports: [], clock: 0.0, slip: rules.P3.ZERO }
+}
+
+/// Keeps calling until the server answers, less often each time, and moves the drawn clock on.
+pub fn Line.tend(mut l: Line, dt: f64) needs { Wire } {
+    l.slip = l.slip.times(std.f64.exp(-12.0 * dt))
+    if l.open {
+        l.clock += dt
+        if l.reports.len() > 0 {
+            let goal = l.reports[l.reports.len() - 1].clock - BEHIND
+            // A long gap is skipped. A small one is made up by running a little fast or slow.
+            if (goal - l.clock).abs() > 0.5 { l.clock = goal } else { l.clock += (goal - l.clock) * (1.0 - std.f64.exp(-3.0 * dt)) }
+        }
+        return
+    }
+    if l.party.len() == 0 { return }
+    l.wait -= dt
+    if l.wait <= 0.0 {
+        l.wait = 1.0e9
+        Wire.call(std.bytes.of_str(l.party))
+    }
+}
+
+pub fn Line.hang_up(mut l: Line) {
+    l.open = false
+    l.wait = l.patience
+    l.patience = std.f64.min(l.patience * 2.0, 8.0)
+    l.sent.clear()
+    l.reports.clear()
+}
+
+/// Sends a step of your keys and returns it, to swim by at once.
+pub fn Line.say(mut l: Line, stroke: rules.Stroke, again: bool, swap: bool) -> rules.Input needs { Wire } {
+    l.step += 1
+    let input = rules.Input { step: l.step, stroke: stroke.packed(), again, swap }
+    Wire.send(input.write())
+    l.sent.push(input)
+    if l.sent.len() > KEPT { l.sent = later(l.sent, l.step - KEPT.to_u32()) }
+    input
+}
+
+fn later(sent: [rules.Input], step: u32) -> Vec<rules.Input> {
+    let out: Vec<rules.Input> = []
+    for i in sent { if i.step > step { out.push(i) } }
+    out
+}
+
+/// Notes on their way to the server, which it has not judged yet.
+pub fn Line.notes(l: Line) -> u64 {
+    let n: u64 = 0
+    for i in l.sent { if i.stroke.beat != rules.Beat.Rest { n += 1 } }
+    n
+}
+
+/// Takes in the server's report, just read into `d`: swims your unanswered steps again from where
+/// it says you are, and keeps where the others were. `before` is where you had yourself.
+pub fn Line.settle(mut l: Line, mut d: rules.Dive, reef: rules.Reef, told: rules.Told, before: rules.Body) {
+    if !l.open {
+        l.open = true
+        l.patience = 1.0
+        l.step = told.used
+        l.sent.clear()
+        l.reports.clear()
+        l.clock = d.clock - BEHIND
+    }
+    l.sent = later(l.sent, told.used)
+    let me = told.seat
+    for i in l.sent { d.move_diver(reef, me, i.stroke, i.step.to_f64() * rules.DT) }
+    let off = before.at.less(d.divers[me].body.at)
+    // Further than a stumble means the dive began again: go straight there.
+    l.slip = if off.length() > 3.0 { rules.P3.ZERO } else { l.slip.plus(off) }
+    if l.reports.len() > 12 {
+        let kept: Vec<Report> = []
+        for i in l.reports.len() - 8..l.reports.len() { kept.push(l.reports[i]) }
+        l.reports = kept
+    }
+    l.reports.push(Report { clock: d.clock, divers: [d.divers[0].body, d.divers[1].body], ling: d.ling.body })
+}
+
+/// Where both divers and the lingcod were at the drawn clock. Your own place here is not used.
+pub fn Line.others(l: Line) -> Option<[rules.Body; 3]> {
+    if l.reports.len() == 0 { return .None }
+    let b = l.reports[l.reports.len() - 1]
+    let a = b
+    let i = l.reports.len() - 1
+    while i > 0 && b.clock > l.clock {
+        a = l.reports[i - 1]
+        if a.clock <= l.clock { break }
+        b = a
+        i -= 1
+    }
+    let k = if b.clock > a.clock { std.f64.clamp((l.clock - a.clock) / (b.clock - a.clock), 0.0, 1.0) } else { 1.0 }
+    .Some([leap(a.divers[0], b.divers[0], k), leap(a.divers[1], b.divers[1], k), leap(a.ling, b.ling, k)])
+}
+
+/// Between two bodies, unless they are too far apart to have swum it.
+fn leap(a: rules.Body, b: rules.Body, k: f64) -> rules.Body { if a.at.dist(b.at) > 3.0 { b } else { between(a, b, k) } }

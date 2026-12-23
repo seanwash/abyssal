@@ -19,6 +19,7 @@ struct Game {
     humming: Option<u64>
     coiling: bool
     dive: rules.Dive
+    line: Line
     /// The seat you dive in.
     me: u64
     /// Bodies as they were a step ago, to draw between: both divers, then the lingcod.
@@ -46,6 +47,7 @@ fn option(query: str, name: str) -> Option<str> {
 /// Opens the dive, given the plate's two fonts. `query` is the page address's: `quality` pins the
 /// share of the screen's rows that are drawn, which otherwise follows how fast frames come, and
 /// `at` starts you elsewhere on the chart, such as `at=40,5,-8`, and `calm=ring` calms by holding.
+/// `party` is the dive to share. Without it, or starting elsewhere, you dive alone.
 @export("abyssal_open")
 pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker } {
     let asked = std.text.from_utf8_slice(query) ?? ""
@@ -76,6 +78,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker 
         fish: Fish.new(dive.ling)
         was: [start, dive.divers[1].body, dive.ling.body]
         reef, areas, scenery, forest, dive, view
+        line: Line.new(if option(asked, "at").is_some() { "" } else { option(asked, "party") ?? "" })
         me: 0
         pinned: pinned.is_some()
         plankton: Plankton.new()
@@ -111,9 +114,46 @@ pub fn release_keys(game: u64) { std.hot.with_box_mut<Game, ()>(game, { mut g =>
         g.taps.press(false)
     }) }
 
+/// The server's report arrived.
+@export("abyssal_hear")
+pub fn hear_server(game: u64, bytes: [u8]) needs { Speaker } {
+    let .Some(g) = std.hot.try_box_take<Game>(game) else { return }
+    defer { std.hot.box_put<Game>(game, move g) }
+    let before = g.dive.divers[g.me]
+    let calming = g.dive.calming
+    let fresh = !g.line.open
+    let .Some(told) = g.dive.read(bytes) else { return }
+    g.me = told.seat
+    g.line.settle(mut g.dive, g.reef, told, if fresh { g.dive.divers[g.me].body } else { before.body })
+    if fresh {
+        g.was[g.me] = g.dive.divers[g.me].body
+        g.focus = to_v3(g.was[g.me].at)
+    } else {
+        // The step before moves with the correction, so the drawn diver does not jump.
+        let shift = g.dive.divers[g.me].body.at.less(before.body.at)
+        g.was[g.me].at = g.was[g.me].at.plus(shift)
+        g.dive.divers[g.me].stroke = before.stroke
+    }
+    if calming != g.dive.calming { g.tell_calming() }
+    g.hear()
+}
+
+/// The server hung up, or never answered. You dive on alone from where you are.
+@export("abyssal_hung_up")
+pub fn hung_up(game: u64) {
+    std.hot.with_box_mut<Game, ()>(game, { mut g =>
+        if g.line.open {
+            g.dive.divers[1 - g.me].here = false
+            g.was = [g.dive.divers[0].body, g.dive.divers[1].body, g.dive.ling.body]
+            g.hud.tell("The line to the surface went quiet. You dive on alone.", ALARM, 4.0)
+        }
+        g.line.hang_up()
+    })
+}
+
 /// Draws a frame `w` by `h` screen dots, `dot` of them to one of the page's pixels.
 @export("abyssal_frame")
-pub fn frame(game: u64, seconds: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speaker } {
+pub fn frame(game: u64, seconds: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speaker, Wire } {
     let .Some(g) = std.hot.try_box_take<Game>(game) else { return }
     defer { std.hot.box_put<Game>(game, move g) }
     let dt = std.f32.clamp(seconds, 0.0, 0.1)
@@ -122,31 +162,46 @@ pub fn frame(game: u64, seconds: f32, w: u32, h: u32, dot: f32) needs { Gpu, Spe
     g.tune_quality(seconds)
 }
 
-fn Game.simulate(mut g: Game, dt: f32) needs { Speaker } {
+fn Game.tell_calming(mut g: Game) {
+    g.hud.tell(if g.dive.calming == rules.Calming.Song { "Calming by song: tap and hold [Space] to play it back." } else { "Calming by the ring: stay close and hold [Space]." }, PAPER, 4.0)
+}
+
+fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
     if g.keys.mute {
         g.muted = !g.muted
         Speaker.mute(g.muted)
     }
-    if g.keys.swap {
-        g.dive.calming = if g.dive.calming == rules.Calming.Song { rules.Calming.Ring } else { rules.Calming.Song }
-        g.hud.tell(if g.dive.calming == rules.Calming.Song { "Calming by song: tap and hold [Space] to play it back." } else { "Calming by the ring: stay close and hold [Space]." }, PAPER, 4.0)
-    }
-    g.taps.step(dt)
-    g.play_keys()
-    if g.keys.again && g.dive.ling.is_calm() {
-        g.dive.restart(true)
-        g.hear()
+    if g.keys.invite && g.line.open {
+        Wire.copy_address()
+        g.hud.tell("Copied this dive's address. Send it to your buddy.", PAPER, 4.0)
     }
     g.keys.mute = false
-    g.keys.again = false
-    g.keys.swap = false
+    g.keys.invite = false
+    g.line.tend(dt.to_f64())
+    g.taps.step(dt)
+    g.play_keys()
     g.owed += dt.to_f64()
     while g.owed >= rules.DT {
         g.owed -= rules.DT
         g.was = [g.dive.divers[0].body, g.dive.divers[1].body, g.dive.ling.body]
         let stroke = rules.Stroke { beat: g.taps.next(), ..g.keys.stroke() }
-        g.dive.step_alone(g.reef, g.me, stroke)
-        g.hear()
+        if g.line.open {
+            let input = g.line.say(stroke, g.keys.again, g.keys.swap)
+            g.dive.move_diver(g.reef, g.me, input.stroke, input.step.to_f64() * rules.DT)
+        } else {
+            if g.keys.swap {
+                g.dive.swap_calming()
+                g.tell_calming()
+            }
+            if g.keys.again && g.dive.ling.is_calm() {
+                g.dive.restart(true)
+                g.hear()
+            }
+            g.dive.step_alone(g.reef, g.me, stroke)
+            g.hear()
+        }
+        g.keys.again = false
+        g.keys.swap = false
     }
     g.hurt = std.f32.max(g.hurt - dt * 1.6, 0.0)
     g.listen()
@@ -161,7 +216,7 @@ fn Game.play_keys(mut g: Game) needs { Speaker } {
     g.taps.struck = false
     g.taps.grew = false
     if !g.singing() || !(struck || grew) { return }
-    let at = std.num.min(g.dive.ling.song.answered + (if struck { g.taps.ready.len() } else { 0 }), rules.LINGCOD_SONG.len() - 1)
+    let at = std.num.min(g.dive.ling.song.answered + g.line.notes() + (if struck { g.taps.ready.len() } else { 0 }), rules.LINGCOD_SONG.len() - 1)
     let rate = lift(rules.LINGCOD_SONG[at].pitch)
     if struck {
         Speaker.play(g.voices.bell, 0.9, rate, 0.0)
@@ -259,8 +314,14 @@ fn Game.breathe(mut g: Game, i: u64, mouth: math.Vec3, vel: math.Vec3, work: f32
 
 fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speaker } {
     let k = g.owed / rules.DT
-    let clock = g.dive.clock + g.owed
+    let clock = if g.line.open { g.line.clock } else { g.dive.clock + g.owed }
     let bodies = [between(g.was[0], g.dive.divers[0].body, k), between(g.was[1], g.dive.divers[1].body, k), between(g.was[2], g.dive.ling.body, k)]
+    if g.line.open {
+        let mine = bodies[g.me]
+        mine.at = mine.at.plus(g.line.slip)
+        if g.line.others() is .Some(seen) { bodies = seen }
+        bodies[g.me] = mine
+    }
     let me = bodies[g.me]
     let at = to_v3(me.at)
     let area = rules.area_at(g.areas, me.at.x, me.at.z)
@@ -321,6 +382,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         sub: g.areas[area].sub.clone()
         camera
         muted: g.muted
+        buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if !g.line.open && g.line.party.len() > 0 { "Diving alone: no line to the surface" } else { "" }
         link: if g.dive.calming == rules.Calming.Song { "Calming by song · [T] for the ring" } else { "Calming by the ring · [T] for the song" }
         divers: [to_v3(bodies[0].at), to_v3(bodies[1].at)]
         ling

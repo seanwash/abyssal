@@ -20,6 +20,10 @@ const meshes = [];
 const targets = [{ fb: null }];
 const utf8 = new TextDecoder();
 let wasm;
+/** The WebSocket to the party's dive, and what to do with what it brings. */
+let wire;
+let heard;
+let hungUp;
 
 const u8 = (p, n) => new Uint8Array(wasm.memory.buffer, p, n);
 const f32 = (p, n) => new Float32Array(wasm.memory.buffer, p, n);
@@ -207,6 +211,23 @@ const imports = {
     it.connect(new GainNode(ears, { gain })).connect(place).connect(master);
     it.start();
   },
+  wire_call(p, n) {
+    const at = new URL(`dive/${text(p, n)}`, location.href);
+    at.protocol = at.protocol.replace("http", "ws");
+    at.search = "";
+    wire = new WebSocket(at);
+    wire.binaryType = "arraybuffer";
+    wire.addEventListener("message", ({ data }) => heard(new Uint8Array(data)));
+    wire.addEventListener("close", () => hungUp());
+  },
+  wire_send(p, n) {
+    if (wire.readyState === WebSocket.OPEN) {
+      wire.send(u8(p, n));
+    }
+  },
+  wire_copy_address() {
+    navigator.clipboard.writeText(location.href);
+  },
   ear_mute(on) {
     master.gain.setTargetAtTime(on ? 0 : 1, ears.currentTime, 0.03);
   },
@@ -240,11 +261,22 @@ const start = async () => {
       return [at, bytes.length];
     })
   );
+  // A page opened without a party starts one, so its address is always the invitation.
+  const here = new URL(location.href);
+  if (!here.searchParams.has("party") && !here.searchParams.has("at")) {
+    here.searchParams.set("party", crypto.randomUUID().slice(0, 8));
+    history.replaceState(null, "", here);
+  }
   const game = wasm.abyssal_open(
     scratch,
     lend(location.search),
     ...fonts.flat()
   );
+  heard = (bytes) => {
+    u8(scratch, 1024).set(bytes);
+    wasm.abyssal_hear(game, scratch, bytes.length);
+  };
+  hungUp = () => wasm.abyssal_hung_up(game);
   const key = (e, down) => {
     if (ears.state === "suspended") {
       ears.resume();

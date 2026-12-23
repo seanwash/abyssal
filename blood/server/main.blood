@@ -119,12 +119,20 @@ fn Party.leave(mut p: Party, seat: u64) {
 fn Party.step(mut p: Party, reef: rules.Reef) {
     let again = false
     for i in 0u64..2 {
+        // A diver whose browser is late keeps still, and a note already played is not played twice.
+        p.dive.divers[i].stroke = rules.Stroke {}
         if !p.seated[i] { continue }
         let n: u64 = std.num.min(p.waiting[i].len(), if p.waiting[i].len() > 4 { 2 } else { 1 })
         for k in 0..n {
+            // Only the last step's note is judged, so a note ends the tick.
+            if p.dive.divers[i].stroke.beat != rules.Beat.Rest {
+                n = k
+                break
+            }
             let input = p.waiting[i][k]
             p.used[i] = input.step
             again = again || input.again
+            if input.swap { p.dive.swap_calming() }
             p.dive.move_diver(reef, i, input.stroke, input.step.to_f64() * rules.DT)
         }
         let rest: Vec<rules.Input> = []

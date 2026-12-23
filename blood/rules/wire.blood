@@ -7,7 +7,7 @@ pub const WIRE: u8 = 1
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
-@derive(Copy) pub struct Input { pub step: u32, pub stroke: Stroke, pub again: bool = false }
+@derive(Copy) pub struct Input { pub step: u32, pub stroke: Stroke, pub again: bool = false, pub swap: bool = false }
 
 /// The stroke as it survives the wire. A browser swims with this one too, so its prediction and
 /// the server's answer start from the same numbers.
@@ -16,20 +16,20 @@ fn to_i8(x: f64) -> u8 { (std.f64.round(std.f64.clamp(x, -1.0, 1.0) * 127.0) + 1
 fn from_i8(b: u8) -> f64 { (b.to_f64() - 128.0) / 127.0 }
 
 pub fn Input.write(i: Input) -> Vec<u8> {
-    let out: Vec<u8> = [WIRE, to_i8(i.stroke.x), to_i8(i.stroke.y), to_i8(i.stroke.z), (if i.stroke.act { 1u8 } else { 0 }) + (if i.again { 2u8 } else { 0 }) + beat_bits(i.stroke.beat) * 4]
+    let out: Vec<u8> = [WIRE, to_i8(i.stroke.x), to_i8(i.stroke.y), to_i8(i.stroke.z), (if i.stroke.act { 1u8 } else { 0 }) + (if i.again { 2u8 } else { 0 }) + beat_bits(i.stroke.beat) * 4 + (if i.swap { 16u8 } else { 0 })]
     out.push_u32_le(i.step)
     out
 }
 
 /// An input from bytes a browser sent, or nothing if they are not one.
 pub fn Input.read(b: [u8]) -> Option<Input> {
-    if b.len() != 9 || b[0] != WIRE || b[1] == 0 || b[2] == 0 || b[3] == 0 || b[4] > 11 { return .None }
+    if b.len() != 9 || b[0] != WIRE || b[1] == 0 || b[2] == 0 || b[3] == 0 || b[4] > 31 || b[4] & 12 == 12 { return .None }
     let x = from_i8(b[1])
     let z = from_i8(b[3])
     // A stroke longer than 1 would swim faster than anyone can.
     let long = std.f64.max(hyp2(x, z), 1.0)
     let r = std.bytes.Reader.new(b[5..])
-    .Some(Input { step: r.u32_le()?, stroke: Stroke { x: x / long, y: from_i8(b[2]), z: z / long, act: b[4] & 1 != 0, beat: beat_of(b[4] / 4) }, again: b[4] & 2 != 0 })
+    .Some(Input { step: r.u32_le()?, stroke: Stroke { x: x / long, y: from_i8(b[2]), z: z / long, act: b[4] & 1 != 0, beat: beat_of(b[4] / 4 & 3) }, again: b[4] & 2 != 0, swap: b[4] & 16 != 0 })
 }
 
 fn beat_bits(b: Beat) -> u8 { match b { .Rest => 0, .Short => 1, .Long => 2 } }

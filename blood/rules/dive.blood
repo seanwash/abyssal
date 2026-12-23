@@ -108,6 +108,9 @@ pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f
     swim(reef, mut d.divers[i].body, felt, clock, DT)
 }
 
+/// Changes how the animals are calmed, for everyone in the dive.
+pub fn Dive.swap_calming(mut d: Dive) { d.calming = if d.calming == Calming.Song { Calming.Ring } else { Calming.Song } }
+
 /// One step of everything for a lone diver.
 pub fn Dive.step_alone(mut d: Dive, reef: Reef, me: u64, stroke: Stroke) {
     d.move_diver(reef, me, stroke, d.clock)

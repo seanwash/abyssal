@@ -13,6 +13,7 @@ namespace client
     pub again: bool = false
     pub mute: bool = false
     pub swap: bool = false
+    pub invite: bool = false
 }
 
 /// Seconds the action key is down before a tap becomes a hold.
@@ -63,6 +64,7 @@ pub fn Keys.press(mut k: Keys, code: str, down: bool) -> bool {
     else if code == "KeyR" { k.again = k.again || down }
     else if code == "KeyM" { k.mute = k.mute || down }
     else if code == "KeyT" { k.swap = k.swap || down }
+    else if code == "KeyI" { k.invite = k.invite || down }
     else { return false }
     true
 }

@@ -242,6 +242,8 @@ pub struct Reading {
     pub camera: Camera
     pub muted: bool
     pub link: str
+    /// How it stands with your buddy, when there is something to say.
+    pub buddy: str
     /// Where each diver and the lingcod are drawn.
     pub divers: [math.Vec3; 2]
     pub ling: math.Vec3
@@ -265,8 +267,9 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     let deep = (std.f64.max(0.0, -me.body.at.y) * 10.0).to_u32()
     h.right("${deep / 10}.${deep % 10} m", h.w - 30.0, 66.0, Set { size: 30.0 })
     let y: f32 = 86.0
-    if r.link.len() > 0 {
-        h.right(r.link, h.w - 30.0, y, Set { size: 16.0, face: Face.Italic, ink: SOFT })
+    for words in [r.link.clone(), r.buddy.clone()] {
+        if words.len() == 0 { continue }
+        h.right(words, h.w - 30.0, y, Set { size: 16.0, face: Face.Italic, ink: SOFT })
         y += 20.0
     }
     if r.muted { h.right("Sound off · [M]", h.w - 30.0, y, Set { size: 15.0, face: Face.Italic, ink: SOFT }) }
