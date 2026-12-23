@@ -1,0 +1,76 @@
+/// What a diver can count on beside the sea lion.
+namespace rules
+
+/// The sea lion's place among the animals.
+fn Dive.sealion_at(d: Dive) -> u64 {
+    for i in 0..d.beasts.len() { if d.beasts[i].mind is .Sealion(_) { return i } }
+    999
+}
+
+/// Goes on for `seconds` with each diver held where they are.
+fn Dive.wait_beside(mut d: Dive, reef: Reef, seconds: f64) {
+    let held = [d.divers[0].body, d.divers[1].body]
+    for _i in 0..(seconds / DT).to_u64() {
+        for i in 0u64..2 { d.divers[i].body = held[i] }
+        d.fight(reef, DT)
+    }
+}
+
+test "a diver at the surface can bag what the sea lion leaves, whichever side they calmed it from" {
+    let reef = Reef.cannery_row()
+    // From the corner by the breakwater, south, west and north; the breakwater stands to the east.
+    for from in [uv(129.4, -7.5), uv(127.0, -9.5), uv(124.5, -8.5), uv(124.5, -6.0), uv(125.0, -3.5), uv(127.5, -2.5)] {
+        let d = evening(reef)
+        d.divers[0].body.at = from.at_height(-0.9)
+        d.calm_for_good(d.sealion_at(), 0)
+        // They swim up to it, and only then hold the key.
+        for step in 0..150 {
+            for l in d.haul {
+                if l.item != Item.SealionSwab { continue }
+                let to = l.at.less(d.divers[0].body.at)
+                let way = P3 { y: 0.0, ..to }.unit()
+                d.move_diver(reef, 0, if step < 110 { Stroke { x: way.x, y: 1.0, z: way.z } } else { Stroke { y: 1.0, act: true } }, d.clock)
+            }
+            d.fight(reef, DT)
+        }
+        assert d.bag(0).len() == 1
+        assert d.bag(0)[0] == Item.SealionSwab
+    }
+}
+
+test "a seizure hears no notes and keeps the diver's place in the song" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let i = d.sealion_at()
+    d.answer(i, 0, .Short)
+    assert d.beasts[i].song.answered == 1
+    d.beasts[i].mind = .Sealion(.Seize { left: BOUT, flailed: false })
+    d.answer(i, 0, .Long)
+    assert d.beasts[i].song.answered == 1
+    d.wait_beside(reef, BOUT + 0.1)
+    d.answer(i, 0, .Long)
+    assert d.beasts[i].song.answered == 2
+}
+
+test "a seizure winds a diver right beside the sea lion once, and no one farther off" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let i = d.sealion_at()
+    // Too deep to breathe at the surface, so air only falls.
+    d.divers[0].body.at = LEDGE.at_height(-1.7)
+    d.divers[1].body.at = uv(LEDGE.u - 4.0, LEDGE.v).at_height(-1.7)
+    d.beasts[i].mind = .Sealion(.Seize { left: BOUT, flailed: false })
+    d.wait_beside(reef, BOUT)
+    let apart = d.divers[1].air - d.divers[0].air
+    assert (apart - FLAIL_AIR).abs() < 0.001
+}
+
+test "a finished song holds the sea lion's next seizure off" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let i = d.sealion_at()
+    d.beasts[i].mind = .Sealion(.Rest { left: 0.1 })
+    for n in sealion_song() { d.answer(i, 0, n.beat) }
+    d.wait_beside(reef, HELD_OFF - 0.1)
+    assert !d.beasts[i].busy()
+}

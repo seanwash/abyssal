@@ -275,17 +275,17 @@ fn Game.play_keys(mut g: Game) needs { Speaker } {
     if grew { Speaker.play(g.voices.swell, 0.9, rate, 0.0) }
 }
 
-/// How loud a sound at `at` is to the diver, and on which side.
-fn Game.heard(g: Game, at: rules.P3) -> (f32, f32) {
+/// How loud a sound at `at` that carries `far` metres is to the diver, and on which side.
+fn Game.heard(g: Game, at: rules.P3, far: f64) -> (f32, f32) {
     let to = at.less(g.dive.divers[g.me].body.at)
-    (std.f64.clamp(1.15 - to.length() / 16.0, 0.0, 1.0).to_f32(), std.f64.clamp((to.x - to.z) * 0.09, -0.8, 0.8).to_f32())
+    (std.f64.clamp(1.15 - to.length() / far, 0.0, 1.0).to_f32(), std.f64.clamp((to.x - to.z) * 0.09, -0.8, 0.8).to_f32())
 }
 
 /// Sounds what the animals are doing, each as loud as it is near.
 fn Game.listen(mut g: Game) needs { Speaker } {
     for i in 0..g.creatures.len() {
         let b = g.dive.beasts[i]
-        let (loud, side) = g.heard(b.body.at)
+        let (loud, side) = g.heard(b.body.at, g.creatures[i].voice.carries)
         g.creatures[i].sing(b, loud, side)
         if g.creatures[i].came_out(b) { g.hud.tell(words_of(b).found, ALARM, 4.0) }
     }
@@ -458,7 +458,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         beasts.push(to_v3(body.at))
         movers.push(Mover { at: to_v3(body.at), vel: to_v3(body.vel), r: (b.nature().hull.r * 1.1).to_f32() })
         g.creatures[i].step(b, beasts[i], dt)
-        g.flesh.creature(g.creatures[i])
+        // Chrome waits a frame for every 16 MB of shapes it is sent, so only bodies on screen are sent.
+        if camera.sees(beasts[i], 4.0) { g.flesh.creature(g.creatures[i]) }
     }
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
     let named: Vec<u64> = []
@@ -501,6 +502,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         clock: clock.to_f32()
         diver: at
         beast: match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) }
+        ashore: match near { .Some(i) => g.dive.beasts[i].nature().ashore, .None => false }
         buddy: if g.dive.divers[other].here && !g.dive.divers[other].aboard { .Some(to_v3(bodies[other].at)) } else { .None }
         buddy_lamp: lamps[other]
         mood: g.mood

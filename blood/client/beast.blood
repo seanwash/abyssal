@@ -38,10 +38,12 @@ pub fn Health.glow(h: Health, flare: f32) -> math.Vec3 {
     /// Its notes, sounded at D3 and lifted to pitch as they play.
     pub hum_short: u32
     pub hum_long: u32
-    /// Its strike winding up.
+    /// Its strike winding up, or its seizure.
     pub winding: u32
     /// Its song played whole, for when it is calmed for good.
     pub calmed: u32
+    /// Metres its voice carries.
+    pub carries: f64 = 16.0
 }
 
 /// What the plate says about an animal.

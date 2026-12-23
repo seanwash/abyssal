@@ -287,3 +287,25 @@ test "near a medic the cabezon is slower to rouse, and a wrong note does not jar
     assert flush[0] > JARS
     assert flush[1] > 0.0 && flush[1] < 0.03
 }
+
+test "mid-seizure the sea lion takes a ping but never a harpoon, and a medic keeps its calm" {
+    let reef = Reef.cannery_row()
+    for kit in Kit.values() {
+        let d = party(reef, kit, if kit == .Sonar { .Medic } else { .Sonar })
+        let i = d.sealion_at()
+        d.divers[0].body.at = d.beasts[i].body.at.plus(P3 { x: -3.5, y: -0.8, z: 0.0 })
+        d.beasts[i].meter = 0.5
+        d.beasts[i].mind = .Sealion(.Seize { left: BOUT, flailed: false })
+        assert d.target(0) is .Calm { .. }
+        let been = d.tap_key(reef, 0)
+        for e in been { assert !(e is Event.Turned { .. }) }
+        assert d.beasts[i].busy()
+        assert d.beasts[i].body.at.dist(d.beasts[i].home) < 0.001
+        assert (d.beasts[i].song.answered == 2) == (kit == .Sonar)
+        assert (d.divers[0].reload > 0.0) == (kit == .Sonar)
+        if kit == .Medic {
+            d.wait_beside(reef, 2.0)
+            assert d.beasts[i].meter == 0.5
+        }
+    }
+}

@@ -22,6 +22,7 @@ namespace rules
     NitrateAnchovy3,
     LingcodSwab,
     CabezonSwab,
+    SealionSwab,
     Ammonite,
 }
 
@@ -87,11 +88,15 @@ pub fn Item.facts(i: Item) -> Facts {
         }
         .LingcodSwab => Facts {
             latin: "Ophiodon elongatus, mucus", name: "Swab from the calmed lingcod", rank: .Sample
-            note: "Taken once it settled. A lab can test it for domoic acid, the bloom toxin that sends sea lions into seizures."
+            note: "Taken once it settled. No wound and no parasite."
         }
         .CabezonSwab => Facts {
             latin: "Scorpaenichthys marmoratus, mucus", name: "Swab from the calmed cabezon", rank: .Sample
             note: "Taken once it settled. The inside of its mouth is turquoise, as it is in every cabezon, and its eggs are poison to anything that eats them."
+        }
+        .SealionSwab => Facts {
+            latin: "Zalophus californianus, serum", name: "Blood serum from the sick sea lion", rank: .Sample
+            note: "Well fed and unhurt, yet seizing, its head weaving side to side. Its serum holds domoic acid, which attacks the nerves."
         }
         .Ammonite => Facts {
             latin: "Ammonoidea", name: "Ammonite, out of place", rank: .Evidence, pry: true
