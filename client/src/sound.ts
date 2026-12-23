@@ -155,6 +155,15 @@ export const sound = {
     tone("triangle", 2100, 1700, 0.09, 0.16 * v);
     hiss("highpass", 5200, 0.05, 0.12 * v);
   },
+  /** A sonar ping: a clean high blip and its echo. */
+  ping(v = 1) {
+    tone("sine", 1480, 1400, 0.25, 0.14 * v, 0, 0.003);
+    tone("sine", 1480, 1400, 0.4, 0.05 * v, 0.32, 0.003);
+  },
+  /** A medic passing air: a soft rush of bubbles. */
+  shared(v = 1) {
+    hiss("bandpass", 1600, 0.5, 0.18 * v);
+  },
   calmed(v = 1) {
     for (const [i, f] of [523.25, 659.25, 783.99, 1046.5].entries()) {
       tone("sine", f, f, 1.6, 0.13 * v, i * 0.09, 0.03);

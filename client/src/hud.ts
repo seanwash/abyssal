@@ -4,11 +4,12 @@ import { AIR_MAX, reachDistance } from "../../shared/arena";
 import type { FightTable, Fx, Target } from "../../shared/arena";
 import { SUITS } from "../../shared/constants";
 import { SPECIES } from "../../shared/creatures";
+import { canHarpoon, canPing, KITS, isKit } from "../../shared/kits";
 import type { Area, Level } from "../../shared/level";
 import { BAG_SLOTS } from "../../shared/loot/haul";
 import { ITEMS } from "../../shared/loot/items";
 import { BOT_ID } from "../../shared/protocol";
-import { bold, KEY_NAMES, KEYS, presses } from "./keys";
+import { bold, KEY_NAMES, KEYS, presses, withKeys } from "./keys";
 import { Menu } from "./menu/menu";
 import type {
   CreatureSnapshot,
@@ -39,13 +40,6 @@ const BUDDY = bold(KEYS.buddy.name);
 const LONG_NEWS = new Set<Fx["k"]>(["clear", "checkpoint", "pried", "reset"]);
 /** Seconds an area's guide fills an empty caption after a diver swims in. */
 const GUIDE_SECONDS = 14;
-
-/** A zone's guide with each `{action}` replaced by the key the game binds to it, so it follows the controls. */
-const withKeys = (text: string) =>
-  text.replaceAll(/\{(?<what>[a-z]+)\}/gu, (all, what: string) => {
-    const key = KEY_NAMES[what];
-    return key ? bold(key) : all;
-  });
 
 const el = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -210,11 +204,43 @@ const closerAct = (me: DiverSnapshot, c: CreatureSnapshot) => {
   return `Swim closer to calm <span class="dist">${gap.toFixed(1)} m</span>`;
 };
 
+/** The nearest machine still in the fight within a few metres, if any. */
+const nearestMachine = (creatures: CreatureSnapshot[], me: DiverSnapshot) =>
+  creatures.find((c) => {
+    const sp = SPECIES[c.kind];
+    return sp?.action === "harpoon" && !sp.done(c) && distance(c, me) < 9;
+  });
+
+/** What a diver whose kit can't harpoon does about the machine `c`: ping it open with sonar, or keep clear of it. */
+const machineHint = (
+  me: DiverSnapshot,
+  c: CreatureSnapshot,
+  partner: DiverSnapshot | undefined
+): Hint => {
+  const buddy = partner ? escape(partner.name) : "your buddy";
+  if (!canPing(me.kit)) {
+    return {
+      act: `Only the harpoon wrecks it. Slip its shock and leave it to ${buddy}.`,
+      alarm: false,
+      named: c,
+    };
+  }
+  return {
+    act:
+      c.marked > 0
+        ? `Its plating is open: ${buddy}&rsquo;s harpoon gets through.`
+        : `Only the harpoon wrecks it. Press ${ACT} to ping and open its plating.`,
+    alarm: false,
+    named: c,
+  };
+};
+
 const hint = (
   me: DiverSnapshot,
   downed: DiverSnapshot | undefined,
   partner: DiverSnapshot | undefined,
   sick: CreatureSnapshot | undefined,
+  machine: CreatureSnapshot | undefined,
   air: number
 ): Hint => {
   if (me.down) {
@@ -242,6 +268,9 @@ const hint = (
       alarm: false,
       named: sick,
     };
+  }
+  if (machine && !canHarpoon(me.kit)) {
+    return machineHint(me, machine, partner);
   }
   if (air < 0.25) {
     return { act: "Air is low: rise to the surface to refill.", alarm: true };
@@ -579,6 +608,8 @@ export class Hud {
     const who = nameOf(f.id, divers, creatures);
     const by = nameOf(f.by, divers, creatures);
     const item = f.item ? ITEMS[f.item] : undefined;
+    const kind = creatures.find((c) => c.id === f.id)?.kind ?? "";
+    const machine = SPECIES[kind]?.action === "harpoon";
     const latin = item
       ? `<i class="cat-${item.category}">${escape(item.latin)}</i>`
       : "";
@@ -596,6 +627,10 @@ export class Hud {
           ? `${who} climbed out at the station with ${finds(f.n)}.`
           : "",
       agitated: `${by} held on through it: its calm slips back.`,
+      found: machine
+        ? `${by} pinged ${who}: its plating is open for a few seconds.`
+        : `${by} pinged ${who}, hiding on the rock.`,
+      shared: `${by} passed air to ${who === "You" ? "you" : who}.`,
       glanced:
         by === "You"
           ? "The harpoon glances off its plating. Hit it as it cools down, or from your buddy&rsquo;s side."
@@ -686,7 +721,7 @@ export class Hud {
           alarm: target.kind === "calm" && !!tc && SPECIES[tc.kind].busy(tc),
           named: tc,
         }
-      : hint(me, downed, partner, sick, air);
+      : hint(me, downed, partner, sick, nearestMachine(creatures, me), air);
     const cap = captionFor(
       downed,
       tc,
@@ -719,7 +754,8 @@ export class Hud {
         slot.className = cls;
       }
     }
-    this.bagCount.textContent = `${me.bag.length} / ${BAG_SLOTS}`;
+    const kit = isKit(me.kit) ? ` · ${KITS[me.kit].name}` : "";
+    this.bagCount.textContent = `${me.bag.length} / ${BAG_SLOTS}${kit}`;
     this.bag.classList.toggle("full", me.bag.length >= BAG_SLOTS);
   }
 

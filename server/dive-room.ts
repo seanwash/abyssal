@@ -5,6 +5,7 @@ import { AIR_MAX, Arena } from "../shared/arena";
 import type { ArenaDiver } from "../shared/arena";
 import { DT, MAX_DIVERS, TICK_RATE } from "../shared/constants";
 import { SPECIES } from "../shared/creatures";
+import { BOT_KITS, isKit, KIT_ORDER, leftOver } from "../shared/kits";
 import { nearestStation } from "../shared/level";
 import type { Level } from "../shared/level";
 import { BAG_SLOTS, Haul } from "../shared/loot/haul";
@@ -142,9 +143,11 @@ export class DiveRoom extends Room {
         this.climb(client.sessionId, seat);
       }
     });
-    this.onMessage("dive", (client: Client) => {
+    this.onMessage("dive", (client: Client, raw: unknown) => {
       const seat = this.seats.get(client.sessionId);
+      const kit = (raw as { kit?: unknown } | undefined)?.kit;
       if (seat?.aboard) {
+        this.pickKit(seat, isKit(kit) ? [kit] : []);
         this.dive(client.sessionId, seat);
       }
     });
@@ -266,9 +269,13 @@ export class DiveRoom extends Room {
     // People start the evening at the station, with yesterday's finds on the shelf; the bot starts wherever they are.
     const aboard =
       id === BOT_ID ? [...this.seats.values()].every((s) => s.aboard) : true;
+    const seat: Seat = { diver, sim, fight, queue: [], lastSeq: 0, aboard };
+    if (id === BOT_ID && !aboard) {
+      this.pickKit(seat, BOT_KITS);
+    }
     this.sit(
       id,
-      { diver, sim, fight, queue: [], lastSeq: 0, aboard },
+      seat,
       name || (suit === 0 ? "Diver I" : "Diver II"),
       suit,
       "joined"
@@ -326,6 +333,21 @@ export class DiveRoom extends Room {
     this.haul.leave(away.seat.fight);
   }
 
+  /**
+   * Gives a diver without a kit the first one in `wanted` that the other divers, in the water, at
+   * the station or away, don't carry, or else one left over. A diver keeps its kit until its dive ends.
+   */
+  private pickKit(seat: Seat, wanted: readonly string[]) {
+    if (seat.fight.kit) {
+      return;
+    }
+    const taken = [
+      ...[...this.seats.values()].filter((s) => s !== seat),
+      ...[...this.away.values()].map((a) => a.seat),
+    ].map((s) => s.fight.kit);
+    seat.fight.kit = leftOver(taken, [...wanted.filter(isKit), ...KIT_ORDER]);
+  }
+
   /** The diver climbs out at the station: its bag is logged and saved, and it leaves the water. */
   private climb(id: string, seat: Seat) {
     const name = this.state.divers.get(id)?.name ?? "";
@@ -336,6 +358,11 @@ export class DiveRoom extends Room {
     const fresh = bag.length ? logTrip(this.log, bag) : [];
     seat.aboard = true;
     seat.line = nearestStation(this.level, seat.sim.x, seat.sim.z).id;
+    // Climbing out at the zone's last line ends the dive: the next starts at the first line, with a fresh pick of kit.
+    if (seat.line === this.level.stations.at(-1)?.id) {
+      seat.line = this.level.stations[0].id;
+      seat.fight.kit = "";
+    }
     this.arena.removeDiver(id);
     Object.assign(seat.fight, {
       air: AIR_MAX,
@@ -425,6 +452,7 @@ export class DiveRoom extends Room {
     const a = seat.fight;
     const lead = [...this.seats.values()].find((s) => s !== seat);
     if (lead && seat.aboard && !lead.aboard) {
+      this.pickKit(seat, BOT_KITS);
       this.dive(id, seat, lead.line);
     } else if (
       lead?.aboard &&
@@ -461,8 +489,11 @@ export class DiveRoom extends Room {
       if (!seat.aboard) {
         stepDiver(this.level, seat.sim, swimInput(input, a.down), DT);
       }
-      a.act = !seat.aboard && !!input.act;
       d.ack = input.seq;
+    }
+    // A tap that starts and ends within one batch still counts as a press.
+    if (batch.length) {
+      a.act = !seat.aboard && batch.some((i) => i.act);
     }
   }
 
@@ -518,6 +549,7 @@ export class DiveRoom extends Room {
       s.meter = c.meter;
       s.charge = c.charge;
       s.prey = c.prey;
+      s.marked = c.marked;
     }
     this.state.phase = this.arena.phase;
     this.state.line = this.arena.progress.line;
@@ -540,6 +572,7 @@ export class DiveRoom extends Room {
     d.down = a.down ? 1 : 0;
     d.revive = a.revive;
     d.aboard = seat.aboard ? 1 : 0;
+    d.kit = a.kit;
     const bag = this.haul.bag(a);
     if ([...d.bag].join(",") !== bag.join(",")) {
       d.bag.clear();

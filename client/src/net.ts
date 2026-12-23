@@ -33,6 +33,8 @@ export interface DiverSnapshot {
   aboard: boolean;
   /** Item keys in the diver's dive bag. */
   bag: string[];
+  /** Its kit's key in `shared/kits.ts`, or "" before it picks one. */
+  kit: string;
 }
 
 export interface LootSnapshot {
@@ -58,6 +60,7 @@ export interface CreatureSnapshot {
   meter: number;
   charge: number;
   prey: string;
+  marked: number;
 }
 
 interface Sample {
@@ -80,6 +83,7 @@ interface RemoteDiver {
   revive: number;
   aboard: boolean;
   bag: string[];
+  kit: string;
   samples: Sample[];
 }
 
@@ -89,6 +93,7 @@ interface RemoteCreature {
   meter: number;
   charge: number;
   prey: string;
+  marked: number;
   samples: Sample[];
 }
 
@@ -108,6 +113,7 @@ interface ServerDiver {
   revive: number;
   aboard: number;
   bag: Iterable<string>;
+  kit: string;
 }
 
 interface ServerCreature {
@@ -121,6 +127,7 @@ interface ServerCreature {
   meter: number;
   charge: number;
   prey: string;
+  marked: number;
 }
 
 interface ServerState {
@@ -220,6 +227,7 @@ export class Net {
   revive = 0;
   aboard = false;
   bag: string[] = [];
+  kit = "";
   /** Finds on the reef, as of the latest server state. */
   loot: LootSnapshot[] = [];
   /** The party's station log, and station messages since the caller last drained them. */
@@ -377,9 +385,9 @@ export class Net {
     this.room?.send("climb");
   }
 
-  /** Leaves the station and goes back in the water. */
-  dive() {
-    this.room?.send("dive");
+  /** Leaves the station and goes back in the water, with `kit` if this diver has none yet. */
+  dive(kit: string) {
+    this.room?.send("dive", { kit });
   }
 
   /** One fixed step of local input: predicted immediately, sent to the server for authority. */
@@ -467,6 +475,7 @@ export class Net {
     this.revive = d.revive;
     this.aboard = !!d.aboard;
     this.bag = [...d.bag];
+    this.kit = d.kit;
     if (!this.placed) {
       this.placed = true;
       Object.assign(this.sim, {
@@ -501,6 +510,7 @@ export class Net {
         revive: 0,
         aboard: false,
         bag: [],
+        kit: "",
         samples: [],
       };
       this.remotes.set(id, r);
@@ -516,6 +526,7 @@ export class Net {
     r.revive = d.revive;
     r.aboard = !!d.aboard;
     r.bag = [...d.bag];
+    r.kit = d.kit;
     pushSample(r.samples, {
       tick,
       x: d.x,
@@ -538,6 +549,7 @@ export class Net {
         meter: 0,
         charge: 0,
         prey: "",
+        marked: 0,
         samples: [],
       };
       this.creatures.set(id, r);
@@ -551,6 +563,7 @@ export class Net {
     r.meter = c.meter;
     r.charge = c.charge;
     r.prey = c.prey;
+    r.marked = c.marked;
     const vx = last ? (c.x - last.x) * TICK_RATE : 0;
     const vy = last ? (c.y - last.y) * TICK_RATE : 0;
     const vz = last ? (c.z - last.z) * TICK_RATE : 0;
@@ -635,6 +648,7 @@ export class Net {
         revive: this.revive,
         aboard: this.aboard,
         bag: this.bag,
+        kit: this.kit,
       },
     ];
     const rt = this.renderTick();
@@ -657,6 +671,7 @@ export class Net {
         revive: r.revive,
         aboard: r.aboard,
         bag: r.bag,
+        kit: r.kit,
       });
     }
     return out;
@@ -685,6 +700,7 @@ export class Net {
         meter: r.meter,
         charge: r.charge,
         prey: r.prey,
+        marked: r.marked,
       });
     }
     return out;

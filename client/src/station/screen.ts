@@ -1,8 +1,10 @@
+import { KIT_ORDER, KITS } from "../../../shared/kits";
+import type { KitKey } from "../../../shared/kits";
 import { ITEMS } from "../../../shared/loot/items";
 import type { Category } from "../../../shared/loot/items";
 import { shelf } from "../../../shared/station";
 import type { Find, StationLog, StationMessage } from "../../../shared/station";
-import { bold, KEYS } from "../keys";
+import { bold, KEYS, presses, withKeys } from "../keys";
 import type { DiverSnapshot } from "../net";
 import { sound } from "../sound";
 
@@ -59,7 +61,8 @@ const partnerLine = (other: DiverSnapshot | undefined, online: boolean) => {
 /**
  * The field station's screen, shown while your diver is out of the water: the finds just logged,
  * the save's stamp, and the shelf of everything the party has logged, with an empty frame for each
- * find still out there. Space or the button dives again.
+ * find still out there, and the kits: a diver without one picks it here, and keeps it until the
+ * dive ends at the zone's last line. Space or the button dives again.
  */
 export class StationScreen {
   private root = document.createElement("div");
@@ -68,9 +71,15 @@ export class StationScreen {
   private shelf: HTMLElement;
   private stamp: HTMLElement;
   private partner: HTMLElement;
+  private kits: HTMLElement;
   private log: StationLog | null = null;
+  /** The kit this diver has chosen to dive with, until the server gives it one. */
+  kit: KitKey = "harpoon";
+  /** What the kit row shows: your kit or "" before you pick, and your buddy's. */
+  private kitKey = "";
+  private open = false;
 
-  constructor(onDive: () => void) {
+  constructor(onDive: (kit: KitKey) => void) {
     this.root.className = "station";
     this.root.innerHTML = `
       <div class="station-plate">
@@ -80,6 +89,7 @@ export class StationScreen {
         <div class="plate-rule" aria-hidden="true"></div>
         <div class="station-tally"></div>
         <div class="station-fresh"></div>
+        <div class="station-kits"></div>
         <div class="station-shelf"></div>
         <div class="station-foot">
           <span class="station-partner"></span>
@@ -92,13 +102,79 @@ export class StationScreen {
     this.shelf = part(this.root, ".station-shelf");
     this.stamp = part(this.root, ".station-stamp");
     this.partner = part(this.root, ".station-partner");
-    const button = part(this.root, "button");
+    this.kits = part(this.root, ".station-kits");
+    const button = part(this.root, ".station-foot button");
     // Space acts, so keep it from pressing the button again.
     button.addEventListener("click", () => {
       button.blur();
-      onDive();
+      onDive(this.kit);
+    });
+    this.kits.addEventListener("click", (e) => {
+      const pick = (e.target as HTMLElement).closest<HTMLElement>("[data-kit]");
+      if (pick && !pick.classList.contains("taken")) {
+        this.choose(pick.dataset.kit as KitKey);
+      }
+    });
+    addEventListener("keydown", (e) => {
+      if (!this.open || this.kits.classList.contains("locked")) {
+        return;
+      }
+      if (presses(e, KEYS.left)) {
+        this.step(-1);
+      } else if (presses(e, KEYS.right)) {
+        this.step(1);
+      }
     });
     document.body.append(this.root);
+  }
+
+  /** Moves the choice `by` places along the kits, skipping your buddy's. */
+  private step(by: number) {
+    const free = KIT_ORDER.filter(
+      (k) => !this.kits.querySelector(`[data-kit="${k}"].taken`)
+    );
+    const i = free.indexOf(this.kit);
+    this.choose(free[(i + by + free.length) % free.length]);
+  }
+
+  private choose(kit: KitKey) {
+    this.kit = kit;
+    this.kitKey = "";
+  }
+
+  /**
+   * The kit row: each kit with what it does, the one you dive with marked, your buddy's marked
+   * taken. Once you carry a kit it is locked until the dive ends at the last line.
+   */
+  private renderKits(me: DiverSnapshot, other: DiverSnapshot | undefined) {
+    const theirs = other?.kit ?? "";
+    if (me.kit) {
+      this.kit = me.kit as KitKey;
+    } else if (this.kit === theirs) {
+      this.kit = KIT_ORDER.find((k) => k !== theirs) ?? this.kit;
+    }
+    const key = `${me.kit}|${this.kit}|${theirs}|${other?.name ?? ""}`;
+    if (key === this.kitKey) {
+      return;
+    }
+    this.kitKey = key;
+    const locked = !!me.kit;
+    this.kits.classList.toggle("locked", locked);
+    const head = locked
+      ? "Your kit, kept until the dive ends at the exit"
+      : `Pick a kit ${bold(`${KEYS.left.name} ${KEYS.right.name}`)}`;
+    this.kits.innerHTML = `<div class="fresh-head">${head}</div><div class="kit-row">${KIT_ORDER.map(
+      (k) => {
+        const taken = k === theirs && k !== this.kit;
+        const cls = [k === this.kit ? "chosen" : "", taken ? "taken" : ""]
+          .filter(Boolean)
+          .join(" ");
+        const who = taken
+          ? `<span class="who">${escape(other?.name ?? "")}</span>`
+          : "";
+        return `<button type="button" tabindex="-1" class="kit ${cls}" data-kit="${k}"><b class="kit-name">${KITS[k].name}</b>${who}<span class="kit-blurb">${withKeys(KITS[k].blurb)}</span></button>`;
+      }
+    ).join("")}</div>`;
   }
 
   /** The server sent the log: on joining, or after a diver climbed out with its bag. */
@@ -206,11 +282,13 @@ export class StationScreen {
       throw new Error("No local diver in the snapshot");
     }
     const show = me.aboard && !!this.log;
+    this.open = show;
     this.root.classList.toggle("show", show);
     if (!show) {
       return;
     }
     const other = divers.find((d) => !d.local);
+    this.renderKits(me, other);
     const line = partnerLine(other, online);
     if (this.partner.innerHTML !== line) {
       this.partner.innerHTML = line;

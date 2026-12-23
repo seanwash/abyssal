@@ -44,3 +44,10 @@ export const presses = (e: KeyboardEvent, b: Binding) =>
 
 /** Each key name in `names` in bold, the way prompts show keys. */
 export const bold = (names: string) => names.replaceAll(/\S+/gu, "<b>$&</b>");
+
+/** `text` with each `{action}` replaced by the bold name of the key the game binds to it, as zone guides and kit notes name keys. */
+export const withKeys = (text: string) =>
+  text.replaceAll(/\{(?<what>[a-z]+)\}/gu, (all, what: string) => {
+    const key = KEY_NAMES[what];
+    return key ? bold(key) : all;
+  });

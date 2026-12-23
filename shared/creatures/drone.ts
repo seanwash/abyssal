@@ -14,7 +14,8 @@ import type { Creature, Species, World } from "./common";
  * The operator's survey drone. It patrols a midwater loop, hunts a diver it can see, and charges
  * an electric shock. The action key harpoons it. While it hunts or charges a diver it keeps its
  * plating turned to them, so their harpoon glances off: they slip the shock and hit it while it
- * cools down, or their buddy hits it from the side, which also knocks it out of a charge.
+ * cools down, or their buddy hits it from the side, which also knocks it out of a charge. A
+ * sonar ping's mark opens the plating to everyone while it lasts.
  */
 
 export const DRONE = {
@@ -171,7 +172,9 @@ export const drone: Species<Drone> = {
   threat: (c) => c.mode === DRONE.hunt || c.mode === DRONE.charge,
   busy: () => false,
   shielded: (c, by) =>
-    c.prey === by && (c.mode === DRONE.hunt || c.mode === DRONE.charge),
+    c.marked <= 0 &&
+    c.prey === by &&
+    (c.mode === DRONE.hunt || c.mode === DRONE.charge),
 
   acted(c, world, by) {
     c.meter = Math.max(0, c.meter - 1 / HITS);

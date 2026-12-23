@@ -739,6 +739,64 @@ canvas {
     clip-path: inset(0 0 0 0);
   }
 }
+.station-kits {
+  margin: 0 0 12px;
+}
+.kit-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 6px;
+}
+.kit {
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--rule);
+  padding: 6px 10px 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.kit-name {
+  font-size: 19px;
+  font-weight: 600;
+}
+.kit-blurb {
+  font-size: 14px;
+  line-height: 1.25;
+  color: var(--ink-soft);
+}
+.kit-blurb b {
+  font-style: normal;
+  border: 1px solid var(--rule);
+  padding: 0 3px;
+}
+.kit .who {
+  font-size: 13px;
+  font-style: italic;
+  color: var(--ink-soft);
+}
+.kit.chosen {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.kit.taken {
+  opacity: 0.45;
+  cursor: default;
+}
+.station-kits.locked .kit:not(.chosen) {
+  opacity: 0.45;
+  cursor: default;
+}
+.station-kits .fresh-head b {
+  font-style: normal;
+  border: 1px solid var(--rule);
+  padding: 0 4px;
+  letter-spacing: 0;
+}
 .station-shelf {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -807,11 +865,17 @@ canvas {
   letter-spacing: 0.16em;
   font-size: 10px;
 }
+/* Pinned to the bottom of the plate, so Dive stays on screen while the shelf scrolls. */
 .station-foot {
+  position: sticky;
+  bottom: -18px;
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-top: 14px;
+  margin: 14px -28px -18px;
+  padding: 10px 28px 14px;
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
   font-size: 16px;
 }
 .station-partner {

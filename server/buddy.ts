@@ -1,3 +1,4 @@
+import { pickTarget } from "../shared/arena";
 import type { Arena, ArenaDiver } from "../shared/arena";
 import {
   DIVER_HALF_HEIGHT,
@@ -10,6 +11,13 @@ import { SPECIES } from "../shared/creatures";
 import { steerVelocity } from "../shared/creatures/common";
 import type { Creature } from "../shared/creatures/common";
 import { SHOCK_RADIUS } from "../shared/creatures/drone";
+import {
+  buddyReach,
+  canHarpoon,
+  canPing,
+  PING,
+  wouldShare,
+} from "../shared/kits";
 import { groundHeight } from "../shared/level";
 import type { Point } from "../shared/level";
 import { BAG_SLOTS, LOOT } from "../shared/loot/haul";
@@ -36,6 +44,8 @@ const BAG_LEASH = 14;
 /** A find the person it follows came this close to, and then left this far behind, is one they swam past. */
 const PASS_NEAR = 4;
 const PASS_GONE = 5;
+/** With sonar, it pings an animal hiding this near the person it follows. */
+const PING_NEAR = 9;
 /** How far past a guard's territory the person it follows has to come before it goes to draw. */
 const DRAW_NEAR = 5;
 /** Seconds it chases one find before giving up on it, and for how long it then leaves that find alone. */
@@ -132,26 +142,80 @@ const draw = (c: Creature, me: ArenaDiver): Plan => {
   return { goal: over, act: false, slow: dist(over, me.sim) < 1.2 };
 };
 
-/** Fighting the machine `c`: harpooning it unless it hunts the bot, which draws it and slips its shock instead. */
-const fightMachine = (c: Creature, me: ArenaDiver): Plan => {
+/**
+ * A press of the action key for a sonar ping while swimming to `goal`, when its kit pings, the
+ * ping is ready, the key was let go last tick, and nothing in front would take the press instead.
+ */
+const ping = (arena: Arena, me: ArenaDiver, goal: Point): Plan | null => {
+  if (!canPing(me.kit) || me.reload > 0 || me.actWas) {
+    return null;
+  }
+  const divers = [...arena.divers.values()].map((d) => ({
+    id: d.id,
+    ...d.sim,
+    down: d.down,
+    air: d.air,
+  }));
+  const t = pickTarget(
+    arena.level,
+    { id: me.id, ...me.sim, kit: me.kit, air: me.air },
+    divers,
+    arena.creatures,
+    arena.reach()
+  );
+  return t ? null : { goal, act: true, slow: false };
+};
+
+/** Close beside the machine `c` on the side away from the person it follows, so the machine goes for the bot instead. */
+const decoy = (c: Creature, lead: ArenaDiver | undefined): Plan => {
+  const from = lead?.sim ?? c;
+  const dx = c.x - from.x;
+  const dz = c.z - from.z;
+  const l = Math.hypot(dx, dz) || 1;
+  return {
+    goal: { x: c.x + (dx / l) * 2.2, y: c.y, z: c.z + (dz / l) * 2.2 },
+    act: false,
+    slow: false,
+  };
+};
+
+/**
+ * Facing the machine `c`: when it hunts the bot, the bot draws it and slips its shock. Otherwise
+ * it harpoons the machine with a harpoon, pings to open its plating with sonar, or with neither
+ * swims in close on the far side so the machine turns from the person it follows to the bot.
+ */
+const fightMachine = (
+  arena: Arena,
+  c: Creature,
+  me: ArenaDiver,
+  lead: ArenaDiver | undefined
+): Plan | null => {
   const s = me.sim;
-  if (c.prey !== me.id) {
+  if (c.prey === me.id) {
+    if (c.charge > 0 && dist(c, s) < SHOCK_RADIUS + 1.5) {
+      return { goal: sidestep(c, s), act: false, slow: false };
+    }
+    // Out of shock range but close enough that it keeps hunting the bot.
+    const dx = s.x - c.x;
+    const dz = s.z - c.z;
+    const l = Math.hypot(dx, dz) || 1;
+    return {
+      goal: { x: c.x + (dx / l) * 4, y: c.y, z: c.z + (dz / l) * 4 },
+      act: false,
+      slow: false,
+    };
+  }
+  if (canHarpoon(me.kit)) {
     // Inside harpoon range it only edges forward, so it keeps facing the machine while it fires.
     const close = dist(c, s) < 5;
     return { goal: c, act: close, slow: close };
   }
-  if (c.charge > 0 && dist(c, s) < SHOCK_RADIUS + 1.5) {
-    return { goal: sidestep(c, s), act: false, slow: false };
+  if (canPing(me.kit)) {
+    return c.marked <= 0 && dist(c, s) < PING.radius * 0.8
+      ? ping(arena, me, s)
+      : null;
   }
-  // Out of shock range but close enough that it keeps hunting the bot.
-  const dx = s.x - c.x;
-  const dz = s.z - c.z;
-  const l = Math.hypot(dx, dz) || 1;
-  return {
-    goal: { x: c.x + (dx / l) * 4, y: c.y, z: c.z + (dz / l) * 4 },
-    act: false,
-    slow: false,
-  };
+  return decoy(c, lead);
 };
 
 /** Whether `p` lies inside the territory of a creature still in the fight. */
@@ -256,55 +320,116 @@ const followGoal = (arena: Arena, l: DiverSim) => {
   return goal;
 };
 
-/** What the buddy does this tick, in order of priority. */
-const plan = (arena: Arena, me: ArenaDiver, ctx: BuddyContext): Plan => {
-  const s = me.sim;
-  const lead = [...arena.divers.values()].find((d) => d !== me);
+/** One thing the buddy may do this tick, or null when it has nothing to do there. `lead` is the person it follows. */
+type Job = (
+  arena: Arena,
+  me: ArenaDiver,
+  lead: ArenaDiver | undefined,
+  ctx: BuddyContext
+) => Plan | null;
+
+const toStation: Job = (_arena, _me, _lead, ctx) =>
+  ctx.leadAboard
+    ? {
+        goal: { x: ctx.station.x, y: SURFACE_Y - 0.9, z: ctx.station.z },
+        act: false,
+        slow: false,
+      }
+    : null;
+
+const reviveLead: Job = (_arena, me, lead) =>
+  lead?.down
+    ? {
+        goal: lead.sim,
+        act: dist(lead.sim, me.sim) < buddyReach(me.kit) - 0.3,
+        slow: false,
+      }
+    : null;
+
+const helpPry: Job = (_arena, me, lead, ctx) => {
   const prying = pryingLoot(lead, ctx.loot);
-  if (ctx.leadAboard) {
-    return {
-      goal: { x: ctx.station.x, y: SURFACE_Y - 0.9, z: ctx.station.z },
-      act: false,
-      slow: false,
-    };
+  if (!prying || me.air < 22) {
+    return null;
   }
-  if (lead?.down) {
-    return { goal: lead.sim, act: dist(lead.sim, s) < 2.2, slow: false };
+  const close = dist(prying, me.sim) < 1.1;
+  return {
+    goal: { x: prying.x, y: prying.y + 0.5, z: prying.z },
+    act: close,
+    slow: close,
+  };
+};
+
+const getAir: Job = (_arena, me) =>
+  me.air < 22
+    ? {
+        goal: { x: me.sim.x, y: SURFACE_Y - 0.9, z: me.sim.z },
+        act: false,
+        slow: false,
+      }
+    : null;
+
+/** A medic swims to a buddy running low and passes air. */
+const passAir: Job = (_arena, me, lead) => {
+  if (!lead || !wouldShare(me.kit, me, lead)) {
+    return null;
   }
-  if (prying && me.air >= 22) {
-    const close = dist(prying, s) < 1.1;
-    return {
-      goal: { x: prying.x, y: prying.y + 0.5, z: prying.z },
-      act: close,
-      slow: close,
-    };
+  const close = dist(lead.sim, me.sim) < buddyReach(me.kit) - 0.5;
+  return { goal: lead.sim, act: close, slow: close };
+};
+
+const machine: Job = (arena, me, lead) => {
+  const c = machineNear(arena, me.sim, lead);
+  return c ? fightMachine(arena, c, me, lead) : null;
+};
+
+const drawGuard: Job = (arena, me, lead) => {
+  const guard =
+    lead && me.air >= BUSY_AIR ? guardToDraw(arena, lead) : undefined;
+  return guard ? draw(guard, me) : null;
+};
+
+/** With sonar, it pings an animal hiding near the person it follows. */
+const pingHidden: Job = (arena, me, lead) => {
+  const hiding =
+    lead &&
+    arena.creatures.some(
+      (c) => SPECIES[c.kind].hidden?.(c) && dist(c, lead.sim) < PING_NEAR
+    );
+  return hiding ? ping(arena, me, followGoal(arena, lead.sim)) : null;
+};
+
+const bagNear: Job = (arena, me, lead, ctx) => {
+  if (!lead || me.air < BUSY_AIR || ctx.bagged >= BAG_SLOTS) {
+    return null;
   }
-  if (me.air < 22) {
-    return {
-      goal: { x: s.x, y: SURFACE_Y - 0.9, z: s.z },
-      act: false,
-      slow: false,
-    };
+  const find = findToBag(arena, me, lead, ctx);
+  return find && !givenUp(arena, me, find) ? bag(find, me) : null;
+};
+
+/** What the buddy may do, most pressing first; it does the first that applies, or else follows. */
+const JOBS: Job[] = [
+  toStation,
+  reviveLead,
+  helpPry,
+  getAir,
+  passAir,
+  machine,
+  drawGuard,
+  pingHidden,
+  bagNear,
+];
+
+const plan = (arena: Arena, me: ArenaDiver, ctx: BuddyContext): Plan => {
+  const lead = [...arena.divers.values()].find((d) => d !== me);
+  for (const job of JOBS) {
+    const p = job(arena, me, lead, ctx);
+    if (p) {
+      return p;
+    }
   }
-  const machine = machineNear(arena, s, lead);
-  if (machine) {
-    return fightMachine(machine, me);
-  }
-  if (!lead) {
-    return { goal: s, act: false, slow: false };
-  }
-  const guard = me.air >= BUSY_AIR ? guardToDraw(arena, lead) : undefined;
-  if (guard) {
-    return draw(guard, me);
-  }
-  const find =
-    me.air >= BUSY_AIR && ctx.bagged < BAG_SLOTS
-      ? findToBag(arena, me, lead, ctx)
-      : undefined;
-  if (find && !givenUp(arena, me, find)) {
-    return bag(find, me);
-  }
-  return { goal: followGoal(arena, lead.sim), act: false, slow: false };
+  return lead
+    ? { goal: followGoal(arena, lead.sim), act: false, slow: false }
+    : { goal: me.sim, act: false, slow: false };
 };
 
 /** The swim input that steers toward the plan's goal. */
@@ -334,10 +459,13 @@ const swim = (arena: Arena, s: DiverSim, { goal, act, slow }: Plan) => {
 };
 
 /**
- * A computer buddy for the second seat. It follows the human diver, surfaces when its own air runs
- * low, buddy-breathes the human when they go down, helps pry a fossil the human is prying, and
- * swims to the station's line when the human climbs out. It harpoons a machine that comes near,
- * or draws it and slips its shock when the machine hunts the bot. When the human nears a nest it
+ * A computer buddy for the second seat, which takes the kit its human leaves. It follows the human
+ * diver, surfaces when its own air runs low, buddy-breathes the human when they go down, helps pry
+ * a fossil the human is prying, and swims to the station's line when the human climbs out. As a
+ * medic it passes air to the human when they run low. When a machine comes near it draws it and
+ * slips its shock if the machine hunts the bot, and otherwise harpoons it, with sonar pings to
+ * open its plating, or as a medic swims in as the decoy; with sonar it also pings an animal hiding
+ * near the human. When the human nears a nest it
  * draws the guard by hovering over the eggs, so the human calms it twice as fast; it never calms
  * anything itself. Otherwise it bags the finds the human swam past without taking, or any near
  * them once their bag is full, outside the nests.

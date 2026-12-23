@@ -5,6 +5,7 @@ import { pickTarget } from "../../shared/arena";
 import type { FightTable, Fx, Target } from "../../shared/arena";
 import { DT, SUITS } from "../../shared/constants";
 import { SPECIES } from "../../shared/creatures";
+import { PING } from "../../shared/kits";
 import { groundHeight, nearestStation } from "../../shared/level";
 import type { Level } from "../../shared/level";
 import { lootReach } from "../../shared/loot/haul";
@@ -208,7 +209,7 @@ const main = async () => {
 
   const hud = new Hud(level, () => net.toggleBuddy());
   const chart = new Chart(level);
-  const stationScreen = new StationScreen(() => net.dive());
+  const stationScreen = new StationScreen((kit) => net.dive(kit));
   loader.step(`Hailing party ${PARTY}`, 0.06);
   await joining;
 
@@ -255,14 +256,19 @@ const main = async () => {
     string,
     { meter: number; rising: number; next: number }
   >();
+  /** When each marked creature next rings, by id. */
+  const marking = new Map<string, number>();
   /** When each fossil being pried last scraped, to space out the grinding sound and grit. */
   const prying = new Map<string, number>();
   let actWas = false;
-  // A tap of the action key can start and end between two frames, so key presses are caught as they happen.
+  // A tap of the action key can start and end between two frames, so key presses are caught as they
+  // happen: once for the station's line and screen, and once for the next sim step, such as a sonar ping.
   let tapped = false;
+  let tapStep = false;
   addEventListener("keydown", (e) => {
     if (!e.repeat && presses(e, KEYS.act)) {
       tapped = true;
+      tapStep = true;
     }
   });
 
@@ -283,7 +289,8 @@ const main = async () => {
     acc += dt;
     let steps = 0;
     while (acc >= DT && steps < 10) {
-      net.step(readSwim(ISO.yaw), readAct());
+      net.step(readSwim(ISO.yaw), readAct() || tapStep);
+      tapStep = false;
       acc -= DT;
       steps += 1;
     }
@@ -372,6 +379,16 @@ const main = async () => {
         hud.hurt();
       }
       sound.hurt(d?.local ? 1 : loud(f.p) * 0.6);
+    },
+    ping: ({ f, me, loud }) => {
+      if (f.p) {
+        effects.ping(f.p);
+        lootView.reveal(f.p, PING.radius, PING.show);
+      }
+      sound.ping(f.by === me.id ? 1 : loud(f.p) * 0.8);
+    },
+    shared: ({ f, me, loud }) => {
+      sound.shared(f.id === me.id || f.by === me.id ? 1 : loud(f.p) * 0.6);
     },
     agitated: ({ f, me, loud }) => {
       sound.agitated(f.by === me.id ? 1 : loud(f.p) * 0.7);
@@ -467,6 +484,17 @@ const main = async () => {
         effects.soothe([c.x, c.y, c.z]);
         sound.soothe(c.meter, Math.max(0.4, loud([c.x, c.y, c.z])));
       }
+    }
+  };
+
+  /** Something a sonar ping marked rings softly about once a second while the mark lasts. */
+  const sonarMarks = (creatures: CreatureSnapshot[], t: number) => {
+    for (const c of creatures) {
+      if (c.marked <= 0 || t < (marking.get(c.id) ?? 0)) {
+        continue;
+      }
+      marking.set(c.id, t + 0.9);
+      effects.mark([c.x, c.y, c.z]);
     }
   };
 
@@ -575,7 +603,15 @@ const main = async () => {
         ? null
         : pickTarget(
             level,
-            { id: me.id, x: me.x, y: me.y, z: me.z, yaw: me.yaw },
+            {
+              id: me.id,
+              x: me.x,
+              y: me.y,
+              z: me.z,
+              yaw: me.yaw,
+              kit: me.kit,
+              air: me.air,
+            },
             divers,
             creatures,
             reach
@@ -584,7 +620,7 @@ const main = async () => {
     const act = readAct();
     if (tapped || (act && !actWas)) {
       if (me.aboard) {
-        net.dive();
+        net.dive(stationScreen.kit);
       } else if (target?.kind === "climb") {
         net.climb();
       }
@@ -678,6 +714,7 @@ const main = async () => {
       p ? near(Math.hypot(p[0] - me.x, p[1] - me.y, p[2] - me.z)) : 1;
     playFx(divers, creatures, me, loud);
     soothe(creatures, t, loud);
+    sonarMarks(creatures, t);
     grind(loot, t, loud);
     effects.update(dt);
     reachMarker.update(me, creatures, target);

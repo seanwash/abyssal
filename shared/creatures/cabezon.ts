@@ -213,6 +213,12 @@ export const cabezon: Species<Cabezon> = {
 
   done: (c) => c.mode === CABEZON.calm,
   hidden: (c) => c.mode === CABEZON.hidden,
+  // Found by sonar, he comes off the rock to guard without his ambush.
+  pinged(c) {
+    c.mode = CABEZON.guard;
+    c.alone = 0;
+    return true;
+  },
   busy: (c) => c.mode === CABEZON.coil || c.mode === CABEZON.lunge,
   // Lying in wait counts: fish over the nest give a hidden cabezon away before it strikes.
   threat: (c, world) =>

@@ -20,6 +20,8 @@ export const DiverState = schema(
     aboard: t.uint8(),
     /** Item keys in the diver's dive bag. */
     bag: t.array("string"),
+    /** Its kit's key in `shared/kits.ts`, or "" before it picks one. */
+    kit: t.string(),
   },
   "DiverState"
 );
@@ -38,6 +40,8 @@ export const CreatureState = schema(
     charge: t.float32(),
     /** The id of the diver it is going for, or "". */
     prey: t.string(),
+    /** Seconds left of a sonar ping's mark on it. */
+    marked: t.float32(),
   },
   "CreatureState"
 );

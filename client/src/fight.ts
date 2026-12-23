@@ -2,6 +2,7 @@ import { color } from "three/tsl";
 import * as THREE from "three/webgpu";
 
 import { SHOCK_RADIUS } from "../../shared/creatures/drone";
+import { PING } from "../../shared/kits";
 import { fadeUniform, oldest, Pulses } from "./pulses";
 import type { Flash } from "./pulses";
 import { Sparks } from "./sparks";
@@ -16,6 +17,15 @@ export class Effects {
   private soothes = new Pulses(this.objects, 0xb9_d8_ff, 4, 1.4, 0.9, 0.35);
   private reliefs = new Pulses(this.objects, 0xb8_94_ff, 1, 2.4, 0.9, 0.45);
   private finds = new Pulses(this.objects, 0xff_f2_c8, 2, 0.7, 0.5, 0.3);
+  private pings = new Pulses(
+    this.objects,
+    0x86_e8_d8,
+    2,
+    PING.radius,
+    1.4,
+    1.4
+  );
+  private marks = new Pulses(this.objects, 0x86_e8_d8, 3, 1.3, 0.7, 1.2);
   private sparks = new Sparks();
   private up = new THREE.Vector3(0, 1, 0);
 
@@ -97,6 +107,16 @@ export class Effects {
     this.sparks.burst(p, 4, 0xd8_c8_a0, 1.2, -0.4, 0.6, 0.025);
   }
 
+  /** A sonar ping: a wide shell sweeping out to the ping's reach. */
+  ping(p: ArrayLike<number>) {
+    this.pings.fire(p);
+  }
+
+  /** A small sonar ring on something a ping marked, repeated while the mark lasts. */
+  mark(p: ArrayLike<number>) {
+    this.marks.fire(p);
+  }
+
   wrecked(p: ArrayLike<number>) {
     this.shocks.fire(p);
     this.sparks.burst(p, 36, 0xff_a0_40, 5, -0.4, 0.8, 0.04);
@@ -112,6 +132,8 @@ export class Effects {
     this.soothes.update(dt);
     this.reliefs.update(dt);
     this.finds.update(dt);
+    this.pings.update(dt);
+    this.marks.update(dt);
     this.sparks.update(dt);
   }
 }

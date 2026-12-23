@@ -16,6 +16,8 @@ export interface CreatureShape {
   charge: number;
   /** The id of the diver it is going for, or "" when it is after no one. */
   prey: string;
+  /** Seconds left of a sonar ping's mark on it; a marked machine's plating turns no harpoon. */
+  marked: number;
 }
 
 export interface Creature extends Body, CreatureShape {
@@ -84,6 +86,8 @@ export interface Species<C extends Creature = Creature> {
    * species, a diver who keeps holding the key on it then knocks its calm back (`creatures/calm.ts`).
    */
   busy: (c: CreatureShape) => boolean;
+  /** A sonar ping reached it while it hid: whether that gives it away, as a camouflaged cabezon comes off the rock. */
+  pinged?: (c: C) => boolean;
   /** Whether the action key glances off it for diver `by` right now, such as a drone turning its plating to the diver it hunts. */
   shielded?: (c: CreatureShape, by: string) => boolean;
   /** A diver used the action key on it this tick. */
@@ -111,6 +115,7 @@ export const anySpecies = <C extends Creature>(
   return {
     ...sp,
     acted: (c, world, by, dt) => sp.acted(own(c), world, by, dt),
+    pinged: sp.pinged && ((c) => sp.pinged?.(own(c)) ?? false),
     think: (c, world, dt) => sp.think(own(c), world, dt),
     backOff: (c, seconds) => sp.backOff(own(c), seconds),
   };
@@ -288,5 +293,6 @@ export const baseCreature = (at: CreatureSpawn) => ({
   meter: 0,
   charge: 0,
   prey: "",
+  marked: 0,
   tended: false,
 });

@@ -4,6 +4,16 @@ import type { CreatureEvent } from "./creatures";
 import { Agitation } from "./creatures/calm";
 import { dist3 } from "./creatures/common";
 import type { Creature, CreatureShape, World } from "./creatures/common";
+import {
+  buddyReach,
+  canHarpoon,
+  canPing,
+  PING,
+  reviveSpeed,
+  SHARE_KEEP,
+  SHARE_RATE,
+  wouldShare,
+} from "./kits";
 import type { Level, Point } from "./level";
 import { clearLine, collide } from "./physics";
 import { lineEntry, Progress } from "./progress";
@@ -17,7 +27,6 @@ import type { DiverSim } from "./protocol";
  */
 
 export const AIR_MAX = 100;
-const BUDDY_RANGE = 1.9;
 const HARPOON_RELOAD = 0.55;
 const REVIVE_TIME = 2.5;
 const REVIVE_AIR = 40;
@@ -35,11 +44,16 @@ export interface ArenaDiver {
   sim: DiverSim;
   /** Its seat, which decides which side of a station's line it goes in at. */
   slot: number;
+  /** Its kit's key in `kits.ts`, or "" before it picks one. */
+  kit: string;
   air: number;
   down: boolean;
   /** Buddy-breathing progress while down, 0 to 1. */
   revive: number;
   act: boolean;
+  /** Whether the action key was held the tick before, so a press can be told from a hold. */
+  actWas: boolean;
+  /** Seconds before its tool is ready again. */
   reload: number;
   /** Seconds between harpoon shots. */
   reloadTime: number;
@@ -50,6 +64,9 @@ export interface ArenaDiver {
 /** The fight's own events: every species shares them, and the HUD and main.ts play them. */
 export type FightEvent =
   | "harpoon"
+  | "ping"
+  | "found"
+  | "shared"
   | "glanced"
   | "agitated"
   | "bite"
@@ -101,7 +118,7 @@ export interface Fx {
 
 /** What the action key would do, and to whom: buddy-breathe a downed diver, a creature's action, or one of a `Reachable`'s. */
 export interface Target {
-  kind: "buddy" | "calm" | "harpoon" | Reachable["kind"];
+  kind: "buddy" | "share" | "calm" | "harpoon" | Reachable["kind"];
   id: string;
 }
 
@@ -141,27 +158,34 @@ interface Pick {
   dist: number;
 }
 
-/** The nearest downed buddy within buddy-breathing range, if any. */
-const pickBuddy = (me: Located, divers: (Located & { down: boolean })[]) => {
-  let best: Target | null = null;
-  let bestD = Infinity;
-  for (const d of divers) {
-    if (d.id === me.id || !d.down) {
-      continue;
-    }
-    const dist = Math.hypot(d.x - me.x, d.y - me.y, d.z - me.z);
-    if (dist < BUDDY_RANGE && dist < bestD) {
-      best = { kind: "buddy", id: d.id };
-      bestD = dist;
-    }
+/** A diver as the action key sees it. */
+type Buddy = Located & { down: boolean; air: number };
+
+/**
+ * The nearest buddy the kit `me` carries reaches: a downed one to buddy-breathe, or else, for a
+ * medic, one running low to pass air to.
+ */
+const pickBuddy = (
+  me: Located & { kit: string; air: number },
+  divers: Buddy[]
+): Target | null => {
+  const near = divers
+    .filter((d) => d.id !== me.id)
+    .map((d) => ({ d, dist: Math.hypot(d.x - me.x, d.y - me.y, d.z - me.z) }))
+    .filter(({ dist }) => dist < buddyReach(me.kit))
+    .toSorted((a, b) => a.dist - b.dist);
+  const down = near.find(({ d }) => d.down);
+  if (down) {
+    return { kind: "buddy", id: down.d.id };
   }
-  return best;
+  const low = near.find(({ d }) => wouldShare(me.kit, me, d));
+  return low ? { kind: "share", id: low.d.id } : null;
 };
 
-/** The nearest creature still in the fight that the action key reaches from `me`, facing along `fx, fz`. */
+/** The nearest creature still in the fight that the action key reaches from `me`, facing along `fx, fz`, with the kit `me` carries. */
 const pickCreature = (
   level: Level,
-  me: Located,
+  me: Located & { kit: string },
   fx: number,
   fz: number,
   creatures: (Located & CreatureShape)[]
@@ -169,7 +193,12 @@ const pickCreature = (
   let best: Pick = { target: null, dist: Infinity };
   for (const c of creatures) {
     const sp = SPECIES[c.kind];
-    if (!sp || sp.done(c) || sp.hidden?.(c)) {
+    if (
+      !sp ||
+      sp.done(c) ||
+      sp.hidden?.(c) ||
+      (sp.action === "harpoon" && !canHarpoon(me.kit))
+    ) {
       continue;
     }
     const dx = c.x - me.x;
@@ -216,15 +245,16 @@ const pickReachable = (
 };
 
 /**
- * What the action key would act on for a diver at `me` facing `me.yaw`: a downed buddy within
- * reach always comes first, otherwise the nearest creature still in the fight that is in front.
- * "In front" is a wide cone that counts height at half weight, so a creature below or above
- * the diver still counts when it is ahead.
+ * What the action key would act on for a diver at `me` facing `me.yaw` with the kit `me.kit`: a
+ * buddy within reach to revive or pass air to always comes first, otherwise the nearest creature
+ * still in the fight that is in front and that its kit can act on. "In front" is a wide cone that
+ * counts height at half weight, so a creature below or above the diver still counts when it is
+ * ahead. Nothing in front leaves the key to the kit, such as the sonar's ping.
  */
 export const pickTarget = (
   level: Level,
-  me: Located & { yaw: number },
-  divers: (Located & { down: boolean })[],
+  me: Located & { yaw: number; kit: string; air: number },
+  divers: Buddy[],
   creatures: (Located & CreatureShape)[],
   reach: Reachable[] = []
 ): Target | null => {
@@ -277,6 +307,8 @@ export class Arena implements World {
       down: false,
       revive: 0,
       act: false,
+      kit: "",
+      actWas: false,
       reload: 0,
       reloadTime: HARPOON_RELOAD,
       target: null,
@@ -438,6 +470,7 @@ export class Arena implements World {
   private act(dt: number) {
     for (const c of this.creatures) {
       c.tended = false;
+      c.marked = Math.max(0, c.marked - dt);
     }
     const reviving = new Set<string>();
     const all = [...this.divers.values()];
@@ -447,52 +480,104 @@ export class Arena implements World {
       y: d.sim.y,
       z: d.sim.z,
       down: d.down,
+      air: d.air,
     }));
     const reach = this.reach();
     /** The first diver holding the key on each busy animal this tick. */
     const holding = new Map<string, string>();
     for (const d of all) {
+      const pressed = d.act && !d.actWas;
+      d.actWas = d.act;
       if (d.down || !d.act) {
         continue;
       }
       const t = pickTarget(
         this.level,
-        { id: d.id, ...d.sim },
+        { id: d.id, ...d.sim, kit: d.kit, air: d.air },
         others,
         this.creatures,
         reach
       );
       d.target = t;
-      if (
-        !t ||
-        (t.kind !== "buddy" && t.kind !== "calm" && t.kind !== "harpoon")
-      ) {
-        continue;
-      }
-      if (t.kind === "buddy") {
-        const buddy = this.divers.get(t.id);
-        if (!buddy) {
-          throw new Error(
-            `Diver ${d.id} aimed at buddy ${t.id}, who is not in the arena`
-          );
+      if (!t) {
+        if (pressed) {
+          this.ping(d);
         }
-        reviving.add(buddy.id);
-        buddy.revive += dt / REVIVE_TIME;
-        if (buddy.revive >= 1) {
-          buddy.down = false;
-          buddy.revive = 0;
-          buddy.air = REVIVE_AIR;
-          d.air = Math.max(5, d.air - SHARED_AIR);
-          this.fx.push({ k: "revived", id: buddy.id, by: d.id });
-        }
-        continue;
+      } else if (t.kind === "buddy") {
+        reviving.add(t.id);
+        this.revive(d, this.diver(t.id), dt);
+      } else if (t.kind === "share") {
+        this.share(d, this.diver(t.id), dt);
+      } else if (t.kind === "calm" || t.kind === "harpoon") {
+        this.actOn(d, t.id, holding, dt);
       }
-      this.actOn(d, t.id, holding, dt);
     }
     this.agitate(holding, dt);
     for (const d of all) {
       if (d.down && !reviving.has(d.id)) {
         d.revive = Math.max(0, d.revive - 0.25 * dt);
+      }
+    }
+  }
+
+  private diver(id: string) {
+    const d = this.divers.get(id);
+    if (!d) {
+      throw new Error(`Diver ${id} is not in the arena`);
+    }
+    return d;
+  }
+
+  /** `d` buddy-breathes the downed `buddy` for a step, at its kit's speed. */
+  private revive(d: ArenaDiver, buddy: ArenaDiver, dt: number) {
+    buddy.revive += (dt / REVIVE_TIME) * reviveSpeed(d.kit);
+    if (buddy.revive >= 1) {
+      buddy.down = false;
+      buddy.revive = 0;
+      buddy.air = REVIVE_AIR;
+      d.air = Math.max(5, d.air - SHARED_AIR);
+      this.fx.push({ k: "revived", id: buddy.id, by: d.id });
+    }
+  }
+
+  /** A medic passes air to `buddy` for a step, keeping some for itself. */
+  private share(d: ArenaDiver, buddy: ArenaDiver, dt: number) {
+    const give = Math.min(
+      SHARE_RATE * dt,
+      d.air - SHARE_KEEP,
+      AIR_MAX - buddy.air
+    );
+    if (give <= 0) {
+      return;
+    }
+    if (buddy.air < SHARE_KEEP + 1 && buddy.air + give >= SHARE_KEEP + 1) {
+      this.fx.push({ k: "shared", id: buddy.id, by: d.id });
+    }
+    d.air -= give;
+    buddy.air += give;
+  }
+
+  /**
+   * A sonar ping from `d`: every creature in reach is marked, and one hiding is found. The finds
+   * around it are the client's to show, from the ping's place.
+   */
+  private ping(d: ArenaDiver) {
+    if (!canPing(d.kit) || d.reload > 0) {
+      return;
+    }
+    d.reload = PING.reload;
+    const p: [number, number, number] = [d.sim.x, d.sim.y, d.sim.z];
+    this.fx.push({ k: "ping", by: d.id, p });
+    for (const c of this.creatures) {
+      const sp = SPECIES[c.kind];
+      if (sp.done(c) || dist3(c, d.sim) > PING.radius) {
+        continue;
+      }
+      c.marked = PING.mark;
+      if (sp.hidden?.(c) && sp.pinged?.(c)) {
+        this.fx.push({ k: "found", id: c.id, by: d.id });
+      } else if (sp.action === "harpoon") {
+        this.fx.push({ k: "found", id: c.id, by: d.id });
       }
     }
   }
@@ -522,7 +607,7 @@ export class Arena implements World {
       return;
     }
     if (sp.action === "harpoon") {
-      if (d.reload > 0) {
+      if (d.reload > 0 || !canHarpoon(d.kit)) {
         return;
       }
       d.reload = d.reloadTime;

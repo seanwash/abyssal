@@ -58,6 +58,8 @@ addEventListener("blur", () => {
 export class LootView {
   readonly objects: THREE.Object3D[] = [];
   private all = new Map<string, One>();
+  /** Until when each find a sonar ping reached shows its label, by find id, in `performance.now()` time. */
+  private revealed = new Map<string, number>();
   private layer = document.createElement("div");
   private v = new THREE.Vector3();
 
@@ -151,10 +153,12 @@ export class LootView {
       const goal = aimed ? 0.9 + Math.sin(t * 6) * 0.15 + l.work : glint * 0.9;
       one.glow.value += (goal - one.glow.value) * (1 - Math.exp(-10 * dt));
 
-      const lit = lamps.some(
-        (d) =>
-          Math.hypot(d.x - l.x, (d.y - l.y) * ISO.vertical, d.z - l.z) < reach
-      );
+      const lit =
+        (this.revealed.get(l.id) ?? 0) > performance.now() ||
+        lamps.some(
+          (d) =>
+            Math.hypot(d.x - l.x, (d.y - l.y) * ISO.vertical, d.z - l.z) < reach
+        );
       one.label.classList.toggle("show", lit || !!aimed);
       one.label.classList.toggle("aimed", !!aimed);
       one.meter.classList.toggle("show", l.work > 0.02);
@@ -168,6 +172,17 @@ export class LootView {
       if (!seen.has(id)) {
         one.root.visible = false;
         one.label.classList.remove("show");
+      }
+    }
+  }
+
+  /** A sonar ping at `p` shows the label of every find within `radius` for `seconds`, wherever the lamps are. */
+  reveal(p: ArrayLike<number>, radius: number, seconds: number) {
+    const until = performance.now() + seconds * 1000;
+    for (const [id, one] of this.all) {
+      const at = one.root.position;
+      if (Math.hypot(at.x - p[0], at.y - p[1], at.z - p[2]) < radius) {
+        this.revealed.set(id, until);
       }
     }
   }
