@@ -93,15 +93,19 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
     if far > LING_RANGE || ahead < 0.2 && far > LING_AROUND { Target.Nothing } else { Target.Calm }
 }
 
-/// One step of everything: strokes, then the fight.
-pub fn Dive.step(mut d: Dive, reef: Reef, dt: f64) {
-    for i in 0u64..2 {
-        if !d.divers[i].here { continue }
-        // A diver out of air hangs limp in the swell, sinking slowly.
-        let stroke = if d.divers[i].down { Stroke { y: -0.12 } } else { d.divers[i].stroke }
-        swim(reef, mut d.divers[i].body, stroke, d.clock, dt)
-    }
-    d.fight(reef, dt)
+/// Moves diver `i` by one step of `stroke`, `clock` seconds into the dive. The server and each
+/// browser's prediction of its own diver both call it, so they agree.
+pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f64) {
+    d.divers[i].stroke = stroke
+    // A diver out of air hangs limp in the swell, sinking slowly.
+    let felt = if d.divers[i].down { Stroke { y: -0.12 } } else { stroke }
+    swim(reef, mut d.divers[i].body, felt, clock, DT)
+}
+
+/// One step of everything for a lone diver.
+pub fn Dive.step_alone(mut d: Dive, reef: Reef, me: u64, stroke: Stroke) {
+    d.move_diver(reef, me, stroke, d.clock)
+    d.fight(reef, DT)
 }
 
 /// One step of air, the action key and the lingcod, once every diver has moved.

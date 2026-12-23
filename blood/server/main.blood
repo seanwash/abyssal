@@ -1,0 +1,299 @@
+/// One loop: take what browsers have sent, step every party thirty times a second, and tell each
+/// diver what happened. Everything the server knows lives in `Server`, so there is nothing to lock.
+namespace server
+
+const TICK: u64 = 33_333_333
+/// Bytes a browser may have waiting for it before it counts as gone.
+const TOO_FAR_BEHIND: u64 = 262_144
+const LONGEST_REQUEST: u64 = 16_384
+/// Steps a diver may have waiting. A browser that was held up catches up two at a time.
+const BACKLOG: u64 = 90
+const MOST_PARTIES: u64 = 64
+
+/// A party's dive, and for each seat the inputs waiting and the last one used.
+struct Party { id: u64, code: str, dive: rules.Dive, waiting: [Vec<rules.Input>; 2], used: [u32; 2], seated: [bool; 2] }
+
+@derive(Copy) enum Role { Asking, Leaving, Diving { party: u64, seat: u64 } }
+
+linear struct Caller { fd: std.os.Fd, heard: std.bytes.Bytes, saying: std.bytes.Bytes, said: u64, role: Role, gone: bool }
+
+struct Page { path: str, kind: str, body: Vec<u8> }
+
+fn log(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+
+fn load(folder: str) -> Vec<Page> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let pages: Vec<Page> = []
+    for (path, file, kind) in [
+        ("/", "index.html", "text/html; charset=utf-8"), ("/host.js", "host.js", "text/javascript"),
+        ("/abyssal.wasm", "abyssal.wasm", "application/wasm"), ("/plate.ttf", "plate.ttf", "font/ttf"),
+        ("/plate-italic.ttf", "plate-italic.ttf", "font/ttf"),
+    ] { pages.push(Page { path: path.clone(), kind: kind.clone(), body: std.sys.Fs.read("$folder/$file")? }) }
+    pages
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let port = std.num.parse_u64(std.sys.Env.var("PORT") ?? "8098") ?? 8098
+        let folder = std.sys.Env.var("ABYSSAL_WEB") ?? "web"
+        try {
+            run(port.to_u16(), folder)?
+            0
+        } catch {
+            e => {
+                log("The server stopped: $e")
+                1
+            }
+        }
+    }
+}
+
+fn run(port: u16, folder: str) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let pages = load(folder)?
+    let reef = rules.Reef.cannery_row()
+    let door = std.sys.Net.listen(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(0), port), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move door)
+    std.sys.Net.set_nonblocking(door, true)?
+    log("Diving on port $port")
+    let callers: Vec<Caller> = []
+    let parties: Vec<Party> = []
+    let due = std.sys.Clock.now()
+    while true {
+        loop {
+            match (try std.sys.Net.accept_nonblocking(door)) {
+                .Ok(fd) => callers.push(Caller { fd: move fd, heard: std.bytes.Bytes.new(), saying: std.bytes.Bytes.new(), said: 0, role: Role.Asking, gone: false })
+                .Err(_) => break
+            }
+        }
+        for c in mut callers { c.hear(mut parties, pages, reef) }
+        let now = std.sys.Clock.now()
+        if now >= due {
+            // After a long pause, carry on from now instead of racing to catch up.
+            due = if now - due > TICK * 6 { now + TICK } else { due + TICK }
+            for p in mut parties { p.step(reef) }
+            for c in mut callers { c.tell(parties) }
+        }
+        for c in mut callers { c.send() }
+        callers = part(move callers, mut parties)
+        parties.retain { p => p.seated[0] || p.seated[1] }
+        std.sys.Clock.sleep(std.time.millis(if parties.len() > 0 { 2 } else { 15 }))
+    }
+    for c in move callers { c.close() }
+}
+
+/// Lets go of the callers who have left, and frees their seats.
+fn part(move callers: Vec<Caller>, mut parties: Vec<Party>) -> Vec<Caller> needs { std.sys.Net } {
+    let staying: Vec<Caller> = []
+    for c in move callers {
+        if !c.gone {
+            staying.push(move c)
+            continue
+        }
+        if c.role is Role.Diving { party, seat } {
+            for p in mut parties { if p.id == party { p.leave(seat) } }
+        }
+        c.close()
+    }
+    staying
+}
+
+fn Caller.close(move c: Caller) needs { std.sys.Net } {
+    let Caller { fd, .. } = move c
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// Seats a diver. Their steps count on from the dive's clock, so the swell moves both alike.
+fn Party.join(mut p: Party, seat: u64) {
+    p.seated[seat] = true
+    p.used[seat] = std.f64.round(p.dive.clock / rules.DT).to_u32()
+    p.waiting[seat].clear()
+    p.dive.join(seat)
+}
+
+fn Party.leave(mut p: Party, seat: u64) {
+    p.seated[seat] = false
+    p.waiting[seat].clear()
+    p.dive.divers[seat].here = false
+}
+
+/// One step: each diver moves by the inputs they have sent, then the fight goes on.
+fn Party.step(mut p: Party, reef: rules.Reef) {
+    let again = false
+    for i in 0u64..2 {
+        if !p.seated[i] { continue }
+        let n: u64 = std.num.min(p.waiting[i].len(), if p.waiting[i].len() > 4 { 2 } else { 1 })
+        for k in 0..n {
+            let input = p.waiting[i][k]
+            p.used[i] = input.step
+            again = again || input.again
+            p.dive.move_diver(reef, i, input.stroke, input.step.to_f64() * rules.DT)
+        }
+        let rest: Vec<rules.Input> = []
+        for k in n..p.waiting[i].len() { rest.push(p.waiting[i][k]) }
+        p.waiting[i] = rest
+    }
+    p.dive.fight(reef, rules.DT)
+    if again && p.dive.ling.is_calm() { p.dive.restart(true) }
+}
+
+/// Takes what this browser has sent and acts on it.
+fn Caller.hear(mut c: Caller, mut parties: Vec<Party>, pages: [Page], reef: rules.Reef) needs { std.sys.Net } {
+    if c.gone || c.role is Role.Leaving { return }
+    loop {
+        match (try std.sys.Net.recv_upto(c.fd, mut c.heard, 16_384)) {
+            .Ok(n) => if n == 0 {
+                c.gone = true
+                return
+            }
+            .Err(e) => {
+                if !(e.kind is std.sys.IoKind.WouldBlock) { c.gone = true }
+                break
+            }
+        }
+        if c.heard.len() > 65_536 { break }
+    }
+    match c.role {
+        .Asking => c.answer(mut parties, pages, reef)
+        .Diving { party, seat } => {
+            for p in mut parties { if p.id == party { c.take_inputs(mut p, seat) } }
+        }
+        .Leaving => {}
+    }
+}
+
+/// Reads whole frames and queues the inputs in them.
+fn Caller.take_inputs(mut c: Caller, mut p: Party, seat: u64) {
+    loop {
+        match http.ws_decode_frame(c.heard.view_of(), 256) {
+            .Incomplete => return
+            .Frame { frame, consumed } => {
+                c.heard.consume(consumed)
+                if frame.opcode == http.WS_OPCODE_CLOSE || !frame.masked {
+                    c.gone = true
+                    return
+                }
+                if frame.opcode == http.WS_OPCODE_PING { http.ws_encode_frame_into(mut c.saying, true, http.WS_OPCODE_PONG, frame.payload, .None) }
+                if frame.opcode != http.WS_OPCODE_BINARY { continue }
+                let .Some(input) = rules.Input.read(frame.payload) else {
+                    c.gone = true
+                    return
+                }
+                // Steps only go forward, one at a time, so nobody can swim faster by sending more.
+                let last = if p.waiting[seat].len() > 0 { p.waiting[seat][p.waiting[seat].len() - 1].step } else { p.used[seat] }
+                if input.step != last + 1 || p.waiting[seat].len() >= BACKLOG {
+                    c.gone = true
+                    return
+                }
+                p.waiting[seat].push(input)
+            }
+            _ => {
+                c.gone = true
+                return
+            }
+        }
+    }
+}
+
+/// The value of a header in a request, whatever the case of its name.
+fn header(request: str, name: str) -> str {
+    for line in request.split("\r\n") {
+        if line.len() > name.len() && line[..name.len()].eq_ignore_ascii_case(name) && line[name.len()..].starts_with(":") {
+            return line[name.len() + 1..].trim().clone()
+        }
+    }
+    ""
+}
+
+/// Answers a request: a page, or a seat in a party's dive.
+fn Caller.answer(mut c: Caller, mut parties: Vec<Party>, pages: [Page], reef: rules.Reef) {
+    let end = std.bytes.find(c.heard.view_of(), 0, c.heard.len(), "\r\n\r\n")
+    if end == c.heard.len() {
+        if c.heard.len() > LONGEST_REQUEST { c.gone = true }
+        return
+    }
+    let request = std.text.from_utf8_lossy(c.heard.view_range(0, end))
+    c.heard.consume(end + 4)
+    let words = request.split(" ")
+    if words.len() < 3 || words[0] != "GET" {
+        c.reply("405 Method Not Allowed", "text/plain", "Only GET works here.")
+        return
+    }
+    let path = words[1].split("?")[0]
+    if path.starts_with("/dive/") {
+        c.seat(path[6..].clone(), header(request, "sec-websocket-key"), mut parties, reef)
+        return
+    }
+    for p in pages {
+        if p.path == path {
+            c.reply("200 OK", p.kind, p.body)
+            return
+        }
+    }
+    c.reply("404 Not Found", "text/plain", "Nothing here.")
+}
+
+fn Caller.reply(mut c: Caller, status: str, kind: str, body: [u8]) {
+    c.saying.push_str("HTTP/1.1 $status\r\nContent-Type: $kind\r\nContent-Length: ${body.len()}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
+    c.saying.push_bytes(body)
+    c.role = Role.Leaving
+}
+
+/// Seats this browser in party `code`, starting its dive if nobody is there yet.
+fn Caller.seat(mut c: Caller, code: str, key: str, mut parties: Vec<Party>, reef: rules.Reef) {
+    if code.len() < 4 || code.len() > 24 || key.len() != 24 {
+        c.reply("400 Bad Request", "text/plain", "That is not a party.")
+        return
+    }
+    let at = parties.len()
+    let next: u64 = 1
+    for i in 0..parties.len() {
+        if parties[i].code == code { at = i }
+        next = std.num.max(next, parties[i].id + 1)
+    }
+    if at == parties.len() {
+        if at >= MOST_PARTIES {
+            c.reply("503 Service Unavailable", "text/plain", "Too many parties are diving.")
+            return
+        }
+        parties.push(Party { id: next, code: code.clone(), dive: rules.Dive.new(reef), waiting: [[], []], used: [0, 0], seated: [false, false] })
+    }
+    let seat: u64 = if !parties[at].seated[0] { 0 } else { 1 }
+    if parties[at].seated[seat] {
+        c.reply("409 Conflict", "text/plain", "Both divers are already down there.")
+        return
+    }
+    if !http.write_websocket_upgrade(mut c.saying, key, "", "") {
+        c.reply("400 Bad Request", "text/plain", "That is not a WebSocket.")
+        return
+    }
+    parties[at].join(seat)
+    c.role = Role.Diving { party: parties[at].id, seat }
+}
+
+/// Tells a diver how the dive stands.
+fn Caller.tell(mut c: Caller, parties: [Party]) {
+    if c.role is Role.Diving { party, seat } {
+        for p in parties {
+            if p.id == party { http.ws_encode_frame_into(mut c.saying, true, http.WS_OPCODE_BINARY, p.dive.write(seat, p.used[seat]), .None) }
+        }
+        if c.saying.len() > TOO_FAR_BEHIND { c.gone = true }
+    }
+}
+
+/// Sends as much as the socket will take.
+fn Caller.send(mut c: Caller) needs { std.sys.Net } {
+    if c.gone { return }
+    while c.said < c.saying.len() {
+        match (try std.sys.Net.send_from(c.fd, c.saying, c.said)) {
+            .Ok(n) => c.said += n
+            .Err(e) => {
+                if !(e.kind is std.sys.IoKind.WouldBlock) { c.gone = true }
+                break
+            }
+        }
+    }
+    if c.said == c.saying.len() {
+        c.saying.clear()
+        c.said = 0
+        if c.role is Role.Leaving { c.gone = true }
+    }
+}

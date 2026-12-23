@@ -118,8 +118,8 @@ fn Game.simulate(mut g: Game, dt: f32) {
     while g.owed >= rules.DT {
         g.owed -= rules.DT
         g.was = [g.dive.divers[0].body, g.dive.divers[1].body, g.dive.ling.body]
-        g.dive.divers[g.me].stroke = g.keys.stroke()
-        g.dive.step(g.reef, rules.DT)
+        let stroke = g.keys.stroke()
+        g.dive.step_alone(g.reef, g.me, stroke)
         g.hear()
     }
     g.hurt = std.f32.max(g.hurt - dt * 1.6, 0.0)

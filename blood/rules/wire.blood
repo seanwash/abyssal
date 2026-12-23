@@ -1,0 +1,148 @@
+/// What the browser and the server say to each other, packed into bytes. Both sides are this code,
+/// so they cannot disagree about it.
+namespace rules
+
+/// Bumped when messages change, so an old page is told to reload instead of misreading.
+pub const WIRE: u8 = 1
+const NO_ONE: u8 = 255
+
+/// One step of a diver's keys. `step` counts steps since the dive began.
+@derive(Copy) pub struct Input { pub step: u32, pub stroke: Stroke, pub again: bool = false }
+
+/// The stroke as it survives the wire. A browser swims with this one too, so its prediction and
+/// the server's answer start from the same numbers.
+pub fn Stroke.packed(s: Stroke) -> Stroke { Stroke { x: from_i8(to_i8(s.x)), y: from_i8(to_i8(s.y)), z: from_i8(to_i8(s.z)), act: s.act } }
+fn to_i8(x: f64) -> u8 { (std.f64.round(std.f64.clamp(x, -1.0, 1.0) * 127.0) + 128.0).to_u8() }
+fn from_i8(b: u8) -> f64 { (b.to_f64() - 128.0) / 127.0 }
+
+pub fn Input.write(i: Input) -> Vec<u8> {
+    let out: Vec<u8> = [WIRE, to_i8(i.stroke.x), to_i8(i.stroke.y), to_i8(i.stroke.z), (if i.stroke.act { 1u8 } else { 0 }) + (if i.again { 2u8 } else { 0 })]
+    out.push_u32_le(i.step)
+    out
+}
+
+/// An input from bytes a browser sent, or nothing if they are not one.
+pub fn Input.read(b: [u8]) -> Option<Input> {
+    if b.len() != 9 || b[0] != WIRE || b[1] == 0 || b[2] == 0 || b[3] == 0 || b[4] > 3 { return .None }
+    let x = from_i8(b[1])
+    let z = from_i8(b[3])
+    // A stroke longer than 1 would swim faster than anyone can.
+    let long = std.f64.max(hyp2(x, z), 1.0)
+    let r = std.bytes.Reader.new(b[5..])
+    .Some(Input { step: r.u32_le()?, stroke: Stroke { x: x / long, y: from_i8(b[2]), z: z / long, act: b[4] & 1 != 0 }, again: b[4] & 2 != 0 })
+}
+
+struct Pen { out: Vec<u8> }
+fn Pen.byte(mut p: Pen, b: u8) { p.out.push(b) }
+fn Pen.num(mut p: Pen, x: f64) { p.out.push_u32_le(x.to_f32().to_bits()) }
+fn Pen.p3(mut p: Pen, v: P3) { for x in [v.x, v.y, v.z] { p.num(x) } }
+fn Pen.body(mut p: Pen, b: Body) {
+    p.p3(b.at)
+    p.p3(b.vel)
+    p.num(b.yaw)
+}
+fn Pen.event(mut p: Pen, e: Event) {
+    let (kind, a, b): (u8, u64, u64) = match e {
+        .Bite { who } => (0, who, 0)
+        .Agitated { by } => (1, by, 0)
+        .Calmed { by } => (2, by, 0)
+        .Down { who } => (3, who, 0)
+        .Revived { who, by } => (4, who, by)
+        .Wiped => (5, 0, 0)
+        .Again => (6, 0, 0)
+    }
+    p.byte(kind)
+    p.byte((a * 2 + b).to_u8())
+}
+
+/// The dive as the browser in seat `seat` needs it, with the last of its steps the server has used.
+pub fn Dive.write(d: Dive, seat: u64, used: u32) -> Vec<u8> {
+    let p = Pen { out: [] }
+    p.byte(WIRE)
+    p.byte(seat.to_u8())
+    p.out.push_u32_le(used)
+    p.num(d.clock)
+    p.num(d.wiped)
+    for i in 0u64..2 {
+        let v = d.divers[i]
+        p.byte((if v.here { 1u8 } else { 0 }) + (if v.down { 2u8 } else { 0 }) + (if v.stroke.act { 4u8 } else { 0 }))
+        p.body(v.body)
+        p.p3(P3 { x: v.stroke.x, y: v.stroke.y, z: v.stroke.z })
+        p.num(v.air)
+        p.num(v.revive)
+    }
+    p.body(d.ling.body)
+    p.num(d.ling.pitch)
+    p.num(d.ling.meter)
+    p.num(d.ling.cooldown)
+    p.byte(match d.ling.prey { .Some(i) => i.to_u8(), .None => NO_ONE })
+    let (mode, left): (u8, f64) = match d.ling.mode {
+        .Guard => (0, 0.0)
+        .Stalk => (1, 0.0)
+        .Coil { left, .. } => (2, left)
+        .Lunge { left, .. } => (3, left)
+        .Recover { left } => (4, left)
+        .Calm => (5, 0.0)
+    }
+    p.byte(mode)
+    p.num(left)
+    p.byte(d.events.len().to_u8())
+    for i in 0..d.events.len() { p.event(d.events[i]) }
+    p.out
+}
+
+/// What came with a dive read from the server.
+@derive(Copy) pub struct Told { pub seat: u64, pub used: u32 }
+
+fn read_num(mut r: std.bytes.Reader) -> Option<f64> { .Some(std.f32.from_bits(r.u32_le()?).to_f64()) }
+fn read_p3(mut r: std.bytes.Reader) -> Option<P3> { .Some(P3 { x: read_num(mut r)?, y: read_num(mut r)?, z: read_num(mut r)? }) }
+fn read_body(mut r: std.bytes.Reader) -> Option<Body> { .Some(Body { at: read_p3(mut r)?, vel: read_p3(mut r)?, yaw: read_num(mut r)? }) }
+
+/// Reads what `Dive.write` wrote into `d`, or nothing if the bytes are not that.
+pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
+    let r = std.bytes.Reader.new(b)
+    if r.u8()? != WIRE { return .None }
+    let seat = r.u8()?.to_u64()
+    if seat > 1 { return .None }
+    let used = r.u32_le()?
+    d.clock = read_num(mut r)?
+    d.wiped = read_num(mut r)?
+    for i in 0u64..2 {
+        let flags = r.u8()?
+        let body = read_body(mut r)?
+        let s = read_p3(mut r)?
+        d.divers[i] = Diver {
+            here: flags & 1 != 0, down: flags & 2 != 0, body
+            stroke: Stroke { x: s.x, y: s.y, z: s.z, act: flags & 4 != 0 }
+            air: read_num(mut r)?, revive: read_num(mut r)?
+        }
+    }
+    d.ling.body = read_body(mut r)?
+    d.ling.pitch = read_num(mut r)?
+    d.ling.meter = read_num(mut r)?
+    d.ling.cooldown = read_num(mut r)?
+    let prey = r.u8()?
+    d.ling.prey = if prey < 2 { .Some(prey.to_u64()) } else { .None }
+    let mode = r.u8()?
+    let left = read_num(mut r)?
+    d.ling.mode = if mode == 0 { Mode.Guard }
+        else if mode == 1 { Mode.Stalk }
+        else if mode == 2 { Mode.Coil { left, aim: d.ling.body.at } }
+        else if mode == 3 { Mode.Lunge { left, bitten: false } }
+        else if mode == 4 { Mode.Recover { left } }
+        else { Mode.Calm }
+    d.events.clear()
+    for _i in 0..r.u8()? {
+        let kind = r.u8()?
+        let who = r.u8()?.to_u64()
+        let a = who / 2
+        d.events.push(if kind == 0 { Event.Bite { who: a } }
+            else if kind == 1 { Event.Agitated { by: a } }
+            else if kind == 2 { Event.Calmed { by: a } }
+            else if kind == 3 { Event.Down { who: a } }
+            else if kind == 4 { Event.Revived { who: a, by: who % 2 } }
+            else if kind == 5 { Event.Wiped }
+            else { Event.Again })
+    }
+    .Some(Told { seat, used })
+}
