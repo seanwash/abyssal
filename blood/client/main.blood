@@ -261,7 +261,8 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 if who == g.me { g.hurt = 1.0 }
             }
             .Agitated { by } => g.hud.tell(if by == g.me { "You held on through it: its calm slips back." } else { "Your buddy held on through it: its calm slips back." }, ALARM, 3.0)
-            .Played { by, right, .. } => if !right {
+            .Played { by, note, right } => if !right {
+                if by == g.me { g.hud.missed(if rules.LINGCOD_SONG[note].beat == rules.Beat.Long { rules.Beat.Short } else { rules.Beat.Long }) }
                 Speaker.play(g.voices.sour, if by == g.me { 0.8 } else { 0.3 }, 1.0, 0.0)
             }
             .Sung { .. } => {
@@ -357,7 +358,6 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     movers.push(Mover { at: ling, vel: to_v3(bodies[2].vel), r: 0.55 })
     g.fish.step(g.dive.ling, g.dive.calming == rules.Calming.Song, ling, dt)
     g.flesh.fish(g.fish)
-    g.flesh.fish_song(g.fish)
     g.forest.step(me.at, movers, clock, dt)
     g.forest.lay_out(me.at, camera)
     g.plankton.step(at, movers, clock, dt)
@@ -376,7 +376,15 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         mood: g.mood
         hurt: g.hurt
     }, g.reef, mut g.scenery, g.forest, g.plankton, g.bubbles, g.fish, w, h)
+    let song = g.dive.ling.song
     g.hud.draw(g.dive, Reading {
+        song: if !g.singing() { .None } else { .Some(Singing {
+            // A finished song stays gold for a moment before the next begins.
+            answered: if song.answered == 0 && g.fish.gold > 0.55 { rules.LINGCOD_SONG.len() } else { song.answered + g.line.notes() }
+            pulse: song.pulse(rules.LINGCOD_SONG)
+            growing: g.taps.growing()
+            busy: g.dive.ling.busy()
+        }) }
         me: g.me
         place: g.areas[area].name.clone()
         sub: g.areas[area].sub.clone()

@@ -43,6 +43,9 @@ pub fn Taps.step(mut t: Taps, dt: f32) {
         t.grew = true
     }
 }
+/// How far a press still being made is toward a hold, 0 to 1.
+pub fn Taps.growing(t: Taps) -> f32 { if t.open && t.held < HOLD { t.held / HOLD } else { 0.0 } }
+
 /// The next beat to send, one a step.
 pub fn Taps.next(mut t: Taps) -> rules.Beat {
     if t.ready.len() == 0 { return rules.Beat.Rest }

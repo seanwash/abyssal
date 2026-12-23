@@ -16,7 +16,7 @@ const NIGHT: Ink = Ink { r: 0.008, g: 0.043, b: 0.063, a: 0.60 }
 pub fn Ink.fade(i: Ink, k: f32) -> Ink { Ink { a: i.a * k, ..i } }
 
 /// What each shape's shader does; the order is the one in `INK_FS`.
-@derive(Copy) enum Shape { Fill, Letter, Diamond, Shade, Key }
+@derive(Copy) enum Shape { Fill, Letter, Diamond, Shade, Key, Pill }
 
 pub struct Hud {
     letters: Letters
@@ -32,6 +32,9 @@ pub struct Hud {
     news_left: f32
     /// Seconds the key hints still have to show.
     hints: f32
+    /// The wrong note just played, and how much it still shows, 1 to 0.
+    slip: rules.Beat
+    slipped: f32
 }
 
 pub fn Hud.open(roman: [u8], italic: [u8]) -> Hud needs { Gpu } {
@@ -51,6 +54,8 @@ pub fn Hud.open(roman: [u8], italic: [u8]) -> Hud needs { Gpu } {
         news_ink: PAPER
         news_left: 0.0
         hints: 30.0
+        slip: rules.Beat.Rest
+        slipped: 0.0
     }
 }
 
@@ -61,8 +66,14 @@ pub fn Hud.tell(mut h: Hud, line: str, ink: Ink, seconds: f32) {
     h.news_left = seconds
 }
 
+/// Shows that the diver played `beat` where the song wanted the other kind.
+pub fn Hud.missed(mut h: Hud, beat: rules.Beat) {
+    h.slip = beat
+    h.slipped = 1.0
+}
+
 fn Hud.shape(mut h: Hud, x: f32, y: f32, w: f32, tall: f32, shape: Shape, ink: Ink) {
-    let kind: f32 = match shape { .Fill => 0.0, .Letter => 1.0, .Diamond => 2.0, .Shade => 3.0, .Key => 4.0 }
+    let kind: f32 = match shape { .Fill => 0.0, .Letter => 1.0, .Diamond => 2.0, .Shade => 3.0, .Key => 4.0, .Pill => 5.0 }
     for v in [x, y, w, tall, 0.0, 0.0, w, tall, ink.r, ink.g, ink.b, ink.a, kind] { h.data.push(v) }
 }
 fn Hud.fill(mut h: Hud, x: f32, y: f32, w: f32, tall: f32, ink: Ink) { h.shape(x, y, w, tall, Shape.Fill, ink) }
@@ -160,7 +171,7 @@ fn lingcod_act(d: rules.Dive, me: u64) -> (str, bool) {
     let diver = d.divers[me]
     if d.calming == rules.Calming.Song && d.target(me) is rules.Target.Calm {
         if d.ling.busy() { return ("It’s coiling: slip aside. It keeps your place in the song", true) }
-        return ("Play its song back with [Space]: tap a dot, hold a bar", false)
+        return (if rules.LINGCOD_SONG[d.ling.song.answered].beat == rules.Beat.Long { "Hold [Space] until the bar fills" } else { "Tap [Space] for the dot" }, false)
     }
     if d.target(me) is rules.Target.Calm {
         if d.ling.busy() {
@@ -224,15 +235,65 @@ fn Hud.caption(mut h: Hud, c: Caption, acting: bool) {
     let _ = h.middle(c.kick, x, title - 23.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
 }
 
+/// Where on the plate a point in the water is.
+fn Hud.over(h: Hud, at: math.Vec3, cam: Camera) -> (f32, f32) {
+    let d = at.sub(cam.at)
+    (h.w * (0.5 + 0.5 * d.dot(cam.right) / cam.half_w), h.h * (0.5 - 0.5 * d.dot(cam.up) / cam.half_h))
+}
+
+/// An animal's song over its head, always read from left to right: a dot for a tap and a bar for a
+/// hold. Notes given back are gold, the next one stands out and says what to do, and a bar fills
+/// while the key is held. The song dims, but stays, while the animal is too worked up to listen.
+fn Hud.song(mut h: Hud, at: math.Vec3, cam: Camera, notes: [rules.Note], s: Singing, clock: f32) {
+    let wide: f32 = -NOTE_GAP
+    for n in notes { wide += NOTE_GAP + note_width(n) }
+    let (mid, base) = h.over(at, cam)
+    let x = std.f32.clamp(mid - wide / 2.0, 40.0, std.f32.max(h.w - 40.0 - wide, 40.0))
+    let y = std.f32.max(base - 24.0, 150.0)
+    let seen: f32 = if s.busy { 0.35 } else { 1.0 }
+    h.shape(x - 60.0, y - 62.0, wide + 120.0, 110.0, Shape.Shade, Ink { a: 0.85 * seen, ..NIGHT })
+    for i in 0..notes.len() {
+        let w = note_width(notes[i])
+        let done = i < s.answered
+        let next = i == s.answered && !s.busy
+        let sung: f32 = if s.pulse is .Some(p) { if p.0 == i { p.1.to_f32() } else { 0.0 } } else { 0.0 }
+        let ring: f32 = if next { 4.0 + 1.5 * std.f32.sin(clock * 5.0) } else { 0.0 }
+        let swell = sung * 2.0
+        let slip = if next { h.slipped } else { 0.0 }
+        if next {
+            h.shape(x - ring - swell, y - NOTE / 2.0 - ring - swell, w + (ring + swell) * 2.0, NOTE + (ring + swell) * 2.0, Shape.Pill, if slip > 0.0 { ALARM } else { PAPER })
+            h.shape(x - 1.0, y - NOTE / 2.0 - 1.0, w + 2.0, NOTE + 2.0, Shape.Pill, Ink { a: 1.0, ..NIGHT })
+        }
+        let ink = if done { SUNG } else { Ink { a: (0.42 + sung * 0.28) * seen, ..WAITING } }
+        if done { ink = ink.fade(seen) }
+        h.shape(x - (if next { 0.0 } else { swell }), y - NOTE / 2.0 - (if next { 0.0 } else { swell }), w + (if next { 0.0 } else { swell * 2.0 }), NOTE + (if next { 0.0 } else { swell * 2.0 }), Shape.Pill, ink)
+        if next {
+            let long = notes[i].beat == rules.Beat.Long
+            if long && s.growing > 0.0 { h.shape(x, y - NOTE / 2.0, NOTE + (w - NOTE) * s.growing, NOTE, Shape.Pill, SUNG) }
+            let word = if slip > 0.0 { if h.slip == rules.Beat.Long { "just a tap" } else { "hold longer" } } else if long { "hold" } else { "tap" }
+            let _ = h.middle(word, x + w / 2.0, y - 26.0, Set { size: 22.0, face: Face.Italic, ink: if slip > 0.0 { ALARM } else { PAPER } })
+        }
+        x += w + NOTE_GAP
+    }
+}
+
 /// A meter over the thing it measures.
 fn Hud.meter(mut h: Hud, at: math.Vec3, cam: Camera, share: f32, ink: Ink) {
-    let d = at.sub(cam.at)
-    let x = h.w * (0.5 + 0.5 * d.dot(cam.right) / cam.half_w)
-    let y = h.h * (0.5 - 0.5 * d.dot(cam.up) / cam.half_h)
+    let (x, y) = h.over(at, cam)
     h.fill(x - 34.0, y - 4.0, 68.0, 7.0, NIGHT)
     h.fill(x - 33.0, y - 3.0, 66.0 * std.f32.clamp(share, 0.0, 1.0), 5.0, ink)
     h.frame(x - 34.0, y - 4.0, 68.0, 7.0, PAPER.fade(0.6))
 }
+
+/// How tall a song's notes are drawn, how far apart, and in what colours.
+const NOTE: f32 = 22.0
+const NOTE_GAP: f32 = 14.0
+const SUNG: Ink = Ink { r: 1.0, g: 0.78, b: 0.30, a: 1.0 }
+const WAITING: Ink = Ink { r: 0.66, g: 0.86, b: 1.0, a: 1.0 }
+fn note_width(n: rules.Note) -> f32 { if n.beat == rules.Beat.Long { 72.0 } else { NOTE } }
+
+/// Where a song stands: notes given back, the one being sung, and how far your press has grown into a hold.
+@derive(Copy) pub struct Singing { pub answered: u64, pub pulse: Option<(u64, f64)>, pub growing: f32, pub busy: bool }
 
 /// Everything the plate shows this frame.
 pub struct Reading {
@@ -247,6 +308,8 @@ pub struct Reading {
     /// Where each diver and the lingcod are drawn.
     pub divers: [math.Vec3; 2]
     pub ling: math.Vec3
+    /// The lingcod's song, while you are in earshot of it.
+    pub song: Option<Singing>
 }
 
 pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u32, dot: f32, mut globals: Vec<f32>) needs { Gpu } {
@@ -257,6 +320,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     h.h = tall.to_f32() / h.dot
     h.hints = std.f32.max(h.hints - dt, 0.0)
     h.news_left -= dt
+    h.slipped = std.f32.max(h.slipped - dt * 1.1, 0.0)
     let clock = d.clock.to_f32()
     let me = d.divers[r.me]
     h.plate()
@@ -283,6 +347,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     h.ledger(me, r.me, "You", row, clock)
 
     if !d.ling.is_calm() && d.ling.meter > 0.0 { h.meter(r.ling.add(v3(0.0, 0.9, 0.0)), r.camera, d.ling.meter.to_f32(), CALM) }
+    if r.song is .Some(s) { h.song(r.ling.add(v3(0.0, 0.9, 0.0)), r.camera, rules.LINGCOD_SONG, s, clock) }
     for i in 0u64..2 {
         if d.divers[i].here && d.divers[i].down { h.meter(r.divers[i].add(v3(0.0, 0.9, 0.0)), r.camera, d.divers[i].revive.to_f32(), AIR) }
     }

@@ -348,6 +348,9 @@ void main() {
     vec2 d = abs(q - size * 0.5) - size * 0.5 + 2.5;
     float e = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 2.5;
     a = clamp(1.0 - (abs(e + 0.6) - 0.5) * dot1, 0.0, 1.0); shade = e < 0.0 ? 0.35 : 0.0;
+  } else if (shape == 5) {
+    float r = min(size.x, size.y) * 0.5; vec2 d = abs(q - size * 0.5) - size * 0.5 + r;
+    a = clamp((r - length(max(d, 0.0))) * dot1, 0.0, 1.0);
   }
   a *= c.a; shade *= shape == 3 ? 1.0 : c.a;
   color = vec4(c.rgb * a, a + shade * (1.0 - a));
