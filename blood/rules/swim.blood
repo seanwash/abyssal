@@ -9,6 +9,11 @@ pub const DIVER: Hull = Hull { r: 0.4, h: 0.3 }
 const THRUST: f64 = 11.4
 /// Up and down, about 2.3 m/s flat out.
 const LIFT: f64 = 9.0
+/// How drag grows with speed along a diver's heading, and up and down.
+const DRAG: f64 = 0.9
+const DRAG_GROWS: f64 = 0.62
+const LIFT_DRAG: f64 = 1.8
+const LIFT_DRAG_GROWS: f64 = 0.9
 const TURN_RESPONSE: f64 = 8.0
 const CEILING: f64 = -0.9
 const PASSES: u32 = 3
@@ -134,12 +139,15 @@ pub fn swell(p: P3, clock: f64) -> P3 {
     P3 { x: long + cross * 0.4, y: std.f64.cos(clock * 0.72 + p.x * 0.055) * 0.08 * reach, z: cross - long * 0.35 }
 }
 
-/// Advances a diver by one step. The server and each browser's prediction both call it.
+/// How much harder a diver has to push to go `pace` times as fast, where the usual push brings them to `top`.
+fn harder(pace: f64, top: f64, drag: f64, grows: f64) -> f64 { pace * (drag + grows * top * pace) / (drag + grows * top) }
+
+/// Advances a diver by one step, at `pace` times the usual speed. The server and each browser's prediction both call it.
 ///
 /// Fins push against water that pushes back. Drag grows with speed through the water, and a diver
 /// lying along their heading slips through it far more easily than sideways, so they glide when
 /// the keys are let go and carve through turns.
-pub fn swim(reef: Reef, mut s: Body, stroke: Stroke, clock: f64, dt: f64) {
+pub fn swim(reef: Reef, mut s: Body, stroke: Stroke, pace: f64, clock: f64, dt: f64) {
     if hyp2(stroke.x, stroke.z) > 0.1 {
         s.yaw = wrap_angle(s.yaw + wrap_angle(std.f64.atan2(stroke.x, stroke.z) - s.yaw) * ease(TURN_RESPONSE, dt))
     }
@@ -151,10 +159,12 @@ pub fn swim(reef: Reef, mut s: Body, stroke: Stroke, clock: f64, dt: f64) {
     let ry = s.vel.y - water.y
     let along = rx * hx + rz * hz
     let side = rx * hz - rz * hx
-    let drag_along = along * (0.9 + 0.62 * along.abs())
+    let drag_along = along * (DRAG + DRAG_GROWS * along.abs())
     let drag_side = side * (3.6 + 2.4 * side.abs())
-    s.vel.x += (stroke.x * THRUST - drag_along * hx - drag_side * hz) * dt
-    s.vel.z += (stroke.z * THRUST - drag_along * hz + drag_side * hx) * dt
-    s.vel.y += (stroke.y * LIFT - ry * (1.8 + 0.9 * ry.abs())) * dt
+    let thrust = THRUST * harder(pace, 3.6, DRAG, DRAG_GROWS)
+    let lift = LIFT * harder(pace, 2.3, LIFT_DRAG, LIFT_DRAG_GROWS)
+    s.vel.x += (stroke.x * thrust - drag_along * hx - drag_side * hz) * dt
+    s.vel.z += (stroke.z * thrust - drag_along * hz + drag_side * hx) * dt
+    s.vel.y += (stroke.y * lift - ry * (LIFT_DRAG + LIFT_DRAG_GROWS * ry.abs())) * dt
     drift(reef, mut s, DIVER, dt)
 }

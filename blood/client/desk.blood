@@ -6,13 +6,13 @@ namespace client
 /// A page of the station's screen. To add one, give it a line here; the compiler then asks for its
 /// key in `Page.tab`, what its keys do in `Desk.press`, and its picture in `Hud.draw_station`. Keep
 /// what it remembers in a field of `Desk`.
-@derive(Copy, Eq, std.Enum) pub enum Page { Shelf }
+@derive(Copy, Eq, std.Enum) pub enum Page { Shelf, Locker }
 
 /// The key that opens a page and closes it again, and what the screen calls it.
 pub struct Tab { pub code: str, pub words: str }
 
 /// The page's tab. The shelf has none: it is what the others close to.
-pub fn Page.tab(p: Page) -> Option<Tab> { match p { .Shelf => .None } }
+pub fn Page.tab(p: Page) -> Option<Tab> { match p { .Shelf => .None, .Locker => .Some(Tab { code: "KeyG", words: "[G] Gear locker" }) } }
 
 /// What became of a key pressed at the station.
 @derive(Copy) pub enum Press { Unused, Taken, Chose { choice: rules.Choice } }
@@ -27,11 +27,13 @@ pub fn Page.tab(p: Page) -> Option<Tab> { match p { .Shelf => .None } }
     pick: u64 = 0
     /// Whether you climbed out to it, or only joined here.
     climbed: bool = false
+    gear: Browse = Browse {}
 }
 
 /// Someone climbed out: the last trip's finds are shown again from the first, the note on that one.
 pub fn Desk.climbed_out(mut k: Desk, s: rules.Shelf, you: bool) {
     k = Desk { open: 0.0, chimed: 0, climbed: you, ..k }
+    k.gear.show_new(s)
     if s.fresh.len() == 0 { return }
     for i in 0..s.entries.len() { if s.entries[i].item == s.fresh[0] { k.pick = i } }
 }
@@ -54,7 +56,10 @@ pub fn Desk.press(mut k: Desk, s: rules.Shelf, code: str) -> Press {
         k.page = Page.Shelf
         return .Taken
     }
-    match k.page { .Shelf => k.press_shelf(s, code) }
+    match k.page {
+        .Shelf => k.press_shelf(s, code)
+        .Locker => k.gear.press(s, code)
+    }
 }
 
 /// The shelf's keys: A and D read along it, and R begins a new evening.
@@ -70,13 +75,13 @@ fn Desk.press_shelf(mut k: Desk, s: rules.Shelf, code: str) -> Press {
 /// Moves the screen on. Returns whether a find was just written in.
 pub fn Desk.step(mut k: Desk, s: rules.Shelf, dt: f32) -> bool {
     k.open += dt
-    if k.chimed >= s.fresh.len() || k.open < written(k.chimed) { return false }
+    if k.chimed >= s.fresh.len() + s.gear.fresh || k.open < written(k.chimed) { return false }
     k.chimed += 1
     true
 }
 
-/// Sets `words` in lines no longer than `width`, `down` apart.
-fn Hud.wrapped(mut h: Hud, words: str, x: f32, y: f32, width: f32, down: f32, set: Set) {
+/// Sets `words` in lines no longer than `width`, `down` apart. Returns where the last one is.
+fn Hud.wrapped(mut h: Hud, words: str, x: f32, y: f32, width: f32, down: f32, set: Set) -> f32 {
     let line = ""
     let at = y
     for word in words.split(" ") {
@@ -89,7 +94,8 @@ fn Hud.wrapped(mut h: Hud, words: str, x: f32, y: f32, width: f32, down: f32, se
             line = longer
         }
     }
-    let _ = h.left(line, x, at, set)
+    h.left(line, x, at, set)
+    at
 }
 
 /// Who brought a find back.
@@ -126,19 +132,22 @@ fn Hud.shelf(mut h: Hud, s: rules.Shelf, pick: u64, x: f32, y: f32, width: f32, 
 
 /// What the last trip brought, written in one find at a time.
 fn Hud.trip(mut h: Hud, s: rules.Shelf, k: Desk, x: f32, y: f32) {
-    let head = if s.fresh.len() > 0 { if s.yours { "YOU LOGGED" } else { "YOUR BUDDY LOGGED" } } else if k.climbed { "YOU CLIMBED OUT" } else { "WELCOME BACK" }
+    let fresh = [tag_of(.Find { item: i }) for i in s.fresh]
+    for p in new_gear(s) { fresh.push(tag_of(.Gear { piece: p })) }
+    let head = if fresh.len() > 0 { if s.yours { "YOU LOGGED" } else { "YOUR BUDDY LOGGED" } } else if k.climbed { "YOU CLIMBED OUT" } else { "WELCOME BACK" }
     h.left(head, x, y, Set { size: 11.0, ink: GOLD, track: 2.6 })
-    if s.fresh.len() == 0 {
+    if fresh.len() == 0 {
         h.wrapped(if k.climbed { "Your bag was empty this trip. Hold [Space] on a find to bag it, then climb out to log it." } else { "The shelf is as you left it. Dive when you are ready." }, x, y + 30.0, 270.0, 23.0, Set { size: 18.0, face: Face.Italic, ink: SOFT })
         return
     }
-    for i in 0..s.fresh.len() {
+    // A big bag's list closes up to stay above the foot of the page.
+    let apart = std.f32.min(46.0, (h.h - 150.0 - y) / fresh.len().to_f32())
+    for i in 0..fresh.len() {
         let seen = std.f32.clamp((k.open - written(i)) * 4.0, 0.0, 1.0)
         if seen <= 0.0 { break }
-        let facts = s.fresh[i].facts()
-        let top = y + 32.0 + i.to_f32() * 46.0 + (1.0 - seen) * 8.0
-        h.left(facts.latin, x, top, Set { size: 19.0, face: Face.Italic, ink: rank_ink(facts.rank).fade(seen) })
-        h.left(facts.name, x, top + 17.0, Set { size: 14.0, ink: SOFT.fade(seen) })
+        let top = y + 32.0 + i.to_f32() * apart + (1.0 - seen) * 8.0
+        h.left(fresh[i].title, x, top, Set { size: 19.0, face: Face.Italic, ink: fresh[i].ink.fade(seen) })
+        h.left(if i < s.fresh.len() { fresh[i].sub.clone() } else { "${fresh[i].kick}, to the locker" }, x, top + 17.0, Set { size: 14.0, ink: SOFT.fade(seen) })
     }
 }
 
@@ -174,7 +183,10 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
         if p.tab() is .Some(t) { tabs.push(if k.page == p { "    [Esc] Back to the shelf" } else { "    ${t.words}" }) }
     }
     h.right(tabs, x + 1010.0, 125.0, Set { size: 16.0, face: Face.Italic })
-    match k.page { .Shelf => h.shelf_page(d, s, k, x) }
+    match k.page {
+        .Shelf => h.shelf_page(d, s, k, x)
+        .Locker => h.locker_page(s, k.gear, x)
+    }
 
     let foot = h.h - 38.0
     h.fill(x, foot - 24.0, 1010.0, 1.0, RULE)

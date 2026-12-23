@@ -69,7 +69,7 @@ pub fn Keys.press(mut k: Keys, code: str, down: bool) -> bool {
 /// Whether the game does something each time this key goes down, whatever it does while held.
 fn pressed_once(code: str) -> bool {
     for p in Page.values() { if p.tab() is .Some(t) && t.code == code { return true } }
-    for c in ["KeyR", "KeyM", "KeyI", "Escape"] { if code == c { return true } }
+    for c in ["KeyR", "KeyM", "KeyI", "KeyX", "Escape"] { if code == c { return true } }
     false
 }
 

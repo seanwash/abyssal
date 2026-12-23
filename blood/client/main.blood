@@ -9,6 +9,9 @@ struct Game {
     forest: Forest
     plankton: Plankton
     bubbles: Bubbles
+    shafts: Shafts
+    /// The rare and named gear whose bell has rung, by id.
+    rung: Vec<u16>
     /// How each animal is drawn and heard, in the dive's order.
     creatures: Vec<Creature>
     flesh: Mesh
@@ -56,9 +59,10 @@ fn option(query: str, name: str) -> Option<str> {
 /// Opens the dive, given the plate's two fonts. `query` is the page address's: `quality` pins the
 /// share of the screen's rows that are drawn, which otherwise follows how fast frames come, and
 /// `at` starts you elsewhere on the chart, such as `at=40,5,-8`.
-/// `party` is the dive to share. Without it, or starting elsewhere, you dive alone.
+/// `party` is the dive to share. Without it, or starting elsewhere, you dive alone. `chance` is any
+/// number, new each time, so that no two dives alone find the same gear.
 @export("abyssal_open")
-pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker } {
+pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32) -> u64 needs { Gpu, Speaker } {
     let asked = std.text.from_utf8_slice(query) ?? ""
     let pinned = match option(asked, "quality") {
         .Some(q) => Option.Some(std.f64.clamp(std.num.parse_f64(q) ?? 1.0, 0.1, 2.0).to_f32())
@@ -69,7 +73,8 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker 
     let scenery = Scenery.build(reef)
     let forest = Forest.grow(reef.kelp)
     let dive = rules.Dive.new(reef, rules.Log.new())
-    dive.join(reef, 0)
+    dive.chance = rules.Rng.new(chance)
+    dive.seat(reef, 0, "you")
     if option(asked, "at") is .Some(place) {
         let n: Vec<f64> = []
         for part in place.split(",") { n.push(std.num.parse_f64(part) ?? 0.0) }
@@ -94,6 +99,8 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker 
         pinned: pinned.is_some()
         plankton: Plankton.new()
         bubbles
+        shafts: Shafts.open()
+        rung: []
         flesh: Mesh.new()
         hud: Hud.open(roman, italic)
         keys: Keys {}
@@ -189,6 +196,7 @@ fn Game.take_keys(mut g: Game) needs { Speaker, Wire } {
                 .Unused => {}
                 .Taken => continue
                 .Chose { choice } => {
+                    if choice is .Wear { .. } { Speaker.play(g.voices.bagged, 0.7, 0.8, 0.0) }
                     g.choose(choice)
                     continue
                 }
@@ -324,9 +332,12 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 g.hud.tell(if lost { "Everyone is out of air. You start again at $place, and your bag’s finds are back on the reef." } else { "Everyone is out of air. You start again at $place." }, ALARM, 4.0)
             }
             .Bagged { by, find } => {
-                let facts = g.dive.haul[find].item.facts()
-                Speaker.play(if facts.pry { g.voices.pried } else { g.voices.bagged }, if by == g.me { 0.9 } else { 0.4 }, 1.0, 0.0)
-                g.hud.tell(if by == g.me { "In your bag: ${facts.name}" } else { "Your buddy bagged: ${facts.name}" }, rank_ink(facts.rank), 3.0)
+                let (name, ink, fine) = match g.dive.haul[find].thing {
+                    .Find { item } => (item.facts().name.clone(), rank_ink(item.facts().rank), item.facts().pry)
+                    .Gear { piece } => (piece.name(), tier_ink(piece.tier()), piece.tier() != rules.Tier.Tuned)
+                }
+                Speaker.play(if fine { g.voices.pried } else { g.voices.bagged }, if by == g.me { 0.9 } else { 0.4 }, 1.0, 0.0)
+                g.hud.tell(if by == g.me { "In your bag: $name" } else { "Your buddy bagged: $name" }, ink, 3.0)
             }
             .Left { .. } => {}
             .Returned { who } => if who == g.me { lost = true }
@@ -347,6 +358,8 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 g.hud.tell(match why {
                     .InWater => "A new evening waits until your buddy is out of the water."
                     .StillSick => "A new evening waits until every animal is calm."
+                    .NoPiece => "That piece isn’t in the locker any more."
+                    .Worn => "Your buddy is wearing that."
                 }, PAPER, 4.0)
             }
             .Again => {
@@ -375,6 +388,16 @@ fn Game.breathe(mut g: Game, i: u64, mouth: math.Vec3, vel: math.Vec3, work: f32
         .In => Speaker.play(g.voices.breath_in, loud * 0.6, 1.0, 0.0)
         .Hold => {}
     }
+}
+
+/// How far a diver's lamp reaches, as a multiple of the usual.
+fn sight(d: rules.Diver) -> f32 { (1.0 + d.build.share(.Light)).to_f32() }
+
+/// Rings out for rare and named gear the first time a lamp reaches it.
+fn Game.ring(mut g: Game, piece: rules.Piece) needs { Speaker } {
+    if piece.tier() == rules.Tier.Tuned || g.rung.any({ id => id == piece.id }) { return }
+    g.rung.push(piece.id)
+    Speaker.play(if piece.tier() == rules.Tier.Named { g.voices.named } else { g.voices.rare }, 0.8, 1.0, 0.0)
 }
 
 fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speaker } {
@@ -416,7 +439,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         lamps[i] = Lamp {
             at: frame.out(LAMP)
             aim: frame.turn(v3(0.0, -0.30, 1.0)).normalize_or_zero()
-            strength: if d.down { 2.0 } else { 9.0 }
+            strength: if d.down { 2.0 } else { 9.0 * sight(d) * sight(d) }
         }
     }
     let beasts: Vec<math.Vec3> = []
@@ -430,14 +453,17 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     }
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
     let named: Vec<u64> = []
+    g.shafts.begin(at)
     for i in 0..g.dive.haul.len() {
         let l = g.dive.haul[i]
         if l.lot != rules.Lot.Lying || !camera.sees(to_v3(l.at), 0.6) { continue }
         g.flesh.find(l, i, aimed == .Some(i), clock.to_f32())
+        if l.thing is .Gear { piece } { g.shafts.add(to_v3(l.at), piece.tier()) }
         let lit: f64 = if g.keys.names { 9.0 } else { 4.5 }
         for k in 0u64..2 {
-            if !g.dive.divers[k].swimming() || bodies[k].at.dist(l.at) > lit { continue }
+            if !g.dive.divers[k].swimming() || bodies[k].at.dist(l.at) > lit * sight(g.dive.divers[k]).to_f64() { continue }
             named.push(i)
+            if l.thing is .Gear { piece } { g.ring(piece) }
             break
         }
     }
@@ -467,7 +493,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         buddy_lamp: lamps[other]
         mood: g.mood
         hurt: g.hurt
-    }, g.reef, mut g.scenery, g.forest, g.plankton, g.bubbles, g.creatures, w, h)
+        sight: sight(g.dive.divers[g.me])
+    }, g.reef, mut g.scenery, g.forest, g.plankton, g.bubbles, g.shafts, g.creatures, w, h)
     if g.dive.divers[g.me].aboard {
         g.hud.draw_station(g.dive, g.me, g.shelf, g.desk, g.line.party.len() > 0, dt, w, h, dot, mut g.view.globals)
         return

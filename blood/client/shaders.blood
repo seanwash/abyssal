@@ -485,6 +485,27 @@ void main() {
   color = vec4(c.rgb * a, a + shade * (1.0 - a));
 }"#
 
+/// A shaft of light standing over lost gear, turned to face the camera. It only adds light, so it
+/// shows through murk that hides the gear itself.
+pub const SHAFT_VS: str = r#"
+layout(location = 0) in vec2 corner; layout(location = 8) in vec4 foot; layout(location = 9) in vec4 tint;
+out vec2 q; out vec3 p; flat out vec4 c;
+void main() {
+  q = corner; c = tint;
+  p = foot.xyz + G[16].xyz * corner.x * 0.42 + vec3(0.0, corner.y * foot.w, 0.0);
+  gl_Position = project(p);
+}"#
+
+pub const SHAFT_FS: str = r#"
+in vec2 q; in vec3 p; flat in vec4 c;
+void main() {
+  float up = 1.0 - q.y, x = q.x / (0.55 + 0.45 * q.y);
+  float core = exp(-x * x * 26.0), halo = exp(-x * x * 5.0) * smoothstep(1.0, 0.6, abs(q.x));
+  float drift = 0.72 + 0.56 * noise(vec3(p.x * 5.0, p.y * 1.6 - TIME * 0.55, p.z * 5.0));
+  float k = (core * 0.9 + halo * 0.30) * up * sqrt(up) * smoothstep(0.0, 0.04, q.y + 0.02) * drift * c.a;
+  color = vec4((c.rgb + core * 0.25 * dot(c.rgb, vec3(0.34))) * k * (1.0 - 0.55 * thick(p)), 0.0);
+}"#
+
 pub const BUBBLE_VS: str = r#"
 layout(location = 0) in vec2 corner; layout(location = 8) in vec3 at; layout(location = 9) in float r;
 out vec2 q; out vec3 p;
