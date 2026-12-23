@@ -73,7 +73,8 @@ pub fn Dive.kit_answers(d: Dive, me: u64) -> bool {
     let v = d.divers[me]
     if v.reload > 0.0 { return false }
     match d.target(me) {
-        .Calm { beast } => d.beasts[beast].busy() && (v.carries(.Harpoon) || v.carries(.Sonar))
+        // The harpoon is for a strike. An animal that never goes after anyone is busy only because it is sick.
+        .Calm { beast } => d.beasts[beast].busy() && (v.carries(.Sonar) || v.carries(.Harpoon) && d.beasts[beast].nature().notice > 0.0)
         .Nothing => v.swimming() && v.carries(.Sonar)
         _ => false
     }
