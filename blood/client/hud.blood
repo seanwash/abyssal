@@ -142,7 +142,10 @@ fn Hud.plate(mut h: Hud) {
     }
 }
 
-/// One diver's line in the ledger: their number, name, air and bag.
+/// Where the ledger ends, with room to spare.
+const LEDGER: f32 = 326.0
+
+/// One diver's line in the ledger: their number, name and air, with their bag over the air.
 fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, bag: [rules.Item], y: f32, clock: f32) {
     h.left(if i == 0 { "I" } else { "II" }, 30.0, y, Set { size: 16.0, ink: GOLD })
     let suit = SUITS[i]
@@ -159,9 +162,9 @@ fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, bag: [rules.Item], 
         return
     }
     for k in 0..rules.BAG {
-        let x = 330.0 + k.to_f32() * 15.0
-        if k < bag.len() { h.shape(x, y - 11.0, 12.0, 12.0, Shape.Diamond, rank_ink(bag[k].facts().rank)) }
-        else { h.shape(x + 2.0, y - 9.0, 8.0, 8.0, Shape.Diamond, PAPER.fade(0.22)) }
+        let x = 134.0 + k.to_f32() * 15.0
+        if k < bag.len() { h.shape(x, y - 26.0, 12.0, 12.0, Shape.Diamond, rank_ink(bag[k].facts().rank)) }
+        else { h.shape(x + 2.0, y - 24.0, 8.0, 8.0, Shape.Diamond, PAPER.fade(0.22)) }
     }
     let share = std.f64.clamp(d.air / rules.AIR_MAX, 0.0, 1.0).to_f32()
     let low = share < 0.25
@@ -265,13 +268,16 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
     Caption {}
 }
 
-fn Hud.caption(mut h: Hud, c: Caption, acting: bool) {
+/// Sets the caption at the foot of the plate, or on top of the ledger, `ledger` tall, where a narrow
+/// window would run the two together.
+fn Hud.caption(mut h: Hud, c: Caption, acting: bool, ledger: f32) {
     let x = h.w / 2.0
-    let y = h.h - 34.0
+    let reach = std.f32.max(h.run(c.act, 0.0, 0.0, Set { size: 18.0, face: Face.Italic }, false), h.run(c.title, 0.0, 0.0, Set { size: 23.0, face: Face.Italic }, false)) / 2.0
+    let y = h.h - 34.0 - (if x - reach < LEDGER { ledger } else { 0.0 })
     let named = c.title.len() > 0
     if c.act.len() == 0 && !named { return }
     let tall: f32 = if named { 118.0 } else { 50.0 }
-    h.shape(x - 330.0, h.h - 14.0 - tall, 660.0, tall + 6.0, Shape.Shade, Ink { r: 0.012, g: 0.031, b: 0.043, a: 0.80 })
+    h.shape(x - 330.0, y + 20.0 - tall, 660.0, tall + 6.0, Shape.Shade, Ink { r: 0.012, g: 0.031, b: 0.043, a: 0.80 })
     let ink = if c.alarm { ALARM } else if acting { GOLD } else { PAPER }
     let half = h.middle(c.act, x, y, Set { size: 18.0, face: Face.Italic, ink })
     if !named { return }
@@ -450,7 +456,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     let other = 1 - r.me
     if d.divers[other].here {
         h.ledger(d.divers[other], other, "Buddy", d.bag(other), row, clock)
-        row -= 24.0
+        row -= 38.0
     }
     h.ledger(me, r.me, "You", d.bag(r.me), row, clock)
 
@@ -465,7 +471,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     for i in 0u64..2 {
         if d.divers[i].here && d.divers[i].down { h.meter(r.divers[i].add(v3(0.0, 0.9, 0.0)), r.camera, d.divers[i].revive.to_f32(), AIR) }
     }
-    h.caption(caption(d, r.me, h.hints > 0.0, r.near), me.stroke.act)
+    h.caption(caption(d, r.me, h.hints > 0.0, r.near), me.stroke.act, h.h + 6.0 - row)
     h.flash()
     h.finish(mut globals)
 }
