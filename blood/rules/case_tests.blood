@@ -121,8 +121,21 @@ test "a mark stands while its diver reloads, but not for someone else in that se
     d.seat(reef, 1, B)
     assert d.shelf(0).case.marked(q, false).is_some()
     d.leave(1)
+    let told = d.log.version
     d.seat(reef, 1, "diver-c")
     assert d.shelf(0).case.marked(q, false).is_none()
+    assert d.log.version > told
+}
+
+test "taking the seats in a new party leaves nothing to save" {
+    let reef = Reef.cannery_row()
+    let d = Dive.new(reef, Log.new())
+    let saved = d.log.version
+    d.seat(reef, 0, A)
+    d.seat(reef, 1, B)
+    d.leave(1)
+    d.seat(reef, 1, "diver-c")
+    assert d.log.version == saved
 }
 
 test "a saved board keeps pins and settled answers, but no marks" {

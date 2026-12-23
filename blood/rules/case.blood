@@ -267,10 +267,12 @@ fn Dive.mark(mut d: Dive, who: u64, q: Question, answer: u64) -> Option<Refusal>
     .None
 }
 
-/// Someone new sits in seat `i`, so what the last diver there marked no longer stands.
+/// Someone new sits in seat `i`, so what the last diver there marked no longer stands. The
+/// version rises only if a mark went, or opening a new party would save an empty log.
 fn Dive.forget_marks(mut d: Dive, i: u64) {
+    let before = d.log.board.marks.len()
     d.log.board.marks.retain { m => m.who != i }
-    d.log.version += 1
+    if d.log.board.marks.len() != before { d.log.version += 1 }
 }
 
 fn Case.write(c: Case, mut p: Pen) {
