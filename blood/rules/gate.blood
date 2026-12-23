@@ -23,6 +23,8 @@ const EBB: f64 = 0.7
 /// How much of the surge a diver feels while their buddy holds the line, and how far the line reaches.
 const ON_LINE: f64 = 0.2
 const LINE_LENGTH: f64 = 14.0
+/// How far from the gap divers can still be gliding on the speed the surge gave them.
+const WASHES: f64 = 18.0
 /// How near a piling a diver can take hold of it, across the water.
 const GRIP: f64 = 1.9
 /// How far from the piling they hang, and how fast they pull themselves there.
@@ -66,9 +68,9 @@ fn Gate.piling(g: Gate, p: P3) -> Option<u64> {
     best
 }
 
-/// The piling diver `i` is holding on to.
+/// The piling diver `i` is holding on to. Reviving a buddy comes before taking hold.
 pub fn Dive.holds(d: Dive, i: u64) -> Option<u64> {
-    if !d.divers[i].swimming() || !d.divers[i].stroke.act { return .None }
+    if !d.divers[i].swimming() || !d.divers[i].stroke.act || d.reviving(i) { return .None }
     d.gate.piling(d.divers[i].body.at)
 }
 
@@ -79,6 +81,15 @@ pub fn Dive.on_line(d: Dive, i: u64) -> bool { d.holds(1 - i).is_some() && d.div
 fn Dive.surge_on(d: Dive, i: u64, clock: f64) -> P3 {
     let water = d.gate.surge(d.divers[i].body.at, clock)
     if d.on_line(i) { water.times(ON_LINE) } else { water }
+}
+
+/// Whether one diver is reviving the other where the surge, or the speed it gave them, would part them.
+/// They hold on to each other until the key is let go.
+fn Dive.embraced(d: Dive) -> bool {
+    if d.gate.open >= 1.0 || !d.reviving(0) && !d.reviving(1) { return false }
+    let at = d.divers[0].body.at
+    let m = to_map(at.x, at.z)
+    (m.u - GATE.u).abs() < WASHES && (m.v - GATE.v).abs() < WASHES
 }
 
 /// Moves a diver holding `piling` for a step: they pull themselves in behind it and hang there, facing

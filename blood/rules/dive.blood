@@ -245,16 +245,23 @@ pub fn Dive.nearest(d: Dive, me: u64) -> Option<u64> {
     best
 }
 
+/// Whether diver `me` is near enough a buddy out of air to revive them.
+fn Dive.by_downed(d: Dive, me: u64) -> bool {
+    let other = d.divers[1 - me]
+    other.here && other.down && other.body.at.dist(d.divers[me].body.at) < d.divers[me].buddy_reach()
+}
+
+/// Whether diver `me` is reviving their buddy.
+fn Dive.reviving(d: Dive, me: u64) -> bool { d.divers[me].swimming() && d.divers[me].stroke.act && d.by_downed(me) }
+
 /// What the action key would do for diver `me`: a downed buddy in reach first, then one nearly out of
 /// air, then the nearest of a sick animal, a find and the top of a station's line, then what the Surge
 /// Gate offers, and last a buddy who could do with some air. A song reaches as far as earshot.
 pub fn Dive.target(d: Dive, me: u64) -> Target {
     if d.divers[me].aboard { return .Nothing }
+    if d.by_downed(me) { return Target.Buddy { who: 1 - me } }
     let at = d.divers[me].body.at
     let other = 1 - me
-    if d.divers[other].here && d.divers[other].down && d.divers[other].body.at.dist(at) < d.divers[me].buddy_reach() {
-        return Target.Buddy { who: other }
-    }
     if d.shares_first(me) { return Target.Share { who: other } }
     let best = Target.Nothing
     let near: f64 = 1.0e9
@@ -284,6 +291,11 @@ pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f
     if d.divers[i].aboard { return }
     if d.holds(i) is .Some(piling) {
         hold_on(reef, mut d.divers[i].body, piling, DT)
+        return
+    }
+    if d.embraced() {
+        let buddy = d.divers[1 - i].body.at
+        cling(reef, mut d.divers[i].body, buddy, clock, DT)
         return
     }
     let surge = d.surge_on(i, clock)

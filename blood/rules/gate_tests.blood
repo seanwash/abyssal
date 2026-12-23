@@ -72,6 +72,68 @@ test "a diver whose buddy holds the line swims straight through, and the valve t
     }
 }
 
+/// A dive `clock` seconds in, with diver 1 out of air `off` metres along the gap from the middle piling
+/// and diver 0 `beside` metres from them, on the piling's side, as a medic if only a medic reaches that far.
+fn rescue(reef: Reef, clock: f64, off: f64, beside: f64) -> Dive {
+    let d = at_gate(reef, true, clock)
+    let post = PILINGS[1]
+    let toward = if off < 0.0 { beside } else { -beside }
+    d.divers[0].body.at = uv(post.u + off + toward, post.v).at_height(SWIM_BY)
+    d.divers[1].body.at = uv(post.u + off, post.v).at_height(SWIM_BY)
+    if beside.abs() > BUDDY_RANGE { d.divers[0].kit = .Some(.Medic) }
+    d.divers[1].air = 0.0
+    d.divers[1].down = true
+    d
+}
+
+test "holding the key beside a buddy out of air revives them, by a piling and whatever the surge does" {
+    let reef = Reef.cannery_row()
+    let held = Stroke { act: true }
+    for off in [-3.2f64, -1.8, 1.8, 3.2] {
+        for beside in [0.8f64, 1.6, 3.2] {
+            for k in 0..14 {
+                let d = rescue(reef, k.to_f64() * 0.5, off, beside)
+                let steps: u64 = 0
+                while d.divers[1].down && steps < 360 {
+                    d.tick(reef, [held, Stroke {}])
+                    steps += 1
+                }
+                assert steps.to_f64() * DT < REVIVE_TIME + 0.2
+            }
+        }
+    }
+}
+
+test "a buddy caught up with while both ride the surge, in the gap or just out of it, is revived whatever keys are down" {
+    let reef = Reef.cannery_row()
+    for off in [-3.2f64, 13.0] {
+        for beside in [-1.7f64, 1.7] {
+            for k in 0..64 {
+                let d = rescue(reef, 2.0, off, beside)
+                for i in 0u64..2 { d.divers[i].body.vel = uv(4.0, 0.0).at_height(0.0) }
+                d.divers[0].body.yaw = (k % 8).to_f64() * TURN / 8.0
+                d.divers[1].body.yaw = (k / 8).to_f64() * TURN / 8.0
+                let steps: u64 = 0
+                while d.divers[1].down && steps < 360 {
+                    d.tick(reef, [d.toward(0, VALVE, true), Stroke {}])
+                    steps += 1
+                }
+                assert steps.to_f64() * DT < REVIVE_TIME + 0.2
+            }
+        }
+    }
+}
+
+test "letting go of a buddy puts both divers back in the surge" {
+    let reef = Reef.cannery_row()
+    let d = rescue(reef, 0.5, 3.2, 1.6)
+    let from = [d.u_of(0), d.u_of(1)]
+    for _i in 0..30 { d.tick(reef, [Stroke { act: true }, Stroke {}]) }
+    for i in 0u64..2 { assert (d.u_of(i) - from[i]).abs() < 0.5 }
+    for _i in 0..30 { d.tick(reef, [Stroke {}, Stroke {}]) }
+    for i in 0u64..2 { assert d.u_of(i) - from[i] > 2.0 }
+}
+
 /// Everyone runs out of air at `where`, and starts again.
 fn Dive.lose(mut d: Dive, reef: Reef, where: [Uv; 2]) {
     for i in 0u64..2 {
