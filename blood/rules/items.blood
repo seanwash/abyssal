@@ -88,7 +88,7 @@ pub fn Item.facts(i: Item) -> Facts {
         }
         .LingcodSwab => Facts {
             latin: "Ophiodon elongatus, mucus", name: "Swab from the calmed lingcod", rank: .Sample
-            note: "Taken once it settled. A lab can test it for domoic acid, the bloom toxin that sends sea lions into seizures."
+            note: "Taken once it settled. No wound and no parasite."
         }
         .CabezonSwab => Facts {
             latin: "Scorpaenichthys marmoratus, mucus", name: "Swab from the calmed cabezon", rank: .Sample
