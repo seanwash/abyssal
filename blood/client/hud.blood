@@ -16,7 +16,7 @@ const NIGHT: Ink = Ink { r: 0.008, g: 0.043, b: 0.063, a: 0.60 }
 pub fn Ink.fade(i: Ink, k: f32) -> Ink { Ink { a: i.a * k, ..i } }
 
 /// What each shape's shader does; the order is the one in `INK_FS`.
-@derive(Copy) enum Shape { Fill, Letter, Diamond, Shade, Key, Pill }
+@derive(Copy) enum Shape { Fill, Letter, Diamond, Shade, Key, Pill, Line }
 
 pub struct Hud {
     letters: Letters
@@ -80,7 +80,7 @@ pub fn Hud.missed(mut h: Hud, beat: rules.Beat) {
 }
 
 fn Hud.shape(mut h: Hud, x: f32, y: f32, w: f32, tall: f32, shape: Shape, ink: Ink) {
-    let kind: f32 = match shape { .Fill => 0.0, .Letter => 1.0, .Diamond => 2.0, .Shade => 3.0, .Key => 4.0, .Pill => 5.0 }
+    let kind: f32 = match shape { .Fill => 0.0, .Letter => 1.0, .Diamond => 2.0, .Shade => 3.0, .Key => 4.0, .Pill => 5.0, .Line => 6.0 }
     for v in [x, y, w, tall, 0.0, 0.0, w, tall, ink.r, ink.g, ink.b, ink.a, kind] { h.data.push(v) }
 }
 fn Hud.fill(mut h: Hud, x: f32, y: f32, w: f32, tall: f32, ink: Ink) { h.shape(x, y, w, tall, Shape.Fill, ink) }
@@ -182,8 +182,9 @@ fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, bag: [rules.Thing],
     h.right("${(share * 100.0).ceil().to_u32()}", 312.0, y, Set { size: 15.0, ink: if low { ALARM } else { SOFT } })
 }
 
-/// The caption's words: what is near, and what to do about it.
-struct Caption { kick: str = "", title: str = "", sub: str = "", act: str = "", alarm: bool = false }
+/// The caption's words: what is near, and what to do about it. `stuck` is when holding the key does
+/// nothing yet, so the words do not light up as if it did.
+struct Caption { kick: str = "", title: str = "", sub: str = "", act: str = "", alarm: bool = false, stuck: bool = false }
 
 /// The animal the plate speaks of: which one, its words, and whether you know its song.
 pub struct Near { pub beast: u64, pub words: Words, pub learned: bool }
@@ -196,6 +197,7 @@ fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
         if near.learned { return ("Play its song back with [Space]", false) }
         return (if b.notes()[b.song.answered].beat == rules.Beat.Long { "Hold [Space] until the bar fills" } else { "Tap [Space] for the dot" }, false)
     }
+    if d.away(me, b) < d.divers[me].reach(b.nature().earshot) && d.walled_off(me, b) { return ("A rock is between you: swim closer to calm it", false) }
     let to = b.body.at.less(d.divers[me].body.at)
     if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < b.nature().earshot {
         return (if to.y < 0.0 { "Sink [J] to its depth to calm it" } else { "Rise [K] to its depth to calm it" }, false)
@@ -203,17 +205,46 @@ fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
     (near.words.closer.clone(), false)
 }
 
+/// Whether diver `i`'s key is on `find`, as the dive sees it.
+fn on_find(d: rules.Dive, i: u64, find: u64) -> bool { match d.target(i) { .Bag { find: f } => f == find, _ => false } }
+
+/// What a find that takes both divers still needs, for one whose key reaches it. Also whether
+/// holding the key does nothing yet.
+fn both_act(d: rules.Dive, me: u64, find: u64) -> (str, bool) {
+    let other = d.divers[1 - me]
+    let mine = d.divers[me].stroke.act
+    if other.aboard { return ("It takes both of you, and your buddy is at the station", true) }
+    if !on_find(d, 1 - me, find) {
+        return (if d.reach(1 - me, find) == rules.Reach.Behind { "It takes both of you. Your buddy needs to turn toward it" } else { "It takes both of you. Your buddy needs to come closer" }, true)
+    }
+    if mine && other.stroke.act { return ("It’s coming loose. Keep holding [Space]", false) }
+    if mine { return ("Your buddy needs to hold [Space] too", true) }
+    (if other.stroke.act { "Your buddy has hold of it. Hold [Space] too" } else { "It takes both of you: hold [Space] on it together" }, false)
+}
+
+/// A find the buddy is holding the key on that will not come loose without this diver.
+fn wanted_at(d: rules.Dive, me: u64) -> Option<u64> {
+    if !d.divers[1 - me].stroke.act { return .None }
+    match d.target(1 - me) {
+        .Bag { find } => if d.takes_both(d.haul[find].thing) { .Some(find) } else { .None }
+        _ => .None
+    }
+}
+
 /// What the key does to the find it reaches.
 fn bag_caption(d: rules.Dive, me: u64, find: u64) -> Caption {
-    let tag = tag_of(d.haul[find].thing)
-    let pry = match d.haul[find].thing { .Find { item } => item.facts().pry, .Gear { .. } => false }
-    let full = d.bag(me).len() >= d.divers[me].build.room()
-    let other = d.divers[1 - me]
+    let thing = d.haul[find].thing
+    let tag = tag_of(thing)
+    let both = d.takes_both(thing)
+    // Either bag will do for what both work loose.
+    let full = d.bag_full(me) && !(both && !d.bag_full(1 - me))
+    let (waits, stuck) = if both { both_act(d, me, find) } else { ("", false) }
     let act = if full { "Your bag is full. Climb out at a station’s line to log it." }
-        else if !pry { "Hold [Space] to bag it" }
-        else if other.here { "It takes both of you: hold [Space] on it together" }
-        else { "It takes two divers to work this loose. Bring your buddy." }
-    Caption { kick: tag.kick, title: tag.title, sub: tag.sub, act, alarm: full }
+        else if !thing.pry() { "Hold [Space] to bag it" }
+        else if both { waits }
+        else if d.divers[me].stroke.act { "It’s coming loose. Keep holding [Space]" }
+        else { "Hold [Space] to work it loose. Alone, it takes a while." }
+    Caption { kick: tag.kick, title: tag.title, sub: tag.sub, act, alarm: full, stuck }
 }
 
 /// What to do at a station's line, for a diver beside one.
@@ -257,7 +288,12 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
     if line_caption(d, me) is .Some(c) { return c }
     if d.find_past_reach(me) is .Some(find) {
         let to = d.haul[find].at.less(diver.body.at)
-        return Caption { act: if to.y < -0.8 { "Sink [J] to reach it" } else if to.y > 0.8 { "Rise [K] to reach it" } else { "Turn toward it" }, ..bag_caption(d, me, find) }
+        let act = if to.y < -0.8 { "Sink [J] to reach it" } else if to.y > 0.8 { "Rise [K] to reach it" }
+            else if d.reach(me, find) == rules.Reach.Far { "Swim closer to reach it" } else { "Turn toward it" }
+        return Caption { act, stuck: true, ..bag_caption(d, me, find) }
+    }
+    if wanted_at(d, me) is .Some(find) {
+        return Caption { act: "Your buddy has hold of this, but it takes both of you. Swim to them", stuck: true, alarm: false, ..bag_caption(d, me, find) }
     }
     if hints { return Caption { act: "[W A S D] swim    [J] [K] sink, rise    [Space] act    [M] sound" } }
     Caption {}
@@ -273,7 +309,7 @@ fn Hud.caption(mut h: Hud, c: Caption, acting: bool, ledger: f32) {
     if c.act.len() == 0 && !named { return }
     let tall: f32 = if named { 118.0 } else { 50.0 }
     h.shape(x - 330.0, y + 20.0 - tall, 660.0, tall + 6.0, Shape.Shade, Ink { r: 0.012, g: 0.031, b: 0.043, a: 0.80 })
-    let ink = if c.alarm { ALARM } else if acting { GOLD } else { PAPER }
+    let ink = if c.alarm { ALARM } else if acting && !c.stuck { GOLD } else { PAPER }
     let half = h.middle(c.act, x, y, Set { size: 18.0, face: Face.Italic, ink })
     if !named { return }
     h.fill(x - half, y - 23.0, half * 2.0, 1.0, RULE)
@@ -392,18 +428,39 @@ fn Hud.gauge(mut h: Hud, x: f32, y: f32, share: f32, ink: Ink) {
     h.frame(x - 34.0, y - 4.0, 68.0, 7.0, PAPER.fade(0.6))
 }
 
+/// The dark plate of a name written at height `y`, reaching `half` each side of `x`.
+fn name_box(x: f32, half: f32, y: f32) -> Bounds { Bounds { left: x - half, top: y - 16.0, right: x + half, foot: y + 6.0 } }
+
+/// The first height from `from`, going down the plate or up it, where a name covers nothing in `placed`.
+fn free_name(placed: [Bounds], x: f32, half: f32, from: f32, down: bool) -> f32 {
+    let y = from
+    // Moving off one can bring it onto another.
+    for _pass in 0..placed.len() {
+        for p in placed {
+            let b = name_box(x, half, y)
+            if b.right <= p.left || b.left >= p.right || b.foot <= p.top || b.top >= p.foot { continue }
+            y = if down { p.foot + 18.0 } else { p.top - 8.0 }
+        }
+    }
+    y
+}
+
 /// A find's name over it, in its rank's colour on a dark plate. The caption names the one the key
 /// reaches, so that one has only a bar while it is worked loose, and nothing covers the diver.
-/// `placed` holds the labels already set, each a middle, a foot and half a width: one that would
-/// cover another goes above it, as an animal's swab and its gear fall together.
-fn Hud.label(mut h: Hud, l: rules.Loot, cam: Camera, aimed: bool, mut placed: Vec<(f32, f32, f32)>) {
-    let (x, y) = h.over(to_v3(l.at).add(v3(0.0, 0.42, 0.0)), cam)
+/// `placed` holds what a name keeps off: the animals in view, and the names already written.
+fn Hud.label(mut h: Hud, l: rules.Loot, cam: Camera, aimed: bool, mut placed: Vec<Bounds>) {
     let tag = tag_of(l.thing)
     if l.work > 0.0 { h.meter(to_v3(l.at).add(v3(0.0, -0.45, 0.0)), cam, l.work.to_f32(), tag.ink) }
     if aimed { return }
     let half = h.run(tag.title, 0.0, 0.0, Set { size: 17.0, face: Face.Italic }, false) / 2.0
-    for _pass in 0..placed.len() { for p in placed { if (p.0 - x).abs() < p.2 + half + 20.0 && (p.1 - y).abs() < 24.0 { y = p.1 - 24.0 } } }
-    placed.push((x, y, half))
+    let (x, over) = h.over(to_v3(l.at).add(v3(0.0, 0.42, 0.0)), cam)
+    let (_, find) = h.over(to_v3(l.at), cam)
+    // Over the find if nothing is there, or else under it and its bar. Taking the nearer side instead
+    // would swap it to and fro as an animal turns. The caption has the foot of the plate.
+    let up = free_name(placed, x, half + 9.0, over, false)
+    let down = free_name(placed, x, half + 9.0, find * 2.0 - over + 32.0, true)
+    let y = if up == over || down > h.h - 160.0 { up } else { down }
+    placed.push(name_box(x, half + 9.0, y))
     h.fill(x - half - 9.0, y - 16.0, half * 2.0 + 18.0, 22.0, Ink { a: 0.62, ..NIGHT })
     let _ = h.middle(tag.title, x, y, Set { size: 17.0, face: Face.Italic, ink: tag.ink })
 }
@@ -516,7 +573,12 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     }
     h.ledger(me, r.me, "You", d.bag(r.me), row, clock)
 
-    let placed: Vec<(f32, f32, f32)> = []
+    let placed: Vec<Bounds> = []
+    for i in 0..d.beasts.len() {
+        let b = d.beasts[i]
+        // Room for its fins, spread. A name that moved for an animal still in hiding would give it away.
+        if !b.hidden() { placed.push(h.bounds(r.beasts[i], b.body.yaw, b.nature().hull.r.to_f32() + 0.10, 0.58, r.camera)) }
+    }
     for i in r.named { h.label(d.haul[i], r.camera, r.aimed == .Some(i), mut placed) }
     h.way_out(d, r.me, r.camera)
 

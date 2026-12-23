@@ -151,16 +151,19 @@ void cutaway(vec3 p) {
   float k = under ? cover(p - DIVER, 0.5, 1.2) : max(cover(p - DIVER, 1.7, 4.2), cover(d, 1.1, 2.8));
   if (k > dither()) discard;
 }
-/// Where the rock under an animal ashore breaks the surface, water laps at it: a thin bright line, and
-/// wet rock just above. Rock farther off goes without, since only odd ends of its line would show.
+/// Where the rock under an animal ashore breaks the surface, water washes over it: torn, thinning foam,
+/// and wet rock just above. Rock farther off goes without, since only odd ends of it would show.
 vec3 waterline(vec3 c, vec3 p) {
   float by = G[20].w * smoothstep(3.2, 2.4, length(p.xz - BEAST.xz));
   if (abs(p.y) > 0.35 || by <= 0.0) return c;
-  float chop = noise(vec3(p.xz * 3.5, TIME * 0.5));
-  float up = p.y + 0.05 - sin(TIME * 0.72 + p.x * 0.9 + p.z * 0.6) * 0.035 - (chop - 0.5) * 0.09;
-  // Measured on the screen, so it stays a line where the rock is nearly flat.
-  float line = smoothstep(3.0, 0.5, abs(up) / max(fwidth(up), 1e-4)) * smoothstep(0.08, 0.0, abs(up)) * smoothstep(0.15, 0.75, chop);
-  return c * (1.0 - 0.35 * by * smoothstep(0.18, 0.0, up) * step(0.0, up)) + vec3(0.20, 0.29, 0.26) * SUN * line * by;
+  float up = p.y + 0.05 - sin(TIME * 0.72 + p.x * 0.9 + p.z * 0.6) * 0.035 - (noise(vec3(p.xz * 3.5, TIME * 0.5)) - 0.5) * 0.09;
+  // Measured on the screen, so the wash is as broad on a flat rock as on a steep one.
+  float away = abs(up) / max(fwidth(up), 1e-4) * 1080.0 / G[13].z;
+  float wash = smoothstep(20.0, 0.0, away) * smoothstep(0.12, 0.0, abs(up));
+  vec2 slide = p.xz + vec2(TIME * 0.05, -TIME * 0.04);
+  float torn = noise(vec3(slide * 7.0, TIME * 0.35)) * 0.5 + noise(vec3(slide * 19.0, TIME * 0.6)) * 0.5;
+  float foam = wash * smoothstep(0.50 - wash * 0.20, 1.00 - wash * 0.18, torn);
+  return c * (1.0 - 0.35 * by * smoothstep(0.18, 0.0, up) * step(0.0, up)) + vec3(0.17, 0.25, 0.22) * SUN * (foam * 0.85 + wash * 0.10) * by;
 }
 vec3 bump(vec3 p, vec3 n, float h) {
   vec3 dx = dFdx(p), dy = dFdy(p), r1 = cross(dy, n), r2 = cross(n, dx);
@@ -504,6 +507,9 @@ void main() {
   } else if (shape == 5) {
     float r = min(size.x, size.y) * 0.5; vec2 d = abs(q - size * 0.5) - size * 0.5 + r;
     a = clamp((r - length(max(d, 0.0))) * dot1, 0.0, 1.0);
+  } else if (shape == 6) {
+    float d = uv.x * 1024.0 + uv.y * 512.0;
+    a = clamp((1.0 - abs(d)) / max(length(vec2(dFdx(d), dFdy(d))), 1e-4) + 0.5, 0.0, 1.0);
   }
   a *= c.a; shade *= shape == 3 ? 1.0 : c.a;
   color = vec4(c.rgb * a, a + shade * (1.0 - a));

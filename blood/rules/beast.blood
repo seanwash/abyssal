@@ -16,6 +16,9 @@ const DRAW: f64 = 2.0
     pub forgets: f64
     /// It lies out of the water, which then does not move it.
     pub ashore: bool = false
+    /// Seconds it goes for a diver after each note they sing to it, however far from its home they
+    /// are. One that follows singers hears only those it could get at.
+    pub follows: f64 = 0.0
 }
 
 @derive(Copy) pub struct Beast {
@@ -37,6 +40,8 @@ const DRAW: f64 = 2.0
     pub known: [bool; 2] = [false, false]
     /// Whether a diver whose gear keeps its calm from slipping back has played to it.
     kept: bool = false
+    /// Seconds it still goes for each diver for having sung to it.
+    sang: [f64; 2] = [0.0, 0.0]
 }
 
 /// Velocity toward `goal` at up to `speed`, bending round boulders, clear of the floor and under
@@ -83,7 +88,8 @@ fn Beast.face(mut b: Beast, d: P3, response: f64, dt: f64) {
 /// How much nearer a diver whose gear draws danger seems: more than any animal notices from.
 const DRAWS: f64 = 100.0
 
-/// The diver nearest its home. It keeps its prey unless another comes a metre nearer.
+/// The diver nearest its home. It keeps its prey unless another comes a metre nearer. With nobody
+/// near its home, it is whoever sang to it last, so one diver can draw it while the other sings.
 fn choose_prey(b: Beast, divers: [Diver; 2]) -> Option<u64> {
     let best = Option<u64>.None
     let best_d: f64 = 1.0e9
@@ -99,7 +105,14 @@ fn choose_prey(b: Beast, divers: [Diver; 2]) -> Option<u64> {
             best_d = d
         }
     }
+    if best.is_none() { return b.singer(divers) }
     if held_d <= best_d + 1.0 && held_d < 1.0e9 { b.prey } else { best }
+}
+
+/// The diver who sang to it last, while it still minds them.
+fn Beast.singer(b: Beast, divers: [Diver; 2]) -> Option<u64> {
+    let i: u64 = if b.sang[1] > b.sang[0] { 1 } else { 0 }
+    if b.sang[i] > 0.0 && divers[i].swimming() && b.threatens(divers[i].body.at) { .Some(i) } else { .None }
 }
 
 /// One step of animal `i`: its song, its calm and its prey, then whatever its kind does, then the
@@ -110,6 +123,7 @@ fn Dive.live(mut d: Dive, i: u64, reef: Reef, dt: f64) {
     b.song.step(b.notes(), b.busy() || b.calm || b.hidden(), dt)
     if !b.calm && !b.kept && !listening { b.meter = std.f64.max(0.0, b.meter - b.nature().forgets * dt) }
     b.cooldown = std.f64.max(0.0, b.cooldown - dt)
+    for k in 0u64..2 { b.sang[k] = std.f64.max(0.0, b.sang[k] - dt) }
     b.prey = if b.calm { .None } else { choose_prey(b, d.divers) }
     let prey: Option<P3> = match b.prey {
         .Some(p) => .Some(d.divers[p].body.at)
@@ -176,6 +190,7 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     let hums = gear.has(.Midshipman)
     b.kept = b.kept || hums
     b.song.listening = LISTENS
+    b.sang[by] = b.nature().follows
     let right = beat == notes[at].beat
     d.events.push(Event.Played { beast: i, by, note: at, right })
     if !right {

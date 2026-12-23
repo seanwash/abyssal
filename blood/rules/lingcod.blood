@@ -2,11 +2,20 @@
 /// lunges and bites. The lunge commits late in the coil, so a diver who reads the coil slips aside.
 namespace rules
 
-const LINGCOD: Nature = Nature { hull: Hull { r: 0.5, h: 0.3 }, notice: 6.5, earshot: 7.0, forgets: 0.04 }
+const LINGCOD: Nature = Nature { hull: Hull { r: 0.5, h: 0.3 }, notice: 6.5, earshot: 7.0, forgets: 0.04, follows: 4.0 }
 const COIL: f64 = 0.55
 /// How far into the coil it stops following its prey and commits to where the lunge goes.
 const COMMIT: f64 = 0.7
 const BITE_AIR: f64 = 12.0
+/// How far above the floor it hunts, and above its nest it rises after a diver who sings to it.
+const HUNTS: f64 = 3.0
+const RISES: f64 = 5.0
+/// How far from its nest it goes for a singer. It hears none beyond.
+const ROAMS: f64 = 12.0
+/// How near its nest it comes back to before it goes for a singer out of its reach again, and how
+/// fast it then swims, so that no diver can sing while backing away from it.
+const TENDS: f64 = 4.0
+const CHASES: f64 = 6.0
 
 /// What the lingcod is doing. Each carries only what it needs.
 @derive(Copy) pub enum Lingcod {
@@ -36,11 +45,15 @@ pub fn Lingcod.charge(l: Lingcod) -> f64 {
     }
 }
 
-/// Circles slowly by the nest.
+/// Whether `at` is farther from its nest than it guards. Only a singer draws it so far.
+fn Beast.afield(l: Beast, at: P3) -> bool { at.dist(l.home) > LINGCOD.notice }
+
+/// Circles slowly by the nest, once it has hurried back from going after a singer.
 fn Beast.circle_nest(mut l: Beast, reef: Reef, clock: f64, dt: f64) {
     let t = clock * 0.35
     let goal = l.home.plus(P3 { x: 0.9 + std.f64.cos(t) * 0.6, y: 0.45, z: 0.6 + std.f64.sin(t) * 0.6 })
-    l.glide(reef, goal, 0.6, 2.0, dt)
+    let hurries = l.afield(l.body.at) && (l.sang[0] > 0.0 || l.sang[1] > 0.0)
+    l.glide(reef, goal, if hurries { 2.4 } else { 0.6 }, 2.0, dt)
     l.face(l.body.vel, 3.0, dt)
 }
 
@@ -53,7 +66,9 @@ fn Dive.lingcod_step(mut d: Dive, mut l: Beast, doing: Lingcod, reef: Reef, prey
     match doing {
         .Guard => {
             l.circle_nest(reef, d.clock, dt)
-            if prey.is_some() && l.cooldown <= 0.0 { l.mind = .Lingcod(.Stalk) }
+            let .Some(at) = prey else { return }
+            // It comes back to its eggs before it goes far from them again.
+            if l.cooldown <= 0.0 && (!l.afield(at) || l.body.at.dist(l.home) < TENDS) { l.mind = .Lingcod(.Stalk) }
         }
         .Stalk => {
             let .Some(at) = prey else {
@@ -66,8 +81,10 @@ fn Dive.lingcod_step(mut d: Dive, mut l: Beast, doing: Lingcod, reef: Reef, prey
             let len = hyp2(dx, dz)
             let short = if len > 0.0 { 2.2 / len } else { 0.0 }
             let goal = P3 { x: at.x - dx * short, y: at.y, z: at.z - dz * short }
-            goal.y = std.f64.min(at.y, reef.ground.height_at(goal.x, goal.z) + 3.0)
-            l.glide(reef, goal, 2.4, 3.0, dt)
+            let most = reef.ground.height_at(goal.x, goal.z) + HUNTS
+            if l.prey is .Some(i) { if l.sang[i] > 0.0 { most = std.f64.max(most, l.home.y + RISES) } }
+            goal.y = std.f64.min(at.y, most)
+            l.glide(reef, goal, if l.afield(at) { CHASES } else { 2.4 }, 3.0, dt)
             l.face(at.less(l.body.at), 6.0, dt)
             if l.body.at.dist(at) < 3.2 && l.cooldown <= 0.0 { l.mind = .Lingcod(.Coil { left: COIL, aim: at }) }
         }
