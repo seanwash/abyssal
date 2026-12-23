@@ -6,3 +6,8 @@ bots/out/
 .amp/portals/*
 build/
 saves/
+
+# Blood experiment: compiler store and built modules
+blood/.blood/
+blood/web/*.wasm
+blood/build/

@@ -1,0 +1,3 @@
+/// Abyssal's rules: the reef, how bodies move through it, and the fight. Pure Blood with no
+/// capabilities, so the browser and the server run exactly the same code.
+Package { name: "rules", caps: [] }

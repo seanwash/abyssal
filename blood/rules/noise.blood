@@ -1,0 +1,62 @@
+/// Seeded randomness and value noise, bit for bit the TypeScript game's `shared/rng.ts`, so both
+/// games grow the same reef.
+namespace rules
+
+const UNIT: f64 = 4294967296.0
+
+@derive(Copy) pub struct Rng { priv a: u32 }
+
+pub fn Rng.new(seed: u32) -> Rng { Rng { a: seed } }
+
+/// The next number in 0..1.
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> f64 {
+    r.a += 0x6d2b79f5
+    let t: u32 = r.a
+    t = (t ^ (t >> 15)) * (t | 1)
+    t = t ^ (t + (t ^ (t >> 7)) * (t | 61))
+    (t ^ (t >> 14)).to_f64() / UNIT
+}
+
+@overflow(wrap)
+fn hash2(ix: i32, iz: i32, seed: u32) -> f64 {
+    let h: u32 = (ix.to_u32() * 374761393) ^ (iz.to_u32() * 668265263) ^ (seed * 2147483647)
+    h = (h ^ (h >> 13)) * 1274126177
+    (h ^ (h >> 16)).to_f64() / UNIT
+}
+
+pub fn value_noise(x: f64, z: f64, seed: u32) -> f64 {
+    let x0 = x.floor()
+    let z0 = z.floor()
+    let ix = x0.to_i32()
+    let iz = z0.to_i32()
+    let fx = x - x0
+    let fz = z - z0
+    let ux = fx * fx * (3.0 - 2.0 * fx)
+    let uz = fz * fz * (3.0 - 2.0 * fz)
+    let a = hash2(ix, iz, seed)
+    let b = hash2(ix + 1, iz, seed)
+    let c = hash2(ix, iz + 1, seed)
+    let d = hash2(ix + 1, iz + 1, seed)
+    a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz
+}
+
+pub fn fbm(x: f64, z: f64, octaves: u32, seed: u32) -> f64 {
+    let amp: f64 = 0.5
+    let freq: f64 = 1.0
+    let norm: f64 = 0.0
+    let sum: f64 = 0.0
+    for i in 0..octaves {
+        sum += amp * value_noise(x * freq, z * freq, seed + i * 17)
+        norm += amp
+        amp *= 0.5
+        freq *= 2.03
+    }
+    sum / norm
+}
+
+/// 0 at `a`, 1 at `b`, eased between.
+pub fn smooth(a: f64, b: f64, x: f64) -> f64 {
+    let t = std.f64.clamp((x - a) / (b - a), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}

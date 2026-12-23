@@ -1,0 +1,56 @@
+namespace parity
+
+@export("parity_reef")
+pub fn reef() -> u64 { std.hot.box_new<rules.Reef>(rules.Reef.cannery_row()) }
+
+/// Copies the floor's heights out and returns how many there are.
+@export("parity_heights")
+pub fn heights(h: u64, mut out: [f32]) -> u32 {
+    std.hot.with_box<rules.Reef, u32>(h, { r =>
+        for i in 0..std.num.min(out.len(), r.ground.height.len()) { out[i] = r.ground.height[i] }
+        r.ground.height.len().to_u32()
+    })
+}
+
+/// Seven numbers a boulder: x, y, z, r, sy, rot, seed.
+@export("parity_boulders")
+pub fn boulders(h: u64, mut out: [f64]) -> u32 {
+    std.hot.with_box<rules.Reef, u32>(h, { r =>
+        for i in 0..r.boulders.len() {
+            let b = r.boulders[i]
+            let row: [f64; 7] = [b.at.x, b.at.y, b.at.z, b.r, b.sy, b.rot, b.seed.to_f64()]
+            for k in 0..7 { out[i * 7 + k] = row[k] }
+        }
+        r.boulders.len().to_u32()
+    })
+}
+
+/// Six numbers a plant: x, z, floor, height, phase, lean.
+@export("parity_kelp")
+pub fn kelp(h: u64, mut out: [f64]) -> u32 {
+    std.hot.with_box<rules.Reef, u32>(h, { r =>
+        for i in 0..r.kelp.len() {
+            let p = r.kelp[i]
+            let row: [f64; 6] = [p.x, p.z, p.floor, p.height, p.phase, p.lean]
+            for k in 0..6 { out[i * 6 + k] = row[k] }
+        }
+        r.kelp.len().to_u32()
+    })
+}
+
+/// Steps the diver in `s` (x, y, z, vx, vy, vz, yaw) once for each stroke (x, y, z) in `strokes`.
+@export("parity_swim")
+pub fn swim(h: u64, mut s: [f64], strokes: [f64]) {
+    std.hot.with_box<rules.Reef, ()>(h, { r =>
+        let b = rules.Body {
+            at: rules.P3 { x: s[0], y: s[1], z: s[2] }
+            vel: rules.P3 { x: s[3], y: s[4], z: s[5] }
+            yaw: s[6]
+        }
+        for i in 0..strokes.len() / 3 {
+            rules.swim(r, mut b, rules.Stroke { x: strokes[i * 3], y: strokes[i * 3 + 1], z: strokes[i * 3 + 2] }, rules.DT)
+        }
+        let row: [f64; 7] = [b.at.x, b.at.y, b.at.z, b.vel.x, b.vel.y, b.vel.z, b.yaw]
+        for k in 0..7 { s[k] = row[k] }
+    })
+}

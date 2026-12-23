@@ -1,0 +1,7 @@
+/// Exports the rules to Node, so `parity/run.ts` can hold them against the TypeScript game's.
+Package {
+    name: "parity"
+    caps: []
+    deps: [Dep { name: "rules", source: .Path { path: "../rules" } }]
+    ffi: Ffi { symbols: ["parity_*"] }
+}

@@ -1,0 +1,351 @@
+/// Zone 1, Cannery Row, as authored in the TypeScript game's `shared/zones`, and the builder that
+/// grows a `Reef` from it.
+namespace rules
+
+/// The swimmable area in the map frame.
+pub const U0: f64 = -122.0
+pub const U1: f64 = 134.0
+pub const V0: f64 = -40.0
+pub const V1: f64 = 72.0
+const MARGIN: f64 = 28.0
+const STEP: f64 = 0.5
+const RAMP: f64 = 3.5
+const SEED: u32 = 7
+const TURN: f64 = 6.283185307179586
+
+pub const LINGCOD_NEST: Uv = Uv { u: 46.0, v: 5.0 }
+pub const CABEZON_NEST: Uv = Uv { u: 88.0, v: 6.5 }
+pub const MID_LINE: Uv = Uv { u: 32.0, v: 5.0 }
+
+@derive(Copy, Eq) enum Layer { Reef, Barren, Fill }
+@derive(Copy) struct Shape { at: Uv, ru: f64, rv: f64 }
+@derive(Copy) struct Mound { shape: Shape, h: f64, layer: Layer }
+@derive(Copy) struct Ridge { a: Uv, b: Uv, half: f64, top: f64 }
+/// A slot cut into the floor, running south from its closed end and ramping up.
+@derive(Copy) struct Crevice { at: Uv, len: f64, half: f64, depth: f64 }
+@derive(Copy) struct Grove { shape: Shape, n: u64 }
+@derive(Copy) struct Clearing { at: Uv, r: f64 }
+struct Lane { path: Vec<Uv>, half: f64 }
+
+struct Plan {
+    mounds: Vec<Mound>
+    ridges: Vec<Ridge>
+    crevices: Vec<Crevice>
+    groves: Vec<Grove>
+    lanes: Vec<Lane>
+    clearings: Vec<Clearing>
+}
+
+fn shape(u: f64, v: f64, ru: f64, rv: f64) -> Shape { Shape { at: uv(u, v), ru, rv } }
+fn mound(s: Shape, h: f64, layer: Layer) -> Mound { Mound { shape: s, h, layer } }
+
+/// The main route, beach to exit, kept clear of kelp.
+pub fn route() -> Vec<Uv> {
+    [
+        uv(112.0, -24.0), uv(118.0, -10.0), uv(122.0, 6.0), uv(112.0, 10.0), uv(98.0, 2.0), uv(80.0, -2.0),
+        uv(60.0, 4.0), uv(40.0, 6.0), uv(20.0, 4.0), uv(0.0, 8.0), uv(-18.0, 12.0), uv(-34.0, 15.0),
+        uv(-50.0, 16.0), uv(-64.0, 16.5), uv(-76.0, 12.0), uv(-92.0, 0.0), uv(-114.0, -12.0),
+    ]
+}
+
+fn plan() -> Plan {
+    let main = route()
+    Plan {
+        mounds: [
+            mound(shape(124.0, -6.0, 7.0, 20.0), 1.4, .Reef),
+            mound(shape(98.0, 6.0, 9.0, 6.0), 2.0, .Reef),
+            mound(shape(88.0, 6.5, 4.0, 3.5), 0.6, .Reef),
+            mound(shape(74.0, -6.0, 8.0, 5.0), 1.5, .Reef),
+            mound(shape(44.0, 10.0, 10.0, 6.0), 2.2, .Reef),
+            mound(shape(18.0, -2.0, 9.0, 6.0), 1.8, .Reef),
+            mound(shape(-12.0, 4.0, 7.0, 5.0), 1.2, .Reef),
+            mound(shape(2.0, -20.0, 8.0, 5.5), 1.8, .Fill),
+            mound(shape(-34.0, 15.0, 15.0, 8.0), 1.0, .Barren),
+            mound(shape(-98.0, -4.0, 14.0, 9.0), 1.0, .Fill),
+        ]
+        ridges: [
+            Ridge { a: uv(131.0, -44.0), b: uv(133.0, 16.0), half: 9.0, top: -1.5 },
+            Ridge { a: uv(-64.0, -44.0), b: uv(-64.0, 11.0), half: 6.0, top: -3.0 },
+            Ridge { a: uv(-64.0, 22.0), b: uv(-64.0, 90.0), half: 6.0, top: -3.0 },
+        ]
+        crevices: [
+            Crevice { at: uv(121.0, 5.0), len: 4.0, half: 1.6, depth: 2.4 },
+            Crevice { at: uv(98.0, 10.0), len: 4.0, half: 1.6, depth: 2.4 },
+            Crevice { at: uv(20.0, 2.0), len: 4.0, half: 1.5, depth: 2.6 },
+            Crevice { at: uv(-30.0, 19.0), len: 3.5, half: 1.5, depth: 2.2 },
+        ]
+        groves: [
+            Grove { shape: shape(118.0, 12.0, 8.0, 7.0), n: 24 },
+            Grove { shape: shape(86.0, 0.0, 26.0, 14.0), n: 150 },
+            Grove { shape: shape(30.0, 5.0, 28.0, 15.0), n: 160 },
+            Grove { shape: shape(-2.0, -12.0, 14.0, 8.0), n: 40 },
+            Grove { shape: shape(-98.0, 12.0, 10.0, 7.0), n: 26 },
+        ]
+        lanes: [
+            Lane { path: main.slice(2, 12), half: 2.6 },
+            Lane {
+                path: [uv(104.0, -6.0), uv(80.0, -10.0), uv(56.0, -6.0), uv(36.0, -6.0), uv(14.0, -8.0), uv(0.0, -2.0)]
+                half: 2.2
+            },
+            Lane { path: [uv(32.0, 5.0), uv(18.0, -6.0), uv(4.0, -16.0)], half: 1.8 },
+            Lane { path: main.slice(13, 17), half: 2.4 },
+        ]
+        clearings: [
+            Clearing { at: uv(112.0, -22.0), r: 5.0 },
+            Clearing { at: LINGCOD_NEST, r: 3.0 },
+            Clearing { at: CABEZON_NEST, r: 2.5 },
+            Clearing { at: MID_LINE, r: 3.5 },
+        ]
+    }
+}
+
+fn segment_distance(p: Uv, a: Uv, b: Uv) -> f64 {
+    let du = b.u - a.u
+    let dv = b.v - a.v
+    let len2 = du * du + dv * dv
+    if len2 == 0.0 { len2 = 1.0 }
+    let t = std.f64.clamp(((p.u - a.u) * du + (p.v - a.v) * dv) / len2, 0.0, 1.0)
+    hyp2(p.u - a.u - du * t, p.v - a.v - dv * t)
+}
+
+fn path_distance(p: Uv, path: [Uv]) -> f64 {
+    let d: f64 = 1.0e9
+    for i in 1..path.len() { d = std.f64.min(d, segment_distance(p, path[i - 1], path[i])) }
+    d
+}
+
+fn in_lane(lanes: [Lane], p: Uv, pad: f64) -> bool {
+    for l in lanes {
+        if path_distance(p, l.path) < l.half + pad { return true }
+    }
+    false
+}
+
+fn crevice_depth(p: Uv, c: Crevice) -> f64 {
+    let along = c.at.v - p.v
+    let across = (p.u - c.at.u).abs()
+    if across >= c.half || along <= -c.half || along >= c.len + RAMP { return 0.0 }
+    let d = hyp2(across, std.f64.min(0.0, along)) / c.half
+    if d >= 1.0 { return 0.0 }
+    let k = std.f64.max(0.0, (d - 0.5) / 0.5)
+    let r = std.f64.clamp((along - c.len) / RAMP, 0.0, 1.0)
+    c.depth * (1.0 - k * k * (3.0 - 2.0 * k)) * (1.0 - r * r * (3.0 - 2.0 * r))
+}
+
+fn shore(u: f64) -> f64 { -34.0 - 2.0 * smooth(40.0, 0.0, u.abs()) + 8.0 * smooth(-50.0, -100.0, u) }
+
+fn depth(offshore: f64) -> f64 {
+    std.f64.max(-3.0, if offshore < 15.0 { offshore * 0.4 } else { 6.0 + (offshore - 15.0) * 0.17 })
+}
+
+@derive(Copy) struct Sample { h: f64, reef: f64, barren: f64, fill: f64 }
+
+fn Sample.cover(mut s: Sample, layer: Layer, k: f64) {
+    match layer {
+        .Reef => s.reef = std.f64.max(s.reef, k)
+        .Barren => s.barren = std.f64.max(s.barren, k)
+        .Fill => s.fill = std.f64.max(s.fill, k)
+    }
+}
+
+fn sample_ground(pl: Plan, p: Uv) -> Sample {
+    let u = p.u
+    let v = p.v
+    let s = Sample { h: -depth(v - shore(u)), reef: 0.0, barren: 0.0, fill: 0.0 }
+    s.h += (fbm(u * 0.08, v * 0.08, 4, 11) - 0.5) * 1.6
+    s.h += std.f64.sin(u * 0.9 + std.f64.sin(v * 0.35) * 1.6) * 0.06
+    let ragged = (fbm(u * 0.3, v * 0.3, 2, 5) - 0.5) * 0.5
+    for m in pl.mounds {
+        let d = hyp2((u - m.shape.at.u) / m.shape.ru, (v - m.shape.at.v) / m.shape.rv)
+        if d < 1.3 {
+            let lumps = if m.layer == Layer.Fill {
+                0.75 + fbm(u * 0.6, v * 0.6, 3, 23) * 0.5
+            } else {
+                0.85 + fbm(u * 0.35, v * 0.35, 3, 29) * 0.3
+            }
+            s.h += m.h * smooth(1.0, 0.0, d) * lumps
+            s.cover(m.layer, smooth(0.05, 0.4, 1.0 - d + ragged))
+        }
+    }
+    for r in pl.ridges {
+        let d = segment_distance(p, r.a, r.b) / r.half
+        if d < 1.0 {
+            if r.top > s.h { s.h += (r.top - s.h) * smooth(1.0, 0.0, d) }
+            s.cover(.Reef, smooth(0.1, 0.5, 1.0 - d))
+        }
+    }
+    for c in pl.crevices {
+        let cut = crevice_depth(p, c)
+        if cut > 0.0 {
+            s.h -= cut
+            s.cover(.Reef, smooth(0.0, 0.6, cut))
+        }
+    }
+    // The barren is grazed a little wider than its mound.
+    let d = hyp2((u + 34.0) / 16.0, (v - 15.0) / 9.0)
+    if d < 1.3 { s.cover(.Barren, smooth(0.05, 0.4, 1.0 - d + ragged)) }
+    s
+}
+
+/// A share of the floor held to 1/255 steps, as the TypeScript game's byte layers are.
+fn share(x: f64) -> f32 { ((x * 255.0 + 0.5).floor() / 255.0).to_f32() }
+
+fn build_ground(pl: Plan) -> Ground {
+    let u0 = U0 - MARGIN
+    let v0 = V0 - MARGIN
+    let nu = ((U1 - U0 + MARGIN * 2.0) / STEP).ceil().to_u64() + 1
+    let nv = ((V1 - V0 + MARGIN * 2.0) / STEP).ceil().to_u64() + 1
+    let height: Vec<f32> = Vec.with_capacity(nu * nv)
+    let makeup: Vec<Makeup> = Vec.with_capacity(nu * nv)
+    for j in 0..nv {
+        for i in 0..nu {
+            let s = sample_ground(pl, uv(u0 + i.to_f64() * STEP, v0 + j.to_f64() * STEP))
+            height.push(s.h.to_f32())
+            makeup.push(Makeup { reef: share(s.reef), barren: share(s.barren), fill: share(s.fill) })
+        }
+    }
+    Ground { u0, v0, step: STEP, nu, nv, height, makeup }
+}
+
+/// Places boulders in order; every draw from `rng` happens in the TypeScript game's order.
+struct Placer { ground: Ground, boulders: Vec<Boulder>, rng: Rng }
+
+fn Placer.add(mut p: Placer, at: P3, r: f64, sy: f64, stone: Stone) {
+    let rot = p.rng.next() * TURN
+    let seed = (p.rng.next() * 1.0e6).floor().to_u32()
+    p.boulders.push(Boulder { at, r, sy, rot, seed, stone })
+}
+
+/// A boulder with a third of it buried in the floor.
+fn Placer.rock(mut p: Placer, m: Uv, r: f64, sy: f64, stone: Stone) {
+    let at = m.at_height(0.0)
+    at.y = p.ground.height_at(at.x, at.z) + r * sy * 0.35
+    p.add(at, r, sy, stone)
+}
+
+/// A boulder resting on the last one placed.
+fn Placer.on_top(mut p: Placer, r: f64, sy: f64, du: f64, dv: f64) {
+    let b = p.boulders[p.boulders.len() - 1]
+    let o = uv(du, dv).at_height(0.0)
+    let y = b.at.y + b.half_height() * 0.8 + r * sy * 0.5
+    p.add(P3 { x: b.at.x + o.x, y, z: b.at.z + o.z }, r, sy, b.stone)
+}
+
+/// Rock built up in courses along a line until it breaks the surface.
+fn Placer.wall(mut p: Placer, a: Uv, b: Uv, r: f64) {
+    let n = std.f64.max(1.0, (hyp2(b.u - a.u, b.v - a.v) / (r * 1.25)).ceil()).to_u64()
+    for i in 0..=n {
+        let t = i.to_f64() / n.to_f64()
+        let size = r * (0.85 + p.rng.next() * 0.3)
+        p.rock(uv(a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t), size, 0.85, .Granite)
+        while true {
+            let top = p.boulders[p.boulders.len() - 1]
+            if top.at.y + top.r * top.sy * 0.6 >= 0.8 { break }
+            let course = size * (0.8 + p.rng.next() * 0.25)
+            let du = (p.rng.next() - 0.5) * 0.6
+            let dv = (p.rng.next() - 0.5) * 0.6
+            p.on_top(course, 0.85, du, dv)
+        }
+    }
+}
+
+/// `n` boulders scattered over an ellipse, kept apart and off the lanes in `avoid`.
+fn Placer.field(mut p: Placer, s: Shape, n: u64, r0: f64, r1: f64, sy: Option<f64>, stone: Stone, avoid: [Lane]) {
+    let placed: u64 = 0
+    let tries: u64 = 0
+    while placed < n && tries < n * 40 {
+        tries += 1
+        let a = p.rng.next() * TURN
+        let d = std.f64.sqrt(p.rng.next())
+        let m = uv(s.at.u + std.f64.cos(a) * d * s.ru, s.at.v + std.f64.sin(a) * d * s.rv)
+        let r = r0 + (r1 - r0) * std.f64.pow(p.rng.next(), 1.5)
+        let w = m.at_height(0.0)
+        let crowded = in_lane(avoid, m, r)
+        for b in p.boulders {
+            if hyp2(b.at.x - w.x, b.at.z - w.z) < (b.r + r) * 0.8 { crowded = true }
+        }
+        if !crowded {
+            let tall = match sy { .Some(k) => k, .None => 0.55 + p.rng.next() * 0.3 }
+            p.rock(m, r, tall, stone)
+            placed += 1
+        }
+    }
+}
+
+fn place_rocks(mut p: Placer, lanes: [Lane]) {
+    p.wall(uv(130.0, -40.0), uv(133.0, 14.0), 2.6)
+    p.add(uv(128.3, -6.0).at_height(-0.4), 1.6, 0.35, .Granite)
+    p.field(shape(125.0, -8.0, 4.0, 18.0), 22, 0.7, 1.8, .Some(0.7), .Granite, [])
+    p.field(shape(118.0, 10.0, 6.0, 5.0), 6, 0.6, 1.4, .None, .Granite, [])
+    p.field(shape(98.0, 6.0, 8.0, 5.0), 12, 0.6, 2.2, .None, .Granite, lanes)
+    p.field(shape(74.0, -6.0, 7.0, 4.0), 8, 0.6, 2.2, .None, .Granite, lanes)
+    p.field(shape(44.0, 10.0, 9.0, 5.0), 12, 0.6, 2.2, .None, .Granite, lanes)
+    p.field(shape(18.0, -2.0, 8.0, 5.0), 10, 0.6, 2.2, .None, .Granite, lanes)
+    p.field(shape(-12.0, 4.0, 6.0, 4.0), 6, 0.6, 2.2, .None, .Granite, lanes)
+    p.rock(uv(CABEZON_NEST.u - 0.5, CABEZON_NEST.v + 2.4), 1.5, 0.7, .Granite)
+    p.rock(uv(CABEZON_NEST.u + 2.2, CABEZON_NEST.v + 1.2), 1.0, 0.75, .Granite)
+    // The lingcod's den, sheltering its nest from the north.
+    p.rock(uv(47.0, 8.5), 2.2, 0.65, .Granite)
+    p.on_top(1.2, 0.8, 0.3, -0.2)
+    p.rock(uv(44.0, 9.5), 1.6, 0.7, .Granite)
+    let nook: Vec<Lane> = [Lane { path: [uv(2.0, -20.0), uv(2.0, -26.0)], half: 1.5 }]
+    p.field(shape(2.0, -20.0, 6.0, 4.0), 26, 0.35, 1.3, .Some(0.6), .Fill, nook)
+    p.field(shape(-8.0, -16.0, 4.0, 4.0), 5, 1.0, 2.0, .None, .Granite, [])
+    p.field(shape(12.0, -14.0, 4.0, 3.0), 4, 1.0, 1.8, .None, .Granite, [])
+    p.field(shape(-34.0, 15.0, 12.0, 7.0), 7, 0.7, 1.8, .None, .Granite, lanes)
+    p.wall(uv(-64.0, -36.0), uv(-64.0, 13.0), 2.4)
+    p.wall(uv(-64.0, 20.0), uv(-64.0, 76.0), 2.4)
+    p.field(shape(-98.0, -4.0, 12.0, 8.0), 10, 1.0, 2.4, .Some(0.35), .Fill, lanes)
+}
+
+/// Whether a kelp plant can root at `m`.
+fn kelp_fits(pl: Plan, r: Reef, m: Uv, w: P3) -> bool {
+    let soil = r.ground.makeup_at(m)
+    if w.y > -2.5 || soil.barren > 0.3 || soil.fill > 0.3 || in_lane(pl.lanes, m, 0.0) { return false }
+    for c in pl.clearings {
+        if hyp2(m.u - c.at.u, m.v - c.at.v) < c.r { return false }
+    }
+    for i in r.rocks.near(w.x, w.z) {
+        let b = r.boulders[i.to_u64()]
+        if hyp2(b.at.x - w.x, b.at.z - w.z) < b.r * 0.95 { return false }
+    }
+    for k in r.kelp {
+        if hyp2(k.x - w.x, k.z - w.z) < 1.0 { return false }
+    }
+    true
+}
+
+fn plant_kelp(pl: Plan, mut r: Reef) {
+    let rng = Rng.new(SEED + 1)
+    for g in pl.groves {
+        let placed: u64 = 0
+        let tries: u64 = 0
+        while placed < g.n && tries < g.n * 30 {
+            tries += 1
+            let a = rng.next() * TURN
+            let d = std.f64.sqrt(rng.next())
+            let m = uv(g.shape.at.u + std.f64.cos(a) * d * g.shape.ru, g.shape.at.v + std.f64.sin(a) * d * g.shape.rv)
+            let w = m.at_height(0.0)
+            w.y = r.ground.height_at(w.x, w.z)
+            if kelp_fits(pl, r, m, w) {
+                let height = -w.y - 0.4 - rng.next() * 1.5
+                let phase = rng.next() * TURN
+                let lean = rng.next() * TURN
+                r.kelp.push(Kelp { x: w.x, z: w.z, floor: w.y, height, phase, lean })
+                placed += 1
+            }
+        }
+    }
+}
+
+/// Builds Cannery Row. The server and every browser build the same reef from the same seed.
+pub fn Reef.cannery_row() -> Reef {
+    let pl = plan()
+    let p = Placer { ground: build_ground(pl), boulders: [], rng: Rng.new(SEED) }
+    place_rocks(mut p, pl.lanes)
+    let Placer { ground, boulders, .. } = move p
+    let rocks = RockGrid.build(boulders)
+    let r = Reef { ground, boulders, rocks, kelp: [] }
+    plant_kelp(pl, mut r)
+    r
+}

@@ -1,0 +1,133 @@
+/// How bodies move through the reef: the diver's swimming, and collision for everything that swims.
+namespace rules
+
+pub const TICK_RATE: u32 = 30
+pub const DT: f64 = 0.03333333333333333
+pub const SURFACE_Y: f64 = 0.0
+pub const DIVER: Hull = Hull { r: 0.4, h: 0.3 }
+const SWIM_SPEED: f64 = 3.4
+const VERTICAL_SPEED: f64 = 2.2
+const SWIM_RESPONSE: f64 = 3.2
+const TURN_RESPONSE: f64 = 7.0
+const CEILING: f64 = -0.9
+const PASSES: u32 = 3
+
+/// An ellipsoid `r` wide and `h` half-tall.
+@derive(Copy) pub struct Hull { pub r: f64, pub h: f64 }
+
+@derive(Copy) pub struct Body { pub at: P3, pub vel: P3, pub yaw: f64 }
+
+/// One step's swimming: a direction at most 1 long across, and -1 to 1 up. `act` holds the action key.
+@derive(Copy) pub struct Stroke { pub x: f64 = 0.0, pub y: f64 = 0.0, pub z: f64 = 0.0, pub act: bool = false }
+
+/// The share of the way to a goal that an easing at rate `response` covers in `dt`.
+pub fn ease(response: f64, dt: f64) -> f64 { 1.0 - std.f64.exp(-response * dt) }
+
+/// `a` wrapped into -pi to pi.
+pub fn wrap_angle(a: f64) -> f64 { std.f64.atan2(std.f64.sin(a), std.f64.cos(a)) }
+
+/// Lowest height the centre of a hull may reach at x, z: the floor under its middle and edges.
+fn floor_limit(g: Ground, x: f64, z: f64, hull: Hull) -> f64 {
+    let o = hull.r * 0.7
+    let y = g.height_at(x, z)
+    y = std.f64.max(y, g.height_at(x + o, z))
+    y = std.f64.max(y, g.height_at(x - o, z))
+    y = std.f64.max(y, g.height_at(x, z + o))
+    y = std.f64.max(y, g.height_at(x, z - o))
+    y + hull.h + 0.05
+}
+
+/// Pushes the body out of every boulder it overlaps and removes the velocity into the rock, so it
+/// slides along. Returns whether anything moved.
+fn resolve_boulders(reef: Reef, mut s: Body, hull: Hull) -> bool {
+    let moved = false
+    for i in reef.rocks.near(s.at.x, s.at.z) {
+        let b = reef.boulders[i.to_u64()]
+        let a = b.radius() + hull.r
+        let c = b.half_height() + hull.h
+        let qx = (s.at.x - b.at.x) / a
+        let qy = (s.at.y - b.at.y) / c
+        let qz = (s.at.z - b.at.z) / a
+        let k = hyp3(qx, qy, qz)
+        if k >= 1.0 { continue }
+        moved = true
+        if k < 1.0e-6 {
+            s.at.y = b.at.y + c
+            continue
+        }
+        s.at = P3 { x: b.at.x + qx * a / k, y: b.at.y + qy * c / k, z: b.at.z + qz * a / k }
+        let nl = hyp3(qx / a, qy / c, qz / a)
+        let nx = qx / a / nl
+        let ny = qy / c / nl
+        let nz = qz / a / nl
+        let vn = s.vel.x * nx + s.vel.y * ny + s.vel.z * nz
+        if vn < 0.0 { s.vel = P3 { x: s.vel.x - vn * nx, y: s.vel.y - vn * ny, z: s.vel.z - vn * nz } }
+    }
+    moved
+}
+
+/// Keeps the body inside the zone and stops its velocity outward.
+fn keep_in_bounds(mut s: Body) {
+    let p = to_map(s.at.x, s.at.z)
+    let u = std.f64.clamp(p.u, U0, U1)
+    let v = std.f64.clamp(p.v, V0, V1)
+    if u == p.u && v == p.v { return }
+    s.at = uv(u, v).at_height(s.at.y)
+    let m = to_map(s.vel.x, s.vel.z)
+    s.vel = uv(if u == p.u { m.u } else { 0.0 }, if v == p.v { m.v } else { 0.0 }).at_height(s.vel.y)
+}
+
+/// Keeps a body out of the rock and the floor, under the surface and in the zone. Ground too
+/// shallow to swim over stops it like a wall: from where it was, `from`, it slides along.
+pub fn collide(reef: Reef, mut s: Body, hull: Hull, from: P3) {
+    let g = reef.ground
+    if floor_limit(g, s.at.x, s.at.z, hull) > CEILING {
+        if floor_limit(g, s.at.x, from.z, hull) <= CEILING {
+            s.at.z = from.z
+            s.vel.z = 0.0
+        } else if floor_limit(g, from.x, s.at.z, hull) <= CEILING {
+            s.at.x = from.x
+            s.vel.x = 0.0
+        } else {
+            s.at.x = from.x
+            s.at.z = from.z
+            s.vel.x = 0.0
+            s.vel.z = 0.0
+        }
+    }
+    for _pass in 0..PASSES {
+        let moved = resolve_boulders(reef, mut s, hull)
+        let min_y = floor_limit(g, s.at.x, s.at.z, hull)
+        if s.at.y < min_y {
+            s.at.y = min_y
+            s.vel.y = std.f64.max(0.0, s.vel.y)
+            moved = true
+        }
+        if s.at.y > CEILING {
+            s.at.y = CEILING
+            s.vel.y = std.f64.min(0.0, s.vel.y)
+        }
+        keep_in_bounds(mut s)
+        if !moved { break }
+    }
+}
+
+/// Moves a body along its velocity for `dt`, then collides it.
+pub fn drift(reef: Reef, mut s: Body, hull: Hull, dt: f64) {
+    let from = s.at
+    s.at = P3 { x: from.x + s.vel.x * dt, y: from.y + s.vel.y * dt, z: from.z + s.vel.z * dt }
+    collide(reef, mut s, hull, from)
+}
+
+/// Advances a diver by one step. The server and each browser's prediction both call it.
+pub fn swim(reef: Reef, mut s: Body, stroke: Stroke, dt: f64) {
+    let k = ease(SWIM_RESPONSE, dt)
+    s.vel.x += (stroke.x * SWIM_SPEED - s.vel.x) * k
+    s.vel.z += (stroke.z * SWIM_SPEED - s.vel.z) * k
+    s.vel.y += (stroke.y * VERTICAL_SPEED - s.vel.y) * k
+    drift(reef, mut s, DIVER, dt)
+    if hyp2(s.vel.x, s.vel.z) > 0.25 {
+        s.yaw += wrap_angle(std.f64.atan2(s.vel.x, s.vel.z) - s.yaw) * ease(TURN_RESPONSE, dt)
+    }
+    s.yaw = wrap_angle(s.yaw)
+}

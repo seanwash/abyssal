@@ -1,0 +1,155 @@
+/// The reef: the seafloor on a grid, the boulders on it and the kelp between them, with the
+/// geometry queries that movement, creatures and drawing share.
+///
+/// The map frame is `u` metres east and `v` metres north, shore to the south. The world frame is
+/// turned 45 degrees from it, so north is straight up the screen in the isometric view.
+namespace rules
+
+pub const SQRT1_2: f64 = 0.7071067811865476
+
+@derive(Copy) pub struct Uv { pub u: f64, pub v: f64 }
+@derive(Copy) pub struct P3 { pub x: f64, pub y: f64, pub z: f64 }
+
+pub fn uv(u: f64, v: f64) -> Uv { Uv { u, v } }
+pub fn hyp2(a: f64, b: f64) -> f64 { std.f64.sqrt(a * a + b * b) }
+pub fn hyp3(a: f64, b: f64, c: f64) -> f64 { std.f64.sqrt(a * a + b * b + c * c) }
+pub fn P3.dist(a: P3, b: P3) -> f64 { hyp3(a.x - b.x, a.y - b.y, a.z - b.z) }
+
+/// The world point at a map point and height.
+pub fn Uv.at_height(p: Uv, y: f64) -> P3 {
+    P3 { x: (p.u - p.v) * SQRT1_2, y, z: -(p.u + p.v) * SQRT1_2 }
+}
+
+/// The map point under world x, z.
+pub fn to_map(x: f64, z: f64) -> Uv { Uv { u: (x - z) * SQRT1_2, v: -(x + z) * SQRT1_2 } }
+
+/// What the floor is made of at each sample, 0 to 1 each; where all are 0 it is sand.
+@derive(Copy) pub struct Makeup { pub reef: f32, pub barren: f32, pub fill: f32 }
+
+pub struct Ground {
+    pub u0: f64
+    pub v0: f64
+    pub step: f64
+    pub nu: u64
+    pub nv: u64
+    pub height: Vec<f32>
+    pub makeup: Vec<Makeup>
+}
+
+/// Seafloor height at world x, z, blended between samples and held at the grid's edge.
+pub fn Ground.height_at(g: Ground, x: f64, z: f64) -> f64 {
+    let m = to_map(x, z)
+    let fu = std.f64.min(std.f64.max((m.u - g.u0) / g.step, 0.0), g.nu.to_f64() - 1.0001)
+    let fv = std.f64.min(std.f64.max((m.v - g.v0) / g.step, 0.0), g.nv.to_f64() - 1.0001)
+    let i = fu.floor()
+    let j = fv.floor()
+    let a = fu - i
+    let b = fv - j
+    let k = j.to_u64() * g.nu + i.to_u64()
+    (g.height[k].to_f64() * (1.0 - a) + g.height[k + 1].to_f64() * a) * (1.0 - b)
+        + (g.height[k + g.nu].to_f64() * (1.0 - a) + g.height[k + g.nu + 1].to_f64() * a) * b
+}
+
+/// The floor's makeup at the nearest sample to a map point.
+pub fn Ground.makeup_at(g: Ground, p: Uv) -> Makeup {
+    let i = ((p.u - g.u0) / g.step + 0.5).floor()
+    let j = ((p.v - g.v0) / g.step + 0.5).floor()
+    if i < 0.0 || j < 0.0 || i >= g.nu.to_f64() || j >= g.nv.to_f64() {
+        return Makeup { reef: 0.0, barren: 0.0, fill: 0.0 }
+    }
+    g.makeup[j.to_u64() * g.nu + i.to_u64()]
+}
+
+@derive(Copy, Eq) pub enum Stone { Granite, Fill }
+
+/// A vertical ellipsoid `r` wide and `r * sy` tall.
+@derive(Copy) pub struct Boulder {
+    pub at: P3
+    pub r: f64
+    pub sy: f64
+    pub rot: f64
+    pub seed: u32
+    pub stone: Stone
+}
+
+/// The collision ellipsoid's radius and half-height, slightly inside the rock as drawn.
+pub fn Boulder.radius(b: Boulder) -> f64 { b.r * 0.92 }
+pub fn Boulder.half_height(b: Boulder) -> f64 { b.r * b.sy * 0.92 }
+
+@derive(Copy) pub struct Kelp {
+    pub x: f64
+    pub z: f64
+    pub floor: f64
+    pub height: f64
+    pub phase: f64
+    pub lean: f64
+}
+
+const CELL: f64 = 8.0
+/// Cells per side, centred on the world's origin: 512 m, wider than the zone.
+const SIDE: u64 = 64
+/// How far past a boulder's edge `near` still finds it.
+const NEAR_PAD: f64 = 3.0
+
+/// Boulder indices by 8 m cell, packed into one list with each cell's start.
+pub struct RockGrid { priv start: Vec<u32>, priv items: Vec<u32> }
+
+fn cell_of(x: f64) -> u64 { std.f64.clamp((x / CELL).floor() + 32.0, 0.0, 63.0).to_u64() }
+
+pub fn RockGrid.build(rocks: [Boulder]) -> RockGrid {
+    let start: Vec<u32> = []
+    for _i in 0..SIDE * SIDE + 1 { start.push(0) }
+    // Count each cell, turn the counts into starts, then fill.
+    for b in rocks {
+        let reach = b.r + NEAR_PAD
+        for i in cell_of(b.at.x - reach)..=cell_of(b.at.x + reach) {
+            for j in cell_of(b.at.z - reach)..=cell_of(b.at.z + reach) { start[i * SIDE + j + 1] += 1 }
+        }
+    }
+    for c in 0..SIDE * SIDE { start[c + 1] += start[c] }
+    let next = start.clone()
+    let items: Vec<u32> = []
+    for _i in 0..start[SIDE * SIDE] { items.push(0) }
+    for n in 0..rocks.len() {
+        let b = rocks[n]
+        let reach = b.r + NEAR_PAD
+        for i in cell_of(b.at.x - reach)..=cell_of(b.at.x + reach) {
+            for j in cell_of(b.at.z - reach)..=cell_of(b.at.z + reach) {
+                let c = i * SIDE + j
+                items[next[c].to_u64()] = n.to_u32()
+                next[c] += 1
+            }
+        }
+    }
+    RockGrid { start, items }
+}
+
+/// The boulders within about three metres of x, z, and possibly a few more.
+pub fn RockGrid.near(g: RockGrid, x: f64, z: f64) -> [u32] from { g } {
+    let c = cell_of(x) * SIDE + cell_of(z)
+    g.items.view_of()[g.start[c].to_u64()..g.start[c + 1].to_u64()]
+}
+
+pub struct Reef {
+    pub ground: Ground
+    pub boulders: Vec<Boulder>
+    pub rocks: RockGrid
+    pub kelp: Vec<Kelp>
+}
+
+/// The first surface straight below x, z: the top of a boulder, or else the floor.
+pub fn Reef.surface_at(r: Reef, x: f64, z: f64, below: f64) -> f64 {
+    let y = r.ground.height_at(x, z)
+    for i in r.rocks.near(x, z) {
+        let b = r.boulders[i.to_u64()]
+        let a = b.radius()
+        let dx = x - b.at.x
+        let dz = z - b.at.z
+        let q = 1.0 - (dx * dx + dz * dz) / (a * a)
+        if q > 0.0 {
+            let top = b.at.y + b.half_height() * std.f64.sqrt(q)
+            if top > y && top < below { y = top }
+        }
+    }
+    y
+}
