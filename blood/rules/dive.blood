@@ -52,6 +52,8 @@ pub fn Diver.swimming(d: Diver) -> bool { d.here && !d.down && !d.aboard }
     /// Everyone now goes back in at station `line`.
     Passed { line: u64 },
     Evening,
+    /// The station would not do what diver `who` chose.
+    Refused { who: u64, why: Refusal },
 }
 
 pub struct Dive {

@@ -81,16 +81,34 @@ fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
     d.events.push(Event.Dived { who: i })
 }
 
-/// Whether a new evening can begin: every animal is calm, and nobody is in the water.
-pub fn Dive.can_renew(d: Dive) -> bool {
-    for v in d.divers { if v.here && !v.aboard { return false } }
-    d.all_calm()
+/// What a diver at the station can ask for, besides diving. The server does each in the order it was
+/// pressed. To add one, give it a line here, one in `Dive.choose`, and its bytes in `wire.blood`.
+@derive(Copy) pub enum Choice {
+    /// Begin a new evening.
+    Evening,
 }
 
-/// Begins a new evening, if it can: the animals are sick again, and the reef has its finds back.
-pub fn Dive.renew(mut d: Dive, reef: Reef) {
-    if !d.can_renew() { return }
+/// Why the station would not do it.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Refusal { InWater, StillSick }
+
+/// Does what the diver in seat `who` chose, or says why not. Only a diver at the station can choose.
+pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
+    if !d.divers[who].here || !d.divers[who].aboard { return }
+    let refused = match choice { .Evening => d.renew(reef) }
+    if refused is .Some(why) { d.events.push(Event.Refused { who, why }) }
+}
+
+/// What a new evening waits for: everyone out of the water, then every animal calm.
+pub fn Dive.evening_waits(d: Dive) -> Option<Refusal> {
+    for v in d.divers { if v.here && !v.aboard { return .Some(.InWater) } }
+    if d.all_calm() { .None } else { .Some(.StillSick) }
+}
+
+/// Begins a new evening, unless it must wait: the animals are sick again, and the reef has its finds back.
+fn Dive.renew(mut d: Dive, reef: Reef) -> Option<Refusal> {
+    if d.evening_waits() is .Some(why) { return .Some(why) }
     for b in mut d.beasts { b = b.anew() }
     d.lay_out(reef)
     d.events.push(Event.Evening)
+    .None
 }

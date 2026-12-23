@@ -289,10 +289,14 @@ const start = async () => {
   };
   hungUp = () => wasm.abyssal_hung_up(game);
   const key = (e, down) => {
+    // The browser's own shortcuts, such as reload and copy, are not the game's keys.
+    if (down && (e.metaKey || e.ctrlKey)) {
+      return;
+    }
     if (ears.state === "suspended") {
       ears.resume();
     }
-    if (wasm.abyssal_key(game, scratch, lend(e.code), down)) {
+    if (wasm.abyssal_key(game, scratch, lend(e.code), down, e.repeat)) {
       e.preventDefault();
     }
   };

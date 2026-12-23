@@ -68,9 +68,9 @@ pub fn Line.hang_up(mut l: Line) {
 }
 
 /// Sends a step of your keys and returns it, to swim by at once.
-pub fn Line.say(mut l: Line, stroke: rules.Stroke, again: bool, swap: bool) -> rules.Input needs { Wire } {
+pub fn Line.say(mut l: Line, stroke: rules.Stroke, swap: bool) -> rules.Input needs { Wire } {
     l.step += 1
-    let input = rules.Input { step: l.step, stroke: stroke.packed(), again, swap }
+    let input = rules.Input { step: l.step, stroke: stroke.packed(), swap }
     Wire.send(input.write())
     l.sent.push(input)
     if l.sent.len() > KEPT { l.sent = later(l.sent, l.step - KEPT.to_u32()) }

@@ -108,7 +108,7 @@ test "the ammonite comes loose only while both divers hold the key, and is found
     assert d.log.finds[0].by.len() == 2
     d.climb_out(reef, 1)
     for b in mut d.beasts { b.calm = true }
-    d.renew(reef)
+    d.choose(reef, 0, .Evening)
     assert d.beside(0, .Ammonite) == 999
 }
 
@@ -121,10 +121,11 @@ test "a new evening waits until everyone is out of the water, then brings specim
     }
     d.climb_out(reef, 0)
     for b in mut d.beasts { b.calm = true }
-    d.renew(reef)
+    d.choose(reef, 0, .Evening)
     assert d.all_calm()
+    assert d.events[d.events.len() - 1] is Event.Refused { who: 0, why: .InWater }
     d.climb_out(reef, 1)
-    d.renew(reef)
+    d.choose(reef, 0, .Evening)
     assert !d.all_calm()
     assert d.beside(0, .SeaLemon) != 999
 }

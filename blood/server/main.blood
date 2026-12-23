@@ -10,9 +10,10 @@ const LONGEST_REQUEST: u64 = 16_384
 const BACKLOG: u64 = 90
 const MOST_PARTIES: u64 = 64
 
-/// A party's dive, and for each seat the inputs waiting and the last one used. `saved` is the
+/// A party's dive, for each seat the inputs waiting and the last one used, and what divers at the
+/// station have chosen since the last step, with their seats. `saved` is the
 /// version of its log last written to its file, and `told` the one each diver last heard.
-struct Party { id: u64, code: str, dive: rules.Dive, waiting: [Vec<rules.Input>; 2], used: [u32; 2], seated: [bool; 2], saved: u32, told: [u32; 2] }
+struct Party { id: u64, code: str, dive: rules.Dive, waiting: [Vec<rules.Input>; 2], choices: Vec<(u64, rules.Choice)>, used: [u32; 2], seated: [bool; 2], saved: u32, told: [u32; 2] }
 
 @derive(Copy) enum Role { Asking, Leaving, Diving { party: u64, seat: u64 } }
 
@@ -153,12 +154,12 @@ fn Party.join(mut p: Party, reef: rules.Reef, seat: u64, who: str) {
 fn Party.leave(mut p: Party, seat: u64) {
     p.seated[seat] = false
     p.waiting[seat].clear()
+    p.choices.retain { c => c.0 != seat }
     p.dive.leave(seat)
 }
 
 /// One step: each diver moves by the inputs they have sent, then the fight goes on.
 fn Party.step(mut p: Party, reef: rules.Reef) {
-    let again = false
     for i in 0u64..2 {
         // A diver whose browser is late keeps still, and a note already played is not played twice.
         p.dive.divers[i].stroke = rules.Stroke {}
@@ -172,7 +173,6 @@ fn Party.step(mut p: Party, reef: rules.Reef) {
             }
             let input = p.waiting[i][k]
             p.used[i] = input.step
-            again = again || input.again
             if input.swap { p.dive.swap_calming() }
             p.dive.move_diver(reef, i, input.stroke, input.step.to_f64() * rules.DT)
         }
@@ -181,7 +181,8 @@ fn Party.step(mut p: Party, reef: rules.Reef) {
         p.waiting[i] = rest
     }
     p.dive.fight(reef, rules.DT)
-    if again { p.dive.renew(reef) }
+    for (seat, choice) in p.choices { p.dive.choose(reef, seat, choice) }
+    p.choices.clear()
 }
 
 /// Takes what this browser has sent and acts on it.
@@ -209,7 +210,7 @@ fn Caller.hear(mut c: Caller, mut parties: Vec<Party>, pages: [Page], saves: str
     }
 }
 
-/// Reads whole frames and queues the inputs in them.
+/// Reads whole frames and queues the inputs and choices in them.
 fn Caller.take_inputs(mut c: Caller, mut p: Party, seat: u64) {
     loop {
         match http.ws_decode_frame(c.heard.view_of(), 256) {
@@ -222,6 +223,14 @@ fn Caller.take_inputs(mut c: Caller, mut p: Party, seat: u64) {
                 }
                 if frame.opcode == http.WS_OPCODE_PING { http.ws_encode_frame_into(mut c.saying, true, http.WS_OPCODE_PONG, frame.payload, .None) }
                 if frame.opcode != http.WS_OPCODE_BINARY { continue }
+                if rules.Choice.read(frame.payload) is .Some(choice) {
+                    if p.choices.len() >= BACKLOG {
+                        c.gone = true
+                        return
+                    }
+                    p.choices.push((seat, choice))
+                    continue
+                }
                 let .Some(input) = rules.Input.read(frame.payload) else {
                     c.gone = true
                     return
@@ -328,7 +337,7 @@ fn Caller.seat(mut c: Caller, code: str, who: str, key: str, mut parties: Vec<Pa
             return
         }
         let saved = l.version
-        parties.push(Party { id: next, code: code.clone(), dive: rules.Dive.new(reef, rules.Calming.Song, move l), waiting: [[], []], used: [0, 0], seated: [false, false], saved, told: [0, 0] })
+        parties.push(Party { id: next, code: code.clone(), dive: rules.Dive.new(reef, rules.Calming.Song, move l), waiting: [[], []], choices: [], used: [0, 0], seated: [false, false], saved, told: [0, 0] })
     }
     let seat: u64 = if !parties[at].seated[0] { 0 } else { 1 }
     if parties[at].seated[seat] {

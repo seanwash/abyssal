@@ -9,15 +9,10 @@ namespace client
     pub rise: bool = false
     pub sink: bool = false
     pub act: bool = false
-    /// Pressed since the game last looked: dive again, and sound on or off.
-    pub again: bool = false
-    pub mute: bool = false
+    /// Asked for the other way of calming since the last step.
     pub swap: bool = false
-    pub invite: bool = false
     /// Naming every find in the light.
     pub names: bool = false
-    /// Presses of right, less those of left, since the game last looked.
-    pub turn: i64 = 0
 }
 
 /// Seconds the action key is down before a tap becomes a hold.
@@ -61,7 +56,6 @@ pub fn Taps.next(mut t: Taps) -> rules.Beat {
 
 /// Records a key by its `KeyboardEvent.code`. Returns whether the game uses it.
 pub fn Keys.press(mut k: Keys, code: str, down: bool) -> bool {
-    let (left, right) = (k.left, k.right)
     if code == "KeyW" || code == "ArrowUp" { k.forward = down }
     else if code == "KeyS" || code == "ArrowDown" { k.back = down }
     else if code == "KeyA" || code == "ArrowLeft" { k.left = down }
@@ -70,14 +64,15 @@ pub fn Keys.press(mut k: Keys, code: str, down: bool) -> bool {
     else if code == "KeyJ" { k.sink = down }
     else if code == "Space" { k.act = down }
     else if code == "AltLeft" || code == "AltRight" { k.names = down }
-    else if code == "KeyR" { k.again = k.again || down }
-    else if code == "KeyM" { k.mute = k.mute || down }
-    else if code == "KeyT" { k.swap = k.swap || down }
-    else if code == "KeyI" { k.invite = k.invite || down }
-    else { return false }
-    if k.right && !right { k.turn += 1 }
-    if k.left && !left { k.turn -= 1 }
+    else { return pressed_once(code) }
     true
+}
+
+/// Whether the game does something each time this key goes down, whatever it does while held.
+fn pressed_once(code: str) -> bool {
+    for p in Page.values() { if p.tab() is .Some(t) && t.code == code { return true } }
+    for c in ["KeyR", "KeyM", "KeyT", "KeyI", "Escape"] { if code == c { return true } }
+    false
 }
 
 priv fn axis(plus: bool, minus: bool) -> f64 { (if plus { 1.0f64 } else { 0.0 }) - (if minus { 1.0f64 } else { 0.0 }) }

@@ -56,7 +56,8 @@ fn Log.learn(mut l: Log, who: str, kind: str) {
 
 const TITLE: str = "abyssal log 1"
 
-/// The log as the text its file holds, a line to each thing.
+/// The log as the text its file holds, a line to each thing. Whatever else a party keeps writes its
+/// own lines here, each starting with a word no other line starts with, and reads them in `Log.read`.
 pub fn Log.write(l: Log) -> str {
     let out = "$TITLE\ntrips ${l.trips}\n"
     for f in l.finds {
@@ -83,20 +84,25 @@ pub fn Log.read(text: str) -> Option<Log> {
             continue
         }
         if line.len() == 0 { continue }
-        let words = line.split(" ")
-        if words[0] == "trips" && words.len() == 2 {
-            l.trips = count_of(words[1])?
-        } else if words[0] == "find" && words.len() > 3 && Item.from_name(words[1]) is .Some(item) {
-            let by: Vec<str> = []
-            for i in 3..words.len() { by.push(words[i].clone()) }
-            l.finds.push(Find { item, by, trip: count_of(words[2])? })
-        } else if words[0] == "knows" && words.len() == 3 {
-            l.learn(words[1], words[2])
-        } else {
-            l.strange.push(line.clone())
-        }
+        if !l.read_line(line.split(" "))? { l.strange.push(line.clone()) }
     }
     .Some(l)
+}
+
+/// Takes in a line of trips, finds or songs. Returns whether it was one, or nothing if it is damaged.
+fn Log.read_line(mut l: Log, words: [str]) -> Option<bool> {
+    if words[0] == "trips" && words.len() == 2 {
+        l.trips = count_of(words[1])?
+    } else if words[0] == "find" && words.len() > 3 && Item.from_name(words[1]) is .Some(item) {
+        let by: Vec<str> = []
+        for i in 3..words.len() { by.push(words[i].clone()) }
+        l.finds.push(Find { item, by, trip: count_of(words[2])? })
+    } else if words[0] == "knows" && words.len() == 3 {
+        l.learn(words[1], words[2])
+    } else {
+        return .Some(false)
+    }
+    .Some(true)
 }
 
 /// One kind of find on the shelf: how many, since which trip, and whose.

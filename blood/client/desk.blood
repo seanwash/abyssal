@@ -3,8 +3,23 @@
 /// there, and what the chosen find is.
 namespace client
 
+/// A page of the station's screen. To add one, give it a line here; the compiler then asks for its
+/// key in `Page.tab`, what its keys do in `Desk.press`, and its picture in `Hud.draw_station`. Keep
+/// what it remembers in a field of `Desk`.
+@derive(Copy, Eq, std.Enum) pub enum Page { Shelf }
+
+/// The key that opens a page and closes it again, and what the screen calls it.
+pub struct Tab { pub code: str, pub words: str }
+
+/// The page's tab. The shelf has none: it is what the others close to.
+pub fn Page.tab(p: Page) -> Option<Tab> { match p { .Shelf => .None } }
+
+/// What became of a key pressed at the station.
+@derive(Copy) pub enum Press { Unused, Taken, Chose { choice: rules.Choice } }
+
 /// How long the screen has been open, and what it has shown so far.
 @derive(Copy) pub struct Desk {
+    page: Page = Page.Shelf
     pub open: f32 = 0.0
     /// The finds of the last trip chimed in so far.
     chimed: u64 = 0
@@ -16,7 +31,7 @@ namespace client
 
 /// Someone climbed out: the last trip's finds are shown again from the first, the note on that one.
 pub fn Desk.climbed_out(mut k: Desk, s: rules.Shelf, you: bool) {
-    k = Desk { climbed: you, pick: k.pick }
+    k = Desk { open: 0.0, chimed: 0, climbed: you, ..k }
     if s.fresh.len() == 0 { return }
     for i in 0..s.entries.len() { if s.entries[i].item == s.fresh[0] { k.pick = i } }
 }
@@ -24,11 +39,37 @@ pub fn Desk.climbed_out(mut k: Desk, s: rules.Shelf, you: bool) {
 /// Seconds before find `i` of the trip is written in.
 fn written(i: u64) -> f32 { 0.45 + i.to_f32() * 0.35 }
 
-/// Moves the screen on, and the note by `turn` places. Returns whether a find was just written in.
-pub fn Desk.step(mut k: Desk, s: rules.Shelf, turn: i64, dt: f32) -> bool {
-    k.open += dt
+/// Whether the action key belongs to the open page instead of diving.
+pub fn Desk.keeps_act(k: Desk) -> bool { k.page != Page.Shelf }
+
+/// A key went down. A page's key opens and closes it, and every other key goes to the open page.
+pub fn Desk.press(mut k: Desk, s: rules.Shelf, code: str) -> Press {
+    for p in Page.values() {
+        if p.tab() is .Some(t) && t.code == code {
+            k.page = if k.page == p { Page.Shelf } else { p }
+            return .Taken
+        }
+    }
+    if code == "Escape" {
+        k.page = Page.Shelf
+        return .Taken
+    }
+    match k.page { .Shelf => k.press_shelf(s, code) }
+}
+
+/// The shelf's keys: A and D read along it, and R begins a new evening.
+fn Desk.press_shelf(mut k: Desk, s: rules.Shelf, code: str) -> Press {
     let n = s.entries.len()
-    if n > 0 { k.pick = (k.pick + (if turn > 0 { 1 } else if turn < 0 { n - 1 } else { 0 })) % n }
+    if code == "KeyR" { return .Chose { choice: .Evening } }
+    let right = code == "KeyD" || code == "ArrowRight"
+    if !right && code != "KeyA" && code != "ArrowLeft" { return .Unused }
+    if n > 0 { k.pick = (k.pick + (if right { 1 } else { n - 1 })) % n }
+    .Taken
+}
+
+/// Moves the screen on. Returns whether a find was just written in.
+pub fn Desk.step(mut k: Desk, s: rules.Shelf, dt: f32) -> bool {
+    k.open += dt
     if k.chimed >= s.fresh.len() || k.open < written(k.chimed) { return false }
     k.chimed += 1
     true
@@ -101,18 +142,8 @@ fn Hud.trip(mut h: Hud, s: rules.Shelf, k: Desk, x: f32, y: f32) {
     }
 }
 
-/// Draws the station in place of the dive's own plate. `line` says whether there is a server to keep the log.
-pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, party: bool, dt: f32, w: u32, tall: u32, dot: f32, mut globals: Vec<f32>) needs { Gpu } {
-    h.begin(dt, w, tall, dot)
-    h.fill(0.0, 0.0, h.w, h.h, Ink { r: 0.012, g: 0.040, b: 0.055, a: 0.90 * std.f32.min(1.0, 0.4 + k.open * 2.0) })
-    h.plate()
-    let mid = h.w / 2.0
-    let x = mid - 505.0
-    let _ = h.middle("PLATE II", mid, 66.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
-    let _ = h.middle("Field Station", mid, 103.0, Set { size: 38.0 })
-    let _ = h.middle("${rules.STATIONS[d.line].name} · ${s.trips} ${if s.trips == 1 { "trip" } else { "trips" }} logged", mid, 125.0, Set { size: 16.0, face: Face.Italic, ink: SOFT })
-    h.fill(mid - 60.0, 138.0, 120.0, 1.0, RULE)
-
+/// The shelf's page: the last trip, the shelf, the chosen find's note, and the way back into the water.
+fn Hud.shelf_page(mut h: Hud, d: rules.Dive, s: rules.Shelf, k: Desk, x: f32) {
     let foot = h.h - 38.0
     let note = foot - 62.0
     h.trip(s, k, x, 172.0)
@@ -124,11 +155,32 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
         if s.entries.len() > 1 { h.left("[A] [D] read the shelf", x, note, Set { size: 15.0, face: Face.Italic, ink: SOFT }) }
         h.left("First logged on trip ${e.trip}, by ${whose(e)}", x, note + 21.0, Set { size: 15.0, face: Face.Italic, ink: SOFT })
     }
+    let _ = h.middle(if d.evening_waits().is_none() { "[Space] Dive again    [R] Begin a new evening" } else { "[Space] Dive" }, h.w / 2.0, foot, Set { size: 20.0 })
+}
+
+/// Draws the station in place of the dive's own plate. `party` says whether there is a server to keep the log.
+pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, party: bool, dt: f32, w: u32, tall: u32, dot: f32, mut globals: Vec<f32>) needs { Gpu } {
+    h.begin(dt, w, tall, dot)
+    h.fill(0.0, 0.0, h.w, h.h, Ink { r: 0.012, g: 0.040, b: 0.055, a: 0.90 * std.f32.min(1.0, 0.4 + k.open * 2.0) })
+    h.plate()
+    let mid = h.w / 2.0
+    let x = mid - 505.0
+    let _ = h.middle("PLATE II", mid, 66.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
+    let _ = h.middle("Field Station", mid, 103.0, Set { size: 38.0 })
+    let _ = h.middle("${rules.STATIONS[d.line].name} · ${s.trips} ${if s.trips == 1 { "trip" } else { "trips" }} logged", mid, 125.0, Set { size: 16.0, face: Face.Italic, ink: SOFT })
+    h.fill(mid - 60.0, 138.0, 120.0, 1.0, RULE)
+    let tabs = ""
+    for p in Page.values() {
+        if p.tab() is .Some(t) { tabs.push(if k.page == p { "    [Esc] Back to the shelf" } else { "    ${t.words}" }) }
+    }
+    h.right(tabs, x + 1010.0, 125.0, Set { size: 16.0, face: Face.Italic })
+    match k.page { .Shelf => h.shelf_page(d, s, k, x) }
+
+    let foot = h.h - 38.0
     h.fill(x, foot - 24.0, 1010.0, 1.0, RULE)
     let other = d.divers[1 - me]
     let buddy = if !other.here { "Diving alone" } else if other.aboard { "Your buddy is here too" } else if other.down { "Your buddy is out of air!" } else { "Your buddy is in the water" }
     h.left(buddy, x, foot, Set { size: 16.0, face: Face.Italic, ink: if other.here && other.down { ALARM } else { SOFT } })
-    let _ = h.middle(if d.can_renew() { "[Space] Dive again    [R] Begin a new evening" } else { "[Space] Dive" }, mid, foot, Set { size: 20.0 })
     let (kept, ink) = match s.kept {
         .Saved => ("Everything on the shelf is saved", SOFT)
         .Failed => ("The log could not be saved. The next one tries again.", ALARM)

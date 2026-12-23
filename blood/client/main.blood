@@ -14,6 +14,8 @@ struct Game {
     flesh: Mesh
     hud: Hud
     keys: Keys
+    /// Keys that went down since the last frame, by their `KeyboardEvent.code`.
+    pressed: Vec<str>
     taps: Taps
     voices: Voices
     dive: rules.Dive
@@ -95,6 +97,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker 
         flesh: Mesh.new()
         hud: Hud.open(roman, italic)
         keys: Keys {}
+        pressed: []
         taps: Taps.new()
         voices: Voices.open()
         poses: [Pose { yaw: start.yaw.to_f32() }, Pose { yaw: start.yaw.to_f32() }]
@@ -106,12 +109,15 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker 
     })
 }
 
+/// A key went down or up. `held` marks a repeat the browser sends while it stays down.
 @export("abyssal_key")
-pub fn key(game: u64, code: [u8], down: bool) -> bool {
+pub fn key(game: u64, code: [u8], down: bool, held: bool) -> bool {
     let name = std.text.from_utf8_slice(code) ?? ""
     std.hot.with_box_mut<Game, bool>(game, { mut g =>
         if name == "Space" { g.taps.press(down) }
-        g.keys.press(name, down)
+        let used = g.keys.press(name, down)
+        if used && down && !held { g.pressed.push(name.clone()) }
+        used
     })
 }
 
@@ -174,17 +180,48 @@ fn Game.tell_calming(mut g: Game) {
     g.hud.tell(if g.dive.calming == rules.Calming.Song { "Calming by song: tap and hold [Space] to play it back." } else { "Calming by the ring: stay close and hold [Space]." }, PAPER, 4.0)
 }
 
+/// Acts on each key that went down. At the station the open page sees them first, all but the mute key.
+fn Game.take_keys(mut g: Game) needs { Speaker, Wire } {
+    let pressed = g.pressed.clone()
+    g.pressed.clear()
+    for code in pressed {
+        if code == "KeyM" {
+            g.muted = !g.muted
+            Speaker.mute(g.muted)
+            continue
+        }
+        if g.dive.divers[g.me].aboard {
+            match g.desk.press(g.shelf, code) {
+                .Unused => {}
+                .Taken => continue
+                .Chose { choice } => {
+                    g.choose(choice)
+                    continue
+                }
+            }
+        }
+        if code == "KeyI" && g.line.open {
+            Wire.copy_address()
+            g.hud.tell("Copied this dive's address. Send it to your buddy.", PAPER, 4.0)
+        }
+        if code == "KeyT" { g.keys.swap = true }
+    }
+    if g.dive.divers[g.me].aboard && g.desk.keeps_act() { g.taps = Taps.new() }
+}
+
+/// Asks the station for `choice`: the server's, or your own when you dive alone.
+fn Game.choose(mut g: Game, choice: rules.Choice) needs { Speaker, Wire } {
+    if g.line.open {
+        Wire.send(choice.write())
+        return
+    }
+    g.dive.choose(g.reef, g.me, choice)
+    g.shelf = g.dive.shelf(g.me)
+    g.hear()
+}
+
 fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
-    if g.keys.mute {
-        g.muted = !g.muted
-        Speaker.mute(g.muted)
-    }
-    if g.keys.invite && g.line.open {
-        Wire.copy_address()
-        g.hud.tell("Copied this dive's address. Send it to your buddy.", PAPER, 4.0)
-    }
-    g.keys.mute = false
-    g.keys.invite = false
+    g.take_keys()
     g.line.tend(dt.to_f64())
     g.taps.step(dt)
     g.play_keys()
@@ -194,7 +231,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
         g.was = g.dive.bodies()
         let stroke = rules.Stroke { beat: g.taps.next(), ..g.keys.stroke() }
         if g.line.open {
-            let input = g.line.say(stroke, g.keys.again, g.keys.swap)
+            let input = g.line.say(stroke, g.keys.swap)
             g.dive.move_diver(g.reef, g.me, input.stroke, input.step.to_f64() * rules.DT)
         } else {
             if g.keys.swap {
@@ -202,20 +239,17 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
                 g.tell_calming()
             }
             g.dive.step_alone(g.reef, g.me, stroke)
-            if g.keys.again { g.dive.renew(g.reef) }
             // Without a server, the shelf is read straight from the dive's own log.
             for e in g.dive.events { if e is .Climbed { .. } { g.shelf = g.dive.shelf(g.me) } }
             g.hear()
         }
-        g.keys.again = false
         g.keys.swap = false
     }
     if g.dive.divers[g.me].aboard {
-        if g.desk.step(g.shelf, g.keys.turn, dt) { Speaker.play(g.voices.logged, 0.9, 1.0, 0.0) }
+        if g.desk.step(g.shelf, dt) { Speaker.play(g.voices.logged, 0.9, 1.0, 0.0) }
     } else {
         g.desk = Desk {}
     }
-    g.keys.turn = 0
     g.hurt = std.f32.max(g.hurt - dt * 1.6, 0.0)
     g.listen()
 }
@@ -322,6 +356,12 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             }
             .Passed { line } => g.hud.tell("${rules.STATIONS[line].name}: from here on, you start again at this line.", PAPER, 4.0)
             .Evening => g.hud.tell("A new evening. The animals are sick again, and the reef has more to find.", PAPER, 5.0)
+            .Refused { who, why } => if who == g.me {
+                g.hud.tell(match why {
+                    .InWater => "A new evening waits until your buddy is out of the water."
+                    .StillSick => "A new evening waits until every animal is calm."
+                }, PAPER, 4.0)
+            }
             .Again => {
                 g.was = g.dive.bodies()
                 g.focus = to_v3(g.dive.divers[g.me].body.at)
