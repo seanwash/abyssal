@@ -132,6 +132,61 @@ test "both hold the key, but it stays fast while one is too far off or has their
     }
 }
 
+/// Moves diver 0 for `seconds` with one stroke, `from` seconds into the dive. Returns how far they got from `at`.
+fn Dive.ride(mut d: Dive, reef: Reef, stroke: Stroke, from: f64, seconds: f64, at: P3) -> f64 {
+    let most: f64 = 0.0
+    for n in 0..(seconds / DT).to_u64() {
+        d.move_diver(reef, 0, stroke, from + n.to_f64() * DT)
+        most = std.f64.max(most, d.divers[0].body.at.dist(at))
+    }
+    most
+}
+
+test "holding the key keeps a diver at the ammonite, facing it, through any swell" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let k = d.beside(0, .Ammonite)
+    let at = d.haul[k].at
+    // Gliding off as they take hold, from the end of their reach or with their back to it.
+    let starts: [(f64, bool, f64); 4] = [(1.8, false, 3.0), (1.1, true, 3.0), (0.6, false, 0.0), (0.1, true, 0.0)]
+    for (off, away, speed) in starts {
+        for s in 0..12 {
+            d.divers[0].body = Body { at: at.plus(P3 { x: 0.0 - off, y: 0.3, z: 0.0 }), vel: P3 { x: 0.0 - speed, y: 0.0, z: 0.0 }, yaw: if away { -1.5708 } else { 1.5708 } }
+            for n in 0..240 {
+                d.move_diver(reef, 0, Stroke { act: true }, s.to_f64() * 1.1 + n.to_f64() * DT)
+                assert d.reach(0, k) == Reach.Within
+            }
+            let b = d.divers[0].body
+            let to = at.less(b.at)
+            assert wrap_angle(std.f64.atan2(to.x, to.z) - b.yaw).abs() < 0.3
+        }
+    }
+}
+
+test "a diver at the ammonite sways, and is free once they let go or swim" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let k = d.beside(0, .Ammonite)
+    let start = Body { at: d.haul[k].at.plus(P3 { x: -0.8, y: 0.4, z: 0.0 }), vel: P3.ZERO, yaw: 1.5708 }
+    d.divers[0].body = start
+    let sway = d.ride(reef, Stroke { act: true }, 0.0, 8.0, start.at)
+    assert sway > 0.03 && sway < 0.4
+    d.divers[0].body = start
+    assert d.ride(reef, Stroke {}, 0.0, 8.0, start.at) > 2.0 * sway
+    d.divers[0].body = start
+    assert d.ride(reef, Stroke { act: true, x: -1.0 }, 0.0, 1.0, start.at) > 1.5
+}
+
+test "holding the key on a find that only needs bagging leaves a diver to the swell" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.beside(0, .SeaLemon)
+    let start = d.divers[0].body
+    let held = d.ride(reef, Stroke { act: true }, 0.0, 0.3, start.at)
+    d.divers[0].body = start
+    assert held == d.ride(reef, Stroke {}, 0.0, 0.3, start.at)
+}
+
 test "a lone diver pries the ammonite loose in three times as long, and it shows from the start" {
     let reef = Reef.cannery_row()
     let d = Dive.new(reef, Log.new())
