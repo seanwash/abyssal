@@ -152,16 +152,17 @@ pub fn swell(p: P3, clock: f64) -> P3 {
 /// How much harder a diver has to push to go `pace` times as fast, where the usual push brings them to `top`.
 fn harder(pace: f64, top: f64, drag: f64, grows: f64) -> f64 { pace * (drag + grows * top * pace) / (drag + grows * top) }
 
-/// Advances a diver by one step, at `pace` times the usual speed. The server and each browser's prediction both call it.
+/// Advances a diver by one step, at `pace` times the usual speed, in the swell and whatever `surge` adds to it.
+/// The server and each browser's prediction both call it.
 ///
 /// Fins push against water that pushes back. Drag grows with speed through the water, and a diver
 /// lying along their heading slips through it far more easily than sideways, so they glide when
 /// the keys are let go and carve through turns.
-pub fn swim(reef: Reef, mut s: Body, stroke: Stroke, pace: f64, clock: f64, dt: f64) {
+pub fn swim(reef: Reef, mut s: Body, stroke: Stroke, pace: f64, clock: f64, surge: P3, dt: f64) {
     if hyp2(stroke.x, stroke.z) > 0.1 {
         s.yaw = wrap_angle(s.yaw + wrap_angle(std.f64.atan2(stroke.x, stroke.z) - s.yaw) * ease(TURN_RESPONSE, dt))
     }
-    let water = swell(s.at, clock)
+    let water = swell(s.at, clock).plus(surge)
     let hx = std.f64.sin(s.yaw)
     let hz = std.f64.cos(s.yaw)
     let rx = s.vel.x - water.x

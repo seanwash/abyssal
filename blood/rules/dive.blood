@@ -45,7 +45,7 @@ pub fn Diver.swimming(d: Diver) -> bool { d.here && !d.down && !d.aboard }
 fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
 
 /// What a diver's action key would do now.
-@derive(Copy) pub enum Target { Nothing, Buddy { who: u64 }, Share { who: u64 }, Calm { beast: u64 }, Bag { find: u64 }, Climb }
+@derive(Copy) pub enum Target { Nothing, Buddy { who: u64 }, Share { who: u64 }, Calm { beast: u64 }, Bag { find: u64 }, Climb, Hold { piling: u64 }, Valve }
 
 /// What happened in a step, for sounds, words and effects.
 @derive(Copy) pub enum Event {
@@ -76,6 +76,8 @@ fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
     Echoed { beast: u64, by: u64 },
     /// Diver `by` began to share air.
     Shared { who: u64, by: u64 },
+    /// The Surge Gate's valve is open.
+    Opened,
 }
 
 pub struct Dive {
@@ -87,6 +89,9 @@ pub struct Dive {
     pub haul: Vec<Loot>
     /// The station everyone goes back in at.
     pub line: u64
+    pub gate: Gate
+    /// The area each diver last ran out of air in, as `areas` lists them.
+    fell: [u64; 2]
     pub log: Log
     /// Who sits in each seat, as the log names them.
     who: [str; 2]
@@ -108,6 +113,8 @@ pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
         beasts: stock(reef)
         haul: []
         line: FIRST_LINE
+        gate: Gate {}
+        fell: [0, 0]
         log: move log
         who: ["", ""]
         wiped: 0.0
@@ -155,10 +162,16 @@ pub fn Dive.leave(mut d: Dive, i: u64) {
     d.divers[i].here = false
 }
 
-/// Puts everyone who was in the water back in. A calmed animal stays calm.
+/// Puts everyone who was in the water back in. Only the areas they ran out of air in are as they were
+/// before anyone came, and a calmed animal stays calm.
 fn Dive.restart(mut d: Dive, reef: Reef) {
+    let all = areas()
+    let lost: Vec<u64> = []
+    for i in 0u64..2 { if d.divers[i].here && d.divers[i].down { lost.push(d.fell[i]) } }
     for i in 0u64..2 { if d.divers[i].here && !d.divers[i].aboard { d.join(reef, i) } }
-    for b in mut d.beasts { if !b.calm { b = b.anew() } }
+    for b in mut d.beasts { if !b.calm && lost.contains(area_at(all, b.home.x, b.home.z)) { b = b.anew() } }
+    let gate = GATE.at_height(0.0)
+    if lost.contains(area_at(all, gate.x, gate.z)) { d.gate = Gate {} }
     d.wiped = 0.0
     d.events.push(Event.Again)
 }
@@ -233,8 +246,8 @@ pub fn Dive.nearest(d: Dive, me: u64) -> Option<u64> {
 }
 
 /// What the action key would do for diver `me`: a downed buddy in reach first, then one nearly out of
-/// air, then the nearest of a sick animal, a find and the top of a station's line, and last a buddy
-/// who could do with some air. A song reaches as far as earshot.
+/// air, then the nearest of a sick animal, a find and the top of a station's line, then what the Surge
+/// Gate offers, and last a buddy who could do with some air. A song reaches as far as earshot.
 pub fn Dive.target(d: Dive, me: u64) -> Target {
     if d.divers[me].aboard { return .Nothing }
     let at = d.divers[me].body.at
@@ -259,6 +272,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
         }
     }
     if at_line(at) && line_away(nearest_line(at), at) < near { best = Target.Climb }
+    if best is .Nothing { best = d.gate.offers(at) }
     if best is .Nothing && d.can_share(me) { best = Target.Share { who: other } }
     best
 }
@@ -268,13 +282,18 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
 pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f64) {
     d.divers[i].stroke = stroke
     if d.divers[i].aboard { return }
+    if d.holds(i) is .Some(piling) {
+        hold_on(reef, mut d.divers[i].body, piling, DT)
+        return
+    }
+    let surge = d.surge_on(i, clock)
     // A diver out of air hangs limp in the swell, sinking slowly.
     let felt = if d.divers[i].down { Stroke { y: -0.12 } } else { stroke }
     if d.grip(i, felt) is .Some(find) {
         cling(reef, mut d.divers[i].body, d.haul[find].at, clock, DT)
         return
     }
-    swim(reef, mut d.divers[i].body, felt, d.divers[i].pace(), clock, DT)
+    swim(reef, mut d.divers[i].body, felt, d.divers[i].pace(), clock, surge, DT)
 }
 
 /// One step of everything for a lone diver.
@@ -324,6 +343,7 @@ fn Dive.go_down(mut d: Dive, i: u64) -> bool {
     d.divers[i].air = 0.0
     d.divers[i].down = true
     d.divers[i].revive = 0.0
+    d.fell[i] = area_at(areas(), d.divers[i].body.at.x, d.divers[i].body.at.z)
     d.events.push(Event.Down { who: i })
     for b in mut d.beasts { b.back_off(RESCUE_WINDOW) }
     true
@@ -356,7 +376,8 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
         let target = d.target(i)
         if !(target is .Share { .. }) { d.divers[i].giving = false }
         match target {
-            .Nothing => {}
+            .Nothing | .Hold { .. } => {}
+            .Valve => if stroke.act { d.turn_valve(dt) }
             .Bag { find } => if stroke.act { on[i] = .Some(find) }
             // One press climbs out, so a key still held does not dive straight back in.
             .Climb => if stroke.beat != Beat.Rest { d.climb(i) }

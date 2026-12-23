@@ -261,6 +261,24 @@ fn line_caption(d: rules.Dive, me: u64) -> Option<Caption> {
     })
 }
 
+/// What the Surge Gate asks of a diver near it.
+fn gate_caption(d: rules.Dive, me: u64) -> Option<Caption> {
+    let target = d.target(me)
+    let runs = rules.tide(d.clock) > 0.3
+    if target is .Valve {
+        return .Some(Caption { kick: "SURGE GATE", title: "The old intake", sub: "Opened, it lets the surge through the wall", act: "Hold [Space] to turn the valve" })
+    }
+    if d.holds(me).is_some() {
+        let buddy = d.on_line(1 - me)
+        return .Some(Caption { act: if buddy { "You have the line. Hold on while your buddy swims through." } else if runs { "Hold on. The surge will turn." } else { "The water has turned. Let go and swim!" } })
+    }
+    if target is .Hold { .. } {
+        return .Some(if runs { Caption { act: "Hold [Space] to hang on to the piling", alarm: true } } else { Caption { act: "Swim while the water is slack, or hold [Space] to hang on" } })
+    }
+    if d.gate.surge(d.divers[me].body.at, d.clock).length() < 1.5 { return .None }
+    .Some(if d.on_line(me) { Caption { act: "Your buddy has the line. Swim through!" } } else { Caption { act: "The surge is too strong to swim. Get to a piling and hold on.", alarm: true } })
+}
+
 fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
     let diver = d.divers[me]
     let other = d.divers[1 - me]
@@ -278,6 +296,7 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
     if d.target(me) is rules.Target.Share { .. } { return share_caption(d, me) ?? Caption {} }
     if d.target(me) is rules.Target.Bag { find } { return bag_caption(d, me, find) }
     if d.target(me) is rules.Target.Climb { return line_caption(d, me) ?? Caption {} }
+    if gate_caption(d, me) is .Some(c) { return c }
     if near is .Some(n) {
         let (latin, name) = (n.words.latin.clone(), n.words.name.clone())
         if d.beasts[n.beast].calm {
@@ -605,6 +624,9 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     for i in 0u64..2 {
         if d.divers[i].here && d.divers[i].down { h.meter(r.divers[i].add(v3(0.0, 0.9, 0.0)), r.camera, d.divers[i].revive.to_f32(), AIR) }
     }
+    let turned = d.gate.open.to_f32()
+    let valve = to_v3(rules.VALVE.at_height(-7.6))
+    if turned > 0.0 && turned < 1.0 && r.camera.sees(valve, 0.0) { h.meter(valve, r.camera, turned, GOLD) }
     h.caption(caption(d, r.me, h.hints > 0.0, r.near), me.stroke.act, h.h + 6.0 - row)
     h.flash()
     h.finish(mut globals)

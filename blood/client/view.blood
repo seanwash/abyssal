@@ -70,6 +70,7 @@ pub struct View {
     stipe: Look
     blade: Look
     flesh_look: Look
+    built: Look
     speck: u32
     bubble: u32
     haze: u32
@@ -116,6 +117,7 @@ pub fn View.open() -> View needs { Gpu } {
         stipe: look(STIPE_VS, STIPE_FS)
         blade: look(BLADE_VS, BLADE_FS)
         flesh_look: look(FLESH_VS, FLESH_FS)
+        built: look(BUILT_VS, BUILT_FS)
         speck: Gpu.program("${HEAD}${NOISE}${TORCH}${SPECK_VS}", "${HEAD}${SPECK_FS}")
         bubble: Gpu.program("${HEAD}${BUBBLE_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${BUBBLE_FS}")
         haze: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${HAZE_FS}")
@@ -241,6 +243,8 @@ pub fn View.draw(
     Gpu.use_program(v.flesh_look.cast, v.globals)
     Gpu.draw(v.flesh, 1)
     for c in creatures { c.draw_home() }
+    Gpu.use_program(v.built.cast, v.globals)
+    scenery.draw_built(m.camera)
 
     v.set_extra(0.0, 0.0, 0.0, 0.0)
     let deep = m.mood.color.scale(0.32)
@@ -251,6 +255,8 @@ pub fn View.draw(
     Gpu.use_program(v.flesh_look.seen, v.globals)
     Gpu.draw(v.flesh, 1)
     for c in creatures { c.draw_home() }
+    Gpu.use_program(v.built.seen, v.globals)
+    scenery.draw_built(m.camera)
     Gpu.use_program(v.blade.seen, v.globals)
     forest.draw_blades()
     scenery.draw_growth(m.camera)

@@ -295,7 +295,7 @@ test "a pace is how many times faster a diver ends up swimming" {
         let body = Body { at: uv(100.0, 30.0).at_height(-4.0), vel: P3.ZERO, yaw: 0.0 }
         // Up to speed first, then measured over a second. Kept in place, so nothing is in the way.
         for i in 0..150 {
-            swim(reef, mut body, Stroke { z: 1.0 }, pace, 0.0, DT)
+            swim(reef, mut body, Stroke { z: 1.0 }, pace, 0.0, P3.ZERO, DT)
             if i >= 120 { far[k] += body.vel.z * DT }
             body.at = uv(100.0, 30.0).at_height(-4.0)
         }

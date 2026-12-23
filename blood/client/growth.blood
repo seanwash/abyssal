@@ -77,7 +77,7 @@ fn Gardener.floor(mut g: Gardener, ground: rules.Ground) {
 pub fn Growth.plant(reef: rules.Reef) -> Growth needs { Gpu } {
     let g = Gardener { beds: [], rng: rules.Rng.new(53) }
     for _i in 0..PATCHES * PATCHES { g.beds.push(Bed { data: [], count: 0, sum: math.Vec3.ZERO }) }
-    for b in reef.boulders { g.boulder(b) }
+    for b in reef.boulders { if b.stone != rules.Stone.Built { g.boulder(b) } }
     g.floor(reef.ground)
     let leaf = leaf_mesh(4)
     let patches: Vec<Patch> = []

@@ -73,7 +73,8 @@ pub fn Ground.makeup_at(g: Ground, p: Uv) -> Makeup {
     g.makeup[j.to_u64() * g.nu + i.to_u64()]
 }
 
-@derive(Copy, Eq) pub enum Stone { Granite, Fill }
+/// `Built` is no boulder: it stands in for something in the ruins, which is drawn as itself.
+@derive(Copy, Eq) pub enum Stone { Granite, Fill, Built }
 
 /// A vertical ellipsoid `r` wide and `r * sy` tall.
 @derive(Copy) pub struct Boulder {

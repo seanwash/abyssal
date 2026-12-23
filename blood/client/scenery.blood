@@ -15,7 +15,7 @@ fn rock_size(b: rules.Boulder) -> math.Vec3 {
 
 @derive(Copy) struct Chunk { mesh: u32, at: math.Vec3 }
 
-pub struct Scenery { floor: Vec<Chunk>, rocks: [u32; 4], growth: Growth, data: Vec<f32> }
+pub struct Scenery { floor: Vec<Chunk>, rocks: [u32; 4], growth: Growth, built: Built, data: Vec<f32> }
 
 fn build_chunk(g: rules.Ground, ci: u64, cj: u64) -> Chunk needs { Gpu } {
     let m = Mesh.new()
@@ -98,7 +98,7 @@ pub fn Scenery.build(reef: rules.Reef) -> Scenery needs { Gpu } {
         }
         cj += CHUNK
     }
-    Scenery { floor, rocks: [build_rock(ROCK_SEEDS[0]), build_rock(ROCK_SEEDS[1]), build_rock(ROCK_SEEDS[2]), build_rock(ROCK_SEEDS[3])], growth: Growth.plant(reef), data: [] }
+    Scenery { floor, rocks: [build_rock(ROCK_SEEDS[0]), build_rock(ROCK_SEEDS[1]), build_rock(ROCK_SEEDS[2]), build_rock(ROCK_SEEDS[3])], growth: Growth.plant(reef), built: Built.raise(g), data: [] }
 }
 
 pub fn Scenery.draw_floor(s: Scenery, cam: Camera) needs { Gpu } {
@@ -114,7 +114,7 @@ pub fn Scenery.draw_rocks(mut s: Scenery, reef: rules.Reef, cam: Camera) needs {
         for b in reef.boulders {
             let at = to_v3(b.at)
             let r = b.r.to_f32()
-            if b.seed.to_u64() % 4 == shape && cam.sees(at, r * 1.6 + 1.0) {
+            if b.stone != rules.Stone.Built && b.seed.to_u64() % 4 == shape && cam.sees(at, r * 1.6 + 1.0) {
                 let size = rock_size(b)
                 let fill: f32 = if b.stone == rules.Stone.Fill { 1.0 } else { 0.0 }
                 for x in [at.x, at.y, at.z, size.x, size.y, size.z, b.rot.to_f32(), fill] { s.data.push(x) }
@@ -129,3 +129,5 @@ pub fn Scenery.draw_rocks(mut s: Scenery, reef: rules.Reef, cam: Camera) needs {
 }
 
 pub fn Scenery.draw_growth(s: Scenery, cam: Camera) needs { Gpu } { s.growth.draw(cam) }
+
+pub fn Scenery.draw_built(s: Scenery, cam: Camera) needs { Gpu } { s.built.draw(cam) }

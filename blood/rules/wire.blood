@@ -102,6 +102,7 @@ fn Pen.event(mut p: Pen, e: Event) {
         .Pinged { by } => [19, by, 0, 0]
         .Echoed { beast, by } => [20, by, beast, 0]
         .Shared { who, by } => [21, who, by, 0]
+        .Opened => [24, 0, 0, 0]
     }
     for x in row { p.byte(x.to_u8()) }
 }
@@ -187,6 +188,7 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
     p.byte(d.beasts.len().to_u8())
     for b in d.beasts { p.beast(b) }
     p.byte(d.line.to_u8())
+    p.num(d.gate.open)
     p.byte(d.haul.len().to_u8())
     for l in d.haul { p.loot(l) }
     p.byte(d.events.len().to_u8())
@@ -243,6 +245,7 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
     if r.u8()?.to_u64() != d.beasts.len() { return .None }
     for b in mut d.beasts { read_beast(mut r, mut b)? }
     d.line = r.u8()?.to_u64()
+    d.gate.open = read_num(mut r)?
     if r.u8()?.to_u64() != d.haul.len() { return .None }
     for l in mut d.haul { read_loot(mut r, mut l)? }
     d.events.clear()
@@ -270,6 +273,7 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 19 { Event.Pinged { by: who } }
             else if kind == 20 { Event.Echoed { beast, by: who } }
             else if kind == 21 { Event.Shared { who, by: beast } }
+            else if kind == 24 { Event.Opened }
             else { Event.Again })
     }
     let shelf = if r.u8()? == 1 { Option<Shelf>.Some(read_shelf(mut r)?) } else { Option<Shelf>.None }

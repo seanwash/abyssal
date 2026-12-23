@@ -1,0 +1,120 @@
+/// Getting through the Surge Gate, and what running out of air there costs.
+namespace rules
+
+const SWIM_BY: f64 = -8.0
+
+/// A dive with diver 0 on the barren's side of the gap and, if `two`, diver 1 beside them, starting
+/// `clock` seconds in.
+fn at_gate(reef: Reef, two: bool, clock: f64) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    for i in 0u64..(if two { 2u64 } else { 1 }) {
+        d.join(reef, i)
+        d.divers[i].body.at = uv(-54.0, 16.0 + i.to_f64()).at_height(SWIM_BY)
+    }
+    d.clock = clock
+    d
+}
+
+fn Dive.u_of(d: Dive, i: u64) -> f64 { to_map(d.divers[i].body.at.x, d.divers[i].body.at.z).u }
+
+/// The keys to swim to `to`, holding the action key or not.
+fn Dive.toward(d: Dive, i: u64, to: Uv, act: bool) -> Stroke {
+    let way = to.at_height(SWIM_BY).less(d.divers[i].body.at)
+    let far = std.f64.max(1.0, hyp2(way.x, way.z))
+    Stroke { x: way.x / far, y: std.f64.clamp(way.y, -1.0, 1.0), z: way.z / far, act }
+}
+
+fn Dive.tick(mut d: Dive, reef: Reef, strokes: [Stroke; 2]) {
+    for i in 0u64..2 { if d.divers[i].here { d.move_diver(reef, i, strokes[i], d.clock) } }
+    d.fight(reef, DT)
+}
+
+const PAST: f64 = -73.0
+
+/// Seconds diver 0 takes to get past the gap alone, or 99. They hold a piling while the surge runs only if `holds`.
+fn alone(reef: Reef, start: f64, holds: bool) -> f64 {
+    let d = at_gate(reef, false, start)
+    for step in 0..1200 {
+        d.divers[0].air = AIR_MAX
+        let grab = holds && tide(d.clock) > 0.4
+        d.tick(reef, [d.toward(0, if d.u_of(0) > GATE.u { GATE } else { VALVE }, grab), Stroke {}])
+        if d.u_of(0) < PAST { return step.to_f64() * DT }
+    }
+    99.0
+}
+
+test "nobody swims straight up the surge without holding on, whenever they start" {
+    let reef = Reef.cannery_row()
+    for k in 0..16 { assert alone(reef, k.to_f64() * 0.5, false) == 99.0 }
+}
+
+test "a lone diver who holds a piling while the surge runs gets through in under half a minute" {
+    let reef = Reef.cannery_row()
+    for k in 0..16 { assert alone(reef, k.to_f64() * 0.5, true) < 30.0 }
+}
+
+test "a diver whose buddy holds the line swims straight through, and the valve then quiets the surge for both" {
+    let reef = Reef.cannery_row()
+    for k in 0..16 {
+        let d = at_gate(reef, true, k.to_f64() * 0.5)
+        d.divers[1].body.at = PILINGS[0].at_height(SWIM_BY)
+        let held = Stroke { act: true }
+        let steps: u64 = 0
+        while d.u_of(0) > PAST && steps < 1200 {
+            d.tick(reef, [d.toward(0, if d.u_of(0) > GATE.u { GATE } else { VALVE }, false), held])
+            steps += 1
+        }
+        assert steps.to_f64() * DT < 12.0
+        for _i in 0..150 { d.tick(reef, [d.toward(0, VALVE, true), held]) }
+        assert d.gate.open == 1.0
+        for _i in 0..300 { if d.u_of(1) > PAST { d.tick(reef, [Stroke {}, d.toward(1, if d.u_of(1) > GATE.u { GATE } else { VALVE }, false)]) } }
+        assert d.u_of(1) <= PAST
+    }
+}
+
+/// Everyone runs out of air at `where`, and starts again.
+fn Dive.lose(mut d: Dive, reef: Reef, where: [Uv; 2]) {
+    for i in 0u64..2 {
+        d.divers[i].body.at = where[i].at_height(-6.0)
+        d.divers[i].air = 0.0
+    }
+    for _i in 0..150 { d.fight(reef, DT) }
+}
+
+test "running out of air resets only the areas divers went down in" {
+    let reef = Reef.cannery_row()
+    let d = at_gate(reef, true, 0.0)
+    d.gate.open = 0.5
+    // Far from anyone, so that only starting again changes them.
+    d.beasts[0].song.answered = 2
+    d.beasts[0].song.listening = 60.0
+    let ruins = uv(-98.0, -2.0)
+    d.lose(reef, [ruins, ruins])
+    assert d.divers[0].swimming()
+    assert d.gate.open == 0.5
+    assert d.beasts[0].song.answered == 2
+    d.lose(reef, [ruins, GATE])
+    assert d.gate.open == 0.0
+    assert d.beasts[0].song.answered == 2
+    d.lose(reef, [uv(50.0, -2.0), ruins])
+    assert d.beasts[0].song.answered == 0
+}
+
+test "the valve stays open until a new evening" {
+    let reef = Reef.cannery_row()
+    let d = at_gate(reef, false, 0.0)
+    d.gate.open = 1.0
+    for b in mut d.beasts { b.calm = true }
+    d.divers[0].aboard = true
+    d.choose(reef, 0, .Evening)
+    assert d.gate.open == 0.0
+}
+
+test "a browser is told how far the valve is open" {
+    let reef = Reef.cannery_row()
+    let d = at_gate(reef, true, 0.0)
+    d.gate.open = 0.25
+    let seen = at_gate(reef, false, 0.0)
+    assert seen.read(d.write(1, 0, false)).is_some()
+    assert seen.gate.open == 0.25
+}

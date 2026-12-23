@@ -1,0 +1,374 @@
+/// What people built and left on this reef: the Surge Gate's pilings and valve, and the ruins of the
+/// cannery. None of it moves, so each piece stays on the card and only those on screen are drawn.
+namespace client
+
+/// A piece's `Skin.mottle` says what it is made of.
+const IRON: f32 = 0.0
+const TIMBER: f32 = 1.0
+const BRICK: f32 = 2.0
+/// Anemones and glass, which light shines through.
+const SOFT_THING: f32 = 3.0
+
+pub const BUILT_VS: str = r#"
+layout(location = 0) in vec3 at; layout(location = 1) in vec3 normal; layout(location = 2) in vec3 paint;
+layout(location = 3) in vec3 shine; layout(location = 4) in float made;
+out vec3 p, n, base, glow; out float kind;
+void main() {
+  p = at; n = normal; base = paint; glow = shine; kind = made;
+  if (made > 2.5) p.xz += vec2(sin(TIME * 0.72 + at.x * 1.1), cos(TIME * 0.61 + at.z * 1.3)) * 0.022;
+  gl_Position = project(p);
+}"#
+
+pub const BUILT_FS: str = r#"
+in vec3 p, n, base, glow; in float kind;
+void main() {
+  cutaway(p);
+  // Where a tube's end closes to a point it has no normal.
+  vec3 g = normalize(n + vec3(0.0, 1e-4, 0.0)), c = base;
+  float crag = fbm(p * 1.8), grit = noise(p * 11.0), h = 0.0, soft = step(2.5, kind);
+  if (kind < 0.5) {
+    // Rust: dark scale that flakes to orange, and runs down in streaks.
+    float flake = smoothstep(0.36, 0.66, crag * 0.5 + grit * 0.25 + noise(p * vec3(7.0, 1.1, 7.0)) * 0.25);
+    c = mix(base * 0.5, vec3(0.40, 0.145, 0.045), flake); h = flake * 0.05 + grit * 0.03;
+  } else if (kind < 1.5) {
+    float grain = noise(p * vec3(17.0, 1.5, 17.0));
+    c = base * mix(0.4, 1.35, grain); h = grain * 0.05;
+  } else if (kind < 2.5) {
+    float along = abs(g.y) > 0.7 ? p.x : dot(p.xz, normalize(vec2(-g.z, g.x)));
+    vec2 q = vec2(along / 0.44, p.y / 0.17); q.x += 0.5 * mod(floor(q.y), 2.0);
+    vec2 f = abs(fract(q) - 0.5);
+    float mortar = max(smoothstep(0.44, 0.48, f.x), smoothstep(0.36, 0.46, f.y)), tone = hash(ivec3(floor(q), 5));
+    c = mix(base * mix(0.5, 1.35, tone), vec3(0.40, 0.37, 0.29), mortar * 0.75); h = (1.0 - mortar) * 0.05 + grit * 0.02;
+  }
+  // The reef is taking all of it back.
+  float taken = smoothstep(0.50, 0.68, crag * 0.55 + noise(p * 0.8 + 9.0) * 0.45 + g.y * 0.16) * (1.0 - soft);
+  c = mix(c, crust(p, g.y - 0.15, crag, grit), taken * 0.9);
+  // Edge on, a bump has no answer.
+  vec3 k = bump(p, g, h + taken * crag * 0.1);
+  if (!(dot(k, k) > 0.5)) k = g;
+  color = seen(light(p, k, c, soft * 0.6, 0.06) + glow, p);
+}"#
+
+/// One piece on the card, in a ball `r` wide.
+@derive(Copy) struct Piece { mesh: u32, at: math.Vec3, r: f32 }
+
+pub struct Built { pieces: Vec<Piece> }
+
+fn made_of(color: u32, kind: f32) -> Skin { Skin { mottle: kind, ..Skin.plain(color) } }
+
+fn Built.keep(mut b: Built, m: Mesh, at: math.Vec3, r: f32) needs { Gpu } {
+    let mesh = Gpu.mesh([3u8, 3, 3, 3, 1])
+    Gpu.fill(mesh, m.verts, m.index)
+    b.pieces.push(Piece { mesh, at, r })
+}
+
+/// A box with flat faces, `half` its size each way along a frame's axes.
+fn Mesh.block(mut m: Mesh, f: Frame, half: math.Vec3, skin: Skin) {
+    let (x, y, z) = (f.side.scale(half.x), f.up.scale(half.y), f.ahead.scale(half.z))
+    for (out, a, b) in [(x, y, z), (y, z, x), (z, x, y)] {
+        for sign in [1.0f32, -1.0] {
+            let first = m.count
+            for (i, j) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                m.v3(f.at.add(out.scale(sign)).add(a.scale(i)).add(b.scale(j)))
+                m.v3(out.scale(sign).normalize_or_zero())
+                m.v3(skin.color)
+                m.v3(skin.glow)
+                m.verts.push(skin.mottle)
+                m.count += 1
+            }
+            m.grid(first, 2, 2)
+        }
+    }
+}
+
+/// A round bar from `a` to `b`.
+fn Mesh.bar(mut m: Mesh, a: math.Vec3, b: math.Vec3, r: f32, skin: Skin) {
+    let up = if b.sub(a).normalize_or_zero().y.abs() > 0.9 { v3(1.0, 0.0, 0.0) } else { math.Vec3.Y }
+    m.tube([rib(a.lerp(b, -0.01), 0.0, 0.0), rib(a, r, r), rib(a.lerp(b, 0.35), r * 0.97, r * 1.03), rib(a.lerp(b, 0.7), r * 1.03, r * 0.96), rib(b, r, r), rib(b.add(b.sub(a).scale(0.01)), 0.0, 0.0)], up, skin)
+}
+
+/// A plumose anemone standing out from `at` along `out`: a pale stalk under a frilled crown. They crowd
+/// real pilings in this bay, and catch what light there is.
+fn Mesh.anemone(mut m: Mesh, at: math.Vec3, out: math.Vec3, size: f32, rust: bool) {
+    let color = if rust { rgb(0xc8764a) } else { rgb(0xe6e2d2) }
+    let stalk = Skin { color: color.scale(0.75), glow: color.scale(0.012), mottle: SOFT_THING }
+    let crown = Skin { color, glow: color.scale(0.035), mottle: SOFT_THING }
+    let side = if out.y.abs() > 0.9 { v3(1.0, 0.0, 0.0) } else { math.Vec3.Y }
+    // It droops, then turns its crown up.
+    let mid = at.add(out.scale(size * 0.8)).add(v3(0.0, -size * 0.10, 0.0))
+    let top = at.add(out.scale(size * 1.35)).add(v3(0.0, size * 0.12, 0.0))
+    m.tube([rib(at, size * 0.36, size * 0.36), rib(at.lerp(mid, 0.5), size * 0.22, size * 0.22), rib(mid, size * 0.23, size * 0.23), rib(top, size * 0.40, size * 0.40), rib(top.add(out.scale(size * 0.05)), 0.0, 0.0)], side, stalk)
+    let f = Frame.new(top, std.f32.atan2(out.x, out.z), -0.35, 0.0)
+    for i in 0..7 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 0.8976)
+        m.lump(f, v3(c * size * 0.34, s * size * 0.34, size * 0.05), v3(size * 0.24, size * 0.24, size * 0.17), crown)
+    }
+    m.lump(f, v3(0.0, 0.0, size * 0.10), v3(size * 0.30, size * 0.30, size * 0.14), crown)
+}
+
+/// A timber piling from the floor to `top`, with anemones up it.
+fn Mesh.piling(mut m: Mesh, at: rules.P3, top: f32, r: f32, thick: u64, mut rng: rules.Rng) {
+    let foot = to_v3(at).add(v3(0.0, -0.4, 0.0))
+    let head = v3(foot.x + (rng.next().to_f32() - 0.5) * 0.4, top, foot.z + (rng.next().to_f32() - 0.5) * 0.4)
+    m.bar(foot, head, r, made_of(0x6a5138, TIMBER))
+    for _i in 0..thick {
+        let k = 0.10 + rng.next().to_f32() * 0.72
+        let (s, c) = std.f32.sin_cos(rng.next().to_f32() * 6.283)
+        let size = 0.14 + rng.next().to_f32() * 0.16
+        m.anemone(foot.lerp(head, k).add(v3(s * r * 0.9, 0.0, c * r * 0.9)), v3(s, 0.0, c), size, rng.next() < 0.22)
+    }
+}
+
+/// A dark mouth, so that a pipe or a tank looks hollow: from `at` back along `inward`.
+fn Mesh.hollow(mut m: Mesh, at: math.Vec3, inward: math.Vec3, r: f32) {
+    m.tube([rib(at.sub(inward.scale(0.01)), 0.0, 0.0), rib(at.sub(inward.scale(0.01)), r, r), rib(at.add(inward.scale(0.05)), r, r)], math.Vec3.Y, made_of(0x050505, SOFT_THING))
+}
+
+fn Built.gate(mut b: Built, g: rules.Ground, mut rng: rules.Rng) needs { Gpu } {
+    let brass = Skin { color: rgb(0xd8a848), glow: rgb(0xd8a848).scale(0.10), mottle: SOFT_THING }
+    for p in rules.PILINGS {
+        let m = Mesh.new()
+        let at = p.at_height(0.0)
+        at.y = g.height_at(at.x, at.z)
+        m.piling(at, -0.4, 0.24, 16, mut rng)
+        // Turns of old rope and a mooring ring every few metres, to catch the eye and the hand.
+        let y: f32 = -2.2
+        while y > at.y.to_f32() + 1.0 {
+            for k in 0..4 {
+                let h = y - k.to_f32() * 0.075
+                m.tube([rib(v3(at.x.to_f32(), h + 0.035, at.z.to_f32()), 0.25, 0.25), rib(v3(at.x.to_f32(), h, at.z.to_f32()), 0.315, 0.315), rib(v3(at.x.to_f32(), h - 0.035, at.z.to_f32()), 0.25, 0.25)], v3(1.0, 0.0, 0.0), made_of(0xb8a070, TIMBER))
+            }
+            let mid = v3(at.x.to_f32() + 0.21, y - 0.40, at.z.to_f32() + 0.21)
+            let ring: Vec<Rib> = []
+            for k in 0..=12 {
+                let (s, c) = std.f32.sin_cos(k.to_f32() * 0.5236)
+                ring.push(rib(mid.add(v3(c * 0.12, s * 0.18, -c * 0.12)), 0.03, 0.03))
+            }
+            m.tube(ring, v3(0.7071, 0.0, 0.7071), brass)
+            y -= 2.3
+        }
+        b.keep(m, v3(at.x.to_f32(), at.y.to_f32() * 0.5, at.z.to_f32()), 6.5)
+    }
+    // The pipe that lets the surge through the wall: an open mouth on each side, and the valve between.
+    let m = Mesh.new()
+    let iron = made_of(0x4a423a, IRON)
+    let run: Vec<math.Vec3> = []
+    for (u, v) in [(-58.4f64, 12.2f64), (-62.0, 12.2), (-68.0, 12.6), (-72.0, 13.9), (-74.5, 14.6), (-77.4, 14.8)] {
+        let at = rules.uv(u, v).at_height(0.0)
+        run.push(to_v3(at).add(v3(0.0, g.height_at(at.x, at.z).to_f32() + 0.55, 0.0)))
+    }
+    let ribs: Vec<Rib> = []
+    for at in run { ribs.push(rib(at, 0.62, 0.62)) }
+    m.tube(ribs, math.Vec3.Y, iron)
+    for (end, next) in [(run[0], run[1]), (run[5], run[4]), (run[3], run[4]), (run[2], run[3])] {
+        let way = next.sub(end).normalize_or_zero()
+        m.tube([rib(end, 0.60, 0.60), rib(end, 0.80, 0.80), rib(end.add(way.scale(0.16)), 0.80, 0.80), rib(end.add(way.scale(0.16)), 0.60, 0.60)], math.Vec3.Y, iron)
+    }
+    m.hollow(run[0], run[1].sub(run[0]).normalize_or_zero(), 0.56)
+    m.hollow(run[5], run[4].sub(run[5]).normalize_or_zero(), 0.56)
+    m.lump(Frame.new(run[4], 0.4, 0.0, 0.0), v3(0.0, 0.1, 0.0), v3(0.85, 0.95, 0.85), iron)
+    let floor = run[4].y - 0.55
+    m.bar(run[4], v3(run[4].x, floor + rules.WHEEL_HEIGHT.to_f32() + 0.7, run[4].z), 0.10, iron)
+    b.keep(m, run[3], 15.0)
+}
+
+/// The valve's wheel, which turns as the valve opens and glows while a diver could turn it.
+pub fn Mesh.wheel(mut m: Mesh, at: math.Vec3, open: f32, lit: f32) {
+    let red = Skin { color: rgb(0xb03a26), glow: rgb(0xff8050).scale(0.06 + lit * 0.7) }
+    let hub = at.add(v3(0.0, 0.62 + open * 0.25, 0.0))
+    let f = Frame.new(hub, open * 18.0, 0.0, 0.0)
+    let rim: Vec<Rib> = []
+    for k in 0..=20 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 0.31416)
+        rim.push(rib(f.out(v3(c * 0.52, 0.0, s * 0.52)), 0.05, 0.05))
+    }
+    m.tube(rim, math.Vec3.Y, red)
+    for k in 0..5 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 1.2566)
+        m.tube([rib(hub, 0.045, 0.035), rib(f.out(v3(c * 0.52, 0.0, s * 0.52)), 0.04, 0.03)], math.Vec3.Y, red)
+    }
+    m.lump(f, v3(0.0, 0.03, 0.0), v3(0.12, 0.09, 0.12), red)
+}
+
+fn Built.tank(mut b: Built, g: rules.Ground, t: rules.Tank, open: bool, mut rng: rules.Rng) needs { Gpu } {
+    let m = Mesh.new()
+    let iron = made_of(0x57493c, IRON)
+    let (a, z) = (to_v3(rules.tank_at(g, t, 0.0)), to_v3(rules.tank_at(g, t, 1.0)))
+    let r = t.r.to_f32()
+    let long = z.sub(a).length()
+    let way = z.sub(a).normalize_or_zero()
+    let ribs: Vec<Rib> = [rib(a.add(way.scale(0.0)), 0.0, 0.0), rib(a.add(way.scale(r * 0.06)), r * 0.55, r * 0.55), rib(a.add(way.scale(r * 0.22)), r * 0.90, r * 0.90), rib(a.add(way.scale(r * 0.40)), r, r)]
+    if open { ribs.push(rib(z, r, r)) } else {
+        ribs.push(rib(a.add(way.scale(long - r * 0.40)), r, r))
+        ribs.push(rib(a.add(way.scale(long - r * 0.22)), r * 0.90, r * 0.90))
+        ribs.push(rib(a.add(way.scale(long - r * 0.06)), r * 0.55, r * 0.55))
+        ribs.push(rib(z, 0.0, 0.0))
+    }
+    m.tube(ribs, math.Vec3.Y, iron)
+    // Riveted bands.
+    let bands = std.f32.max(2.0, (long / 1.4).floor()).to_u32()
+    let side = way.cross(math.Vec3.Y).normalize_or_zero()
+    for i in 0..=bands {
+        let mid = a.add(way.scale(r * 0.45 + (long - r * (if open { 0.45f32 } else { 0.9 })) * i.to_f32() / bands.to_f32()))
+        m.tube([rib(mid.sub(way.scale(0.10)), r, r), rib(mid.sub(way.scale(0.08)), r + 0.05, r + 0.05), rib(mid.add(way.scale(0.08)), r + 0.05, r + 0.05), rib(mid.add(way.scale(0.10)), r, r)], math.Vec3.Y, iron)
+        for k in 0..14 {
+            let (s, c) = std.f32.sin_cos(k.to_f32() * 0.4488)
+            m.lump(Frame.new(mid.add(side.scale(c * (r + 0.05))).add(v3(0.0, s * (r + 0.05), 0.0)), 0.0, 0.0, 0.0), math.Vec3.ZERO, v3(0.045, 0.045, 0.045), iron)
+        }
+    }
+    if open {
+        m.hollow(z, way.scale(-1.0), r * 0.90)
+        // Its door lies where it fell.
+        let by = z.add(side.scale(r * 1.7)).add(way.scale(0.7))
+        let level = Frame.new(v3(by.x, g.height_at(by.x.to_f64(), by.z.to_f64()).to_f32() + 0.10, by.z), 0.4, 0.22, 0.1)
+        m.lump(level, math.Vec3.ZERO, v3(r * 1.02, 0.11, r * 1.02), iron)
+        m.lump(level, v3(0.0, 0.12, 0.0), v3(0.22, 0.09, 0.22), iron)
+    } else {
+        m.bar(a.add(way.scale(long * 0.62)), a.add(way.scale(long * 0.62)).add(v3(0.0, r + 0.75, 0.0)), r * 0.18, iron)
+    }
+    for _i in 0..(long * 1.6).to_u32() {
+        let turn = 0.5 + rng.next().to_f32() * 2.1
+        let out = side.scale(std.f32.cos(turn)).add(v3(0.0, std.f32.sin(turn), 0.0))
+        m.anemone(a.add(way.scale(long * (0.12 + rng.next().to_f32() * 0.76))).add(out.scale(r * 0.98)), out, 0.13 + rng.next().to_f32() * 0.15, rng.next() < 0.3)
+    }
+    b.keep(m, a.lerp(z, 0.5), long * 0.5 + r + 1.0)
+}
+
+/// A brick wall whose top has fallen unevenly.
+fn Built.wall(mut b: Built, g: rules.Ground, w: rules.Wall, mut rng: rules.Rng) needs { Gpu } {
+    let m = Mesh.new()
+    let (a, z) = (w.a.at_height(0.0), w.b.at_height(0.0))
+    let long = a.dist(z).to_f32()
+    let way = to_v3(z.less(a)).normalize_or_zero()
+    let yaw = std.f32.atan2(way.x, way.z)
+    let n = (long / 0.44).ceil().to_u32()
+    let step = long / n.to_f32()
+    for i in 0..n {
+        let k = (i.to_f32() + 0.5) / n.to_f32()
+        let at = to_v3(a.toward(z, k.to_f64()))
+        let floor = g.height_at(at.x.to_f64(), at.z.to_f64()).to_f32() - 0.4
+        let ragged = rules.value_noise(at.x.to_f64() * 0.9, at.z.to_f64() * 0.9, 41).to_f32()
+        let tall = ((w.tall.to_f32() * (0.62 + 0.42 * ragged)) / 0.17).round() * 0.17 + 0.4
+        m.block(Frame.new(v3(at.x, floor + tall * 0.5, at.z), yaw, 0.0, 0.0), v3(0.24, tall * 0.5, step * 0.5), made_of(0x8a4632, BRICK))
+    }
+    // Bricks that came down.
+    for _i in 0..(long * 5.0).to_u32() {
+        let k = rng.next()
+        let off = (rng.next().to_f32() - 0.5) * 3.4
+        let at = to_v3(a.toward(z, k)).add(v3(way.z * off, 0.0, -way.x * off))
+        let floor = g.height_at(at.x.to_f64(), at.z.to_f64()).to_f32()
+        m.block(Frame.new(v3(at.x, floor + 0.05, at.z), rng.next().to_f32() * 6.28, rng.next().to_f32() * 0.5 - 0.25, rng.next().to_f32() * 0.5 - 0.25), v3(0.105, 0.075, 0.21), made_of(0x8a4632, BRICK))
+    }
+    let mid = to_v3(a.toward(z, 0.5))
+    b.keep(m, v3(mid.x, g.height_at(mid.x.to_f64(), mid.z.to_f64()).to_f32() + w.tall.to_f32() * 0.4, mid.z), long * 0.5 + w.tall.to_f32() * 0.6)
+}
+
+/// The arch over the way in, sprung between the two ends of the wall.
+fn Built.arch(mut b: Built, g: rules.Ground, from: rules.Uv, to: rules.Uv) needs { Gpu } {
+    let m = Mesh.new()
+    let (a, z) = (from.at_height(0.0), to.at_height(0.0))
+    let foot = std.f64.min(g.height_at(a.x, a.z), g.height_at(z.x, z.z)).to_f32() + 3.0
+    let way = to_v3(z.less(a))
+    let yaw = std.f32.atan2(way.x, way.z)
+    let mid = to_v3(a).add(way.scale(0.5))
+    let half = way.length() * 0.5
+    let f = Frame.new(v3(mid.x, foot, mid.z), yaw, 0.0, 0.0)
+    for i in 0..15 {
+        // Two stones near the crown have dropped out.
+        if i == 8 || i == 9 { continue }
+        let turn = (i.to_f32() + 0.5) / 15.0 * 3.1415927
+        let (s, c) = std.f32.sin_cos(turn)
+        let at = f.out(v3(0.0, s * 1.5, -c * (half + 0.12)))
+        m.block(Frame.new(at, yaw, turn - 1.5707963, 0.0), v3(0.27, 0.27, 0.235), made_of(0x9a5a40, BRICK))
+    }
+    b.keep(m, f.out(v3(0.0, 1.0, 0.0)), half + 1.2)
+}
+
+/// The pier over the ruins: pilings, some snapped, and what is left of the beams across them.
+fn Built.pier(mut b: Built, g: rules.Ground, mut rng: rules.Rng) needs { Gpu } {
+    let all = rules.pier()
+    let heads: Vec<math.Vec3> = []
+    for p in all {
+        let at = p.at_height(0.0)
+        at.y = g.height_at(at.x, at.z)
+        let snapped = rng.next() < 0.3
+        let top = if snapped { at.y.to_f32() * (0.35 + rng.next().to_f32() * 0.2) } else { -0.35 }
+        let m = Mesh.new()
+        m.piling(at, top, 0.27, 13, mut rng)
+        b.keep(m, v3(at.x.to_f32(), (at.y.to_f32() + top) * 0.5, at.z.to_f32()), 5.0)
+        heads.push(v3(at.x.to_f32(), top, at.z.to_f32()))
+    }
+    let m = Mesh.new()
+    let plank = made_of(0x5c4630, TIMBER)
+    for i in 0..heads.len() {
+        for j in [i + 1, i + 2] {
+            if j >= heads.len() || j == i + 1 && i % 2 == 1 { continue }
+            let (p, q) = (heads[i], heads[j])
+            if p.y < -1.0 && q.y < -1.0 { continue }
+            // A beam that has lost one end hangs from the other.
+            let q2 = if q.y < -1.0 { p.lerp(q, 0.55).add(v3(0.0, -1.6, 0.0)) } else { q }
+            let p2 = if p.y < -1.0 { q.lerp(p, 0.55).add(v3(0.0, -1.6, 0.0)) } else { p }
+            let mid = p2.lerp(q2, 0.5)
+            let way = q2.sub(p2)
+            m.block(Frame.new(mid.add(v3(0.0, -0.15, 0.0)), std.f32.atan2(way.x, way.z), -std.f32.asin(way.normalize_or_zero().y), 0.0), v3(0.15, 0.13, way.length() * 0.5 + 0.2), plank)
+        }
+    }
+    b.keep(m, heads[5].lerp(heads[6], 0.5), 18.0)
+}
+
+/// The floor under `p`.
+fn grounded(g: rules.Ground, p: math.Vec3) -> math.Vec3 { v3(p.x, g.height_at(p.x.to_f64(), p.z.to_f64()).to_f32(), p.z) }
+
+/// What the den's owner has gathered at its door: a heap of shells, tins stacked by size, and bottles
+/// set in a ring.
+fn Built.hoard(mut b: Built, g: rules.Ground, mut rng: rules.Rng) needs { Gpu } {
+    let m = Mesh.new()
+    let mouth = to_v3(rules.tank_at(g, rules.DEN, 1.0))
+    let way = mouth.sub(to_v3(rules.tank_at(g, rules.DEN, 0.0))).normalize_or_zero()
+    let side = way.cross(math.Vec3.Y).normalize_or_zero()
+    let heap = mouth.add(way.scale(0.9)).add(side.scale(-0.5))
+    let shells = [0xd8ccb4u32, 0xb89a80, 0xe6dfd0, 0x9a7f8c, 0xc8b090]
+    for i in 0u64..130 {
+        let (s, c) = std.f32.sin_cos(rng.next().to_f32() * 6.283)
+        let r = std.f32.sqrt(rng.next().to_f32())
+        let at = grounded(g, heap.add(v3(s * r * 1.15, 0.0, c * r * 0.95))).add(v3(0.0, (1.0 - r) * 0.42 * rng.next().to_f32() + 0.02, 0.0))
+        let size = 0.055 + rng.next().to_f32() * 0.075
+        m.lump(Frame.new(at, rng.next().to_f32() * 6.28, rng.next().to_f32() - 0.5, rng.next().to_f32() - 0.5), math.Vec3.ZERO, v3(size, size * 0.38, size * 0.85), Skin { color: rgb(shells[i % 5]), glow: rgb(shells[i % 5]).scale(0.012), mottle: SOFT_THING })
+    }
+    // Tins, largest at the foot of each stack.
+    let stacks = mouth.add(way.scale(0.75)).add(side.scale(1.55))
+    for i in 0..3 {
+        let foot = grounded(g, stacks.add(side.scale(i.to_f32() * 0.50)).add(way.scale(i.to_f32() * 0.22)))
+        for k in 0..7 - i * 2 {
+            let size = 0.21 - k.to_f32() * 0.018
+            m.block(Frame.new(foot.add(v3(0.0, 0.06 + k.to_f32() * 0.105, 0.0)), 0.7 + k.to_f32() * 0.03, 0.0, 0.0), v3(size, 0.046, size * 0.7), Skin { color: rgb(0x7c8480), glow: rgb(0xb8c8c8).scale(0.008), mottle: SOFT_THING })
+        }
+    }
+    let ring = mouth.add(way.scale(3.4))
+    let glass = [0x3f8f5cu32, 0x6fb7a0, 0x9a6a2c, 0x4f86a8]
+    for i in 0u64..11 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 0.5712)
+        let at = grounded(g, ring.add(v3(s * 1.35, 0.0, c * 1.35)))
+        let color = rgb(glass[i % 4])
+        // Each stands on its neck, sunk to the shoulder.
+        m.tube([rib(at.add(v3(0.0, -0.05, 0.0)), 0.05, 0.05), rib(at.add(v3(0.0, 0.07, 0.0)), 0.095, 0.095), rib(at.add(v3(0.0, 0.32, 0.0)), 0.095, 0.095), rib(at.add(v3(0.0, 0.35, 0.0)), 0.07, 0.07), rib(at.add(v3(0.0, 0.33, 0.0)), 0.0, 0.0)], v3(1.0, 0.0, 0.0), Skin { color, glow: color.scale(0.05), mottle: SOFT_THING })
+    }
+    b.keep(m, ring.lerp(mouth, 0.5), 4.5)
+}
+
+pub fn Built.raise(g: rules.Ground) -> Built needs { Gpu } {
+    let b = Built { pieces: [] }
+    let rng = rules.Rng.new(88)
+    b.gate(g, mut rng)
+    for i in 0..rules.TANKS.len() { b.tank(g, rules.TANKS[i], i + 1 == rules.TANKS.len(), mut rng) }
+    for w in rules.WALLS { b.wall(g, w, mut rng) }
+    b.arch(g, rules.WALLS[0].b, rules.WALLS[1].a)
+    b.pier(g, mut rng)
+    b.hoard(g, mut rng)
+    b
+}
+
+/// The first piece is always drawn, so that its shader is ready before a diver comes to any of the rest.
+pub fn Built.draw(b: Built, cam: Camera) needs { Gpu } {
+    for i in 0..b.pieces.len() { if i == 0 || cam.sees(b.pieces[i].at, b.pieces[i].r) { Gpu.draw(b.pieces[i].mesh, 1) } }
+}

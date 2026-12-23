@@ -1,0 +1,85 @@
+/// What the Surge Gate's water looks and sounds like: a roar as each surge begins, streaks of silt that
+/// show which way it runs and how fast, and foam torn through the gap, or out of the pipe once the
+/// valve is open.
+namespace client
+
+const STREAKS: u64 = 110
+
+pub struct Surge { roar: u32, ran: bool, foam: f32, streaks: Vec<math.Vec3>, rng: rules.Rng }
+
+pub fn Surge.open() -> Surge needs { Speaker } {
+    let roar = Tape.new(5.4)
+    roar.hiss(0.0, 5.4, 0.004, 0.05, 2.6, 0.55)
+    roar.hiss(0.2, 4.8, 0.03, 0.28, 0.35, 1.2)
+    let s = Surge { roar: Speaker.load(roar.s, false), ran: false, foam: 0.0, streaks: [], rng: rules.Rng.new(64) }
+    for _i in 0..STREAKS {
+        let from = s.somewhere()
+        s.streaks.push(from)
+    }
+    s
+}
+
+/// Water at `p` as the browser draws it: the swell, and the gate's surge.
+pub fn water_at(gate: rules.Gate, p: math.Vec3, clock: f64) -> math.Vec3 {
+    let at = rules.P3 { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64() }
+    to_v3(rules.swell(at, clock).plus(gate.surge(at, clock)))
+}
+
+/// Sounds the surge `loud`, from `side`, as it starts to run.
+pub fn Surge.sound(mut s: Surge, gate: rules.Gate, clock: f64, loud: f32, side: f32) needs { Speaker } {
+    let runs = rules.tide(clock) > 0.3
+    if runs && !s.ran && loud > 0.02 { Speaker.play(s.roar, loud * (1.0 - gate.open.to_f32() * 0.8), 1.0, side) }
+    s.ran = runs
+}
+
+fn Surge.some(mut s: Surge, from: f64, to: f64) -> f64 { from + (to - from) * s.rng.next() }
+
+/// A place in the water the surge moves.
+fn Surge.somewhere(mut s: Surge) -> math.Vec3 { to_v3(rules.uv(rules.GATE.u + s.some(-9.0, 9.0), rules.GATE.v + s.some(-3.2, 3.2)).at_height(s.some(-11.5, -0.5))) }
+
+/// Carries the streaks on the water and draws them, each as long as it is fast.
+pub fn Surge.streak(mut s: Surge, mut m: Mesh, gate: rules.Gate, clock: f64, dt: f32) {
+    for i in 0..s.streaks.len() {
+        let at = s.streaks[i]
+        let water = water_at(gate, at, clock)
+        at = at.add(water.scale(dt))
+        let map = rules.to_map(at.x.to_f64(), at.z.to_f64())
+        if (map.u - rules.GATE.u).abs() > 9.2 || (map.v - rules.GATE.v).abs() > 3.6 { at = s.somewhere() }
+        s.streaks[i] = at
+        let fast = water.length()
+        if fast < 1.1 { continue }
+        let half = water.scale(0.11)
+        let k = std.f32.min((fast - 1.1) * 0.35, 1.0)
+        let thick = 0.004 + (i % 5).to_f32() * 0.0018
+        let skin = Skin { color: rgb(0x9ab4ac), glow: rgb(0x9ad0c8).scale(0.30 * k) }
+        let first = m.count
+        for corner in [at.sub(half), at.add(v3(0.0, thick, 0.0)), at.sub(v3(0.0, thick, 0.0)), at.add(half)] { m.dot(corner, math.Vec3.Y, skin) }
+        m.grid(first, 2, 2)
+    }
+}
+
+/// The line a diver at `from` holds for their buddy at `to`. It sags while there is slack in it.
+pub fn Mesh.lifeline(mut m: Mesh, from: math.Vec3, to: math.Vec3, clock: f32) {
+    let slack = std.f32.max(0.08, 1.3 - from.sub(to).length() * 0.12)
+    let ribs: Vec<Rib> = []
+    for i in 0..=12 {
+        let k = i.to_f32() / 12.0
+        let hang = k * (1.0 - k) * 4.0
+        ribs.push(rib(from.lerp(to, k).add(v3(0.0, -hang * slack + std.f32.sin(clock * 5.0 + k * 9.0) * hang * 0.05, 0.0)), 0.022, 0.022))
+    }
+    m.tube(ribs, math.Vec3.Y, Skin { color: rgb(0xf0b040), glow: rgb(0xf0a030).scale(0.35) })
+}
+
+/// Adds this frame's foam.
+pub fn Surge.step(mut s: Surge, mut b: Bubbles, gate: rules.Gate, reef: rules.Reef, clock: f64, dt: f32) {
+    let run = std.f64.max(rules.tide(clock), 0.0).to_f32()
+    s.foam += run * dt * 14.0
+    while s.foam >= 1.0 {
+        s.foam -= 1.0
+        let piped = s.rng.next() < gate.open
+        let at = if piped { rules.uv(-58.2, 12.2 + s.some(-0.4, 0.4)) } else { rules.uv(rules.GATE.u + s.some(-7.0, 5.0), rules.GATE.v + s.some(-1.3, 1.3)) }
+        let foot = reef.floor_at(at).y
+        let from = at.at_height(if piped { foot + s.some(0.3, 0.9) } else { s.some(foot + 0.4, -0.8) })
+        b.puff(to_v3(from), to_v3(rules.uv(run.to_f64(), 0.0).at_height(0.0)), 1.3)
+    }
+}

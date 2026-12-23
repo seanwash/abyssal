@@ -68,6 +68,26 @@ fn ammonite_clue() -> Facts {
     }
 }
 
+/// The ruins' clues, which wait for the next page.
+fn drilled_clue() -> Facts {
+    Facts {
+        latin: "Leukoma staminea", name: "Littleneck clam, drilled", rank: .Sample
+        note: "An octopus drilled the neat hole in it. It was the newest shell on the heap outside the den, and weed has begun to grow on it."
+    }
+}
+fn silt_clue() -> Facts {
+    Facts {
+        latin: "Fine silt, 12 cm core", name: "Silt core, Cannery Ruins", rank: .Sample
+        note: "Taken behind the old wall, where the surge doesn’t reach. The silt lies in even ridges, a finger apart."
+    }
+}
+fn bolt_clue() -> Facts {
+    Facts {
+        latin: "Stainless steel, M20", name: "Anchor bolt, worn loose", rank: .Evidence
+        note: "New steel, set in a footing eighty years old. Its thread is polished smooth and its hole is worn wide. It carries no maker’s mark."
+    }
+}
+
 /// The page's questions, in the order they stand on it. To add one, give it a line here and its
 /// puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
 @derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite }
