@@ -171,7 +171,7 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     b.song.players[by] = true
     let players = b.song.players
     if at + 1 == notes.len() {
-        calm += FINISHED * share
+        calm += (SONG - RIGHT * notes.len().to_f64()) * share
         b.song = Song { listening: 1.6 }
         b.back_off(2.6)
         d.events.push(Event.Sung { beast: i, by })

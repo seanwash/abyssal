@@ -17,9 +17,9 @@ const SHORT: f64 = 0.20
 const LONG: f64 = 0.74
 const GAP: f64 = 0.22
 const REST: f64 = 1.4
-/// Calm for each right note, for finishing the song, and lost to a wrong note.
+/// Calm for a whole song however long it is, for each right note on the way, and lost to a wrong one.
+const SONG: f64 = 0.34
 const RIGHT: f64 = 0.03
-const FINISHED: f64 = 0.16
 const WRONG: f64 = 0.03
 /// Seconds after a note that the animal waits for the next before it sings again.
 const LISTENS: f64 = 2.2
