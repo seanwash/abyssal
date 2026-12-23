@@ -5,7 +5,7 @@ const A: str = "diver-a"
 const B: str = "diver-b"
 
 fn evening(reef: Reef) -> Dive {
-    let d = Dive.new(reef, Calming.Song, Log.new())
+    let d = Dive.new(reef, Log.new())
     d.seat(reef, 0, A)
     d.seat(reef, 1, B)
     d

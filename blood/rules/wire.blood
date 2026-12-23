@@ -3,11 +3,11 @@
 namespace rules
 
 /// Bumped when messages change, so an old page is told to reload instead of misreading.
-pub const WIRE: u8 = 4
+pub const WIRE: u8 = 5
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
-@derive(Copy) pub struct Input { pub step: u32, pub stroke: Stroke, pub swap: bool = false }
+@derive(Copy) pub struct Input { pub step: u32, pub stroke: Stroke }
 
 /// The stroke as it survives the wire. A browser swims with this one too, so its prediction and
 /// the server's answer start from the same numbers.
@@ -16,20 +16,20 @@ fn to_i8(x: f64) -> u8 { (std.f64.round(std.f64.clamp(x, -1.0, 1.0) * 127.0) + 1
 fn from_i8(b: u8) -> f64 { (b.to_f64() - 128.0) / 127.0 }
 
 pub fn Input.write(i: Input) -> Vec<u8> {
-    let out: Vec<u8> = [WIRE, to_i8(i.stroke.x), to_i8(i.stroke.y), to_i8(i.stroke.z), (if i.stroke.act { 1u8 } else { 0 }) + beat_bits(i.stroke.beat) * 2 + (if i.swap { 8u8 } else { 0 })]
+    let out: Vec<u8> = [WIRE, to_i8(i.stroke.x), to_i8(i.stroke.y), to_i8(i.stroke.z), (if i.stroke.act { 1u8 } else { 0 }) + beat_bits(i.stroke.beat) * 2]
     out.push_u32_le(i.step)
     out
 }
 
 /// An input from bytes a browser sent, or nothing if they are not one.
 pub fn Input.read(b: [u8]) -> Option<Input> {
-    if b.len() != 9 || b[0] != WIRE || b[1] == 0 || b[2] == 0 || b[3] == 0 || b[4] > 15 || b[4] & 6 == 6 { return .None }
+    if b.len() != 9 || b[0] != WIRE || b[1] == 0 || b[2] == 0 || b[3] == 0 || b[4] > 5 { return .None }
     let x = from_i8(b[1])
     let z = from_i8(b[3])
     // A stroke longer than 1 would swim faster than anyone can.
     let long = std.f64.max(hyp2(x, z), 1.0)
     let r = std.bytes.Reader.new(b[5..])
-    .Some(Input { step: r.u32_le()?, stroke: Stroke { x: x / long, y: from_i8(b[2]), z: z / long, act: b[4] & 1 != 0, beat: beat_of(b[4] / 2 & 3) }, swap: b[4] & 8 != 0 })
+    .Some(Input { step: r.u32_le()?, stroke: Stroke { x: x / long, y: from_i8(b[2]), z: z / long, act: b[4] & 1 != 0, beat: beat_of(b[4] / 2 & 3) } })
 }
 
 fn beat_bits(b: Beat) -> u8 { match b { .Rest => 0, .Short => 1, .Long => 2 } }
@@ -68,7 +68,6 @@ fn Pen.beast(mut p: Pen, b: Beast) {
 fn Pen.event(mut p: Pen, e: Event) {
     let row: [u64; 4] = match e {
         .Bite { who } => [0, who, 0, 0]
-        .Agitated { beast, by } => [1, by, beast, 0]
         .Calmed { beast, by } => [2, by, beast, 0]
         .Down { who } => [3, who, 0, 0]
         .Revived { who, by } => [4, who, by, 0]
@@ -147,7 +146,6 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
         p.num(v.air)
         p.num(v.revive)
     }
-    p.byte(if d.calming == Calming.Song { 0 } else { 1 })
     p.byte(d.beasts.len().to_u8())
     for b in d.beasts { p.beast(b) }
     p.byte(d.line.to_u8())
@@ -202,7 +200,6 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             air: read_num(mut r)?, revive: read_num(mut r)?
         }
     }
-    d.calming = if r.u8()? == 0 { Calming.Song } else { Calming.Ring }
     if r.u8()?.to_u64() != d.beasts.len() { return .None }
     for b in mut d.beasts { read_beast(mut r, mut b)? }
     d.line = r.u8()?.to_u64()
@@ -215,7 +212,6 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
         let beast = r.u8()?.to_u64()
         let note = r.u8()?.to_u64()
         d.events.push(if kind == 0 { Event.Bite { who } }
-            else if kind == 1 { Event.Agitated { beast, by: who } }
             else if kind == 2 { Event.Calmed { beast, by: who } }
             else if kind == 3 { Event.Down { who } }
             else if kind == 4 { Event.Revived { who, by: beast } }

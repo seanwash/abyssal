@@ -39,7 +39,9 @@ pub fn kelp(h: u64, mut out: [f64]) -> u32 {
 }
 
 /// Runs one step of the fight with two divers held where `ask` says, five numbers each: x, y, z,
-/// yaw and whether they hold the action key. Answers with the lingcod and both divers' air.
+/// yaw and whether they hold the action key. The last number is the TypeScript lingcod's cooldown:
+/// the two games calm it differently, and its calm sets how long it waits to attack again. Answers
+/// with the lingcod and both divers' air.
 @export("parity_fight")
 pub fn fight(reef: u64, dive: u64, ask: [f64], mut out: [f64]) {
     std.hot.with_box<rules.Reef, ()>(reef, { r =>
@@ -50,6 +52,7 @@ pub fn fight(reef: u64, dive: u64, ask: [f64], mut out: [f64]) {
                 d.divers[i].body.yaw = ask[k + 3]
                 d.divers[i].stroke = rules.Stroke { act: ask[k + 4] > 0.5 }
             }
+            d.beasts[0].cooldown = ask[10]
             d.fight(r, rules.DT)
             let l = d.beasts[0]
             let mode: f64 = -1.0
@@ -62,13 +65,12 @@ pub fn fight(reef: u64, dive: u64, ask: [f64], mut out: [f64]) {
                     .Recover { .. } => 4.0
                 }
             }
-            if l.calm { mode = 5.0 }
             let prey: f64 = match l.prey { .Some(i) => i.to_f64(), .None => -1.0 }
-            let row: [f64; 12] = [
-                mode, prey, l.meter, l.body.at.x, l.body.at.y, l.body.at.z, l.body.yaw, l.pitch,
+            let row: [f64; 11] = [
+                mode, prey, l.body.at.x, l.body.at.y, l.body.at.z, l.body.yaw, l.pitch,
                 d.divers[0].air, d.divers[1].air, d.divers[0].revive, d.divers[1].revive,
             ]
-            for k in 0..12 { out[k] = row[k] }
+            for k in 0..11 { out[k] = row[k] }
         })
     })
 }
@@ -76,7 +78,7 @@ pub fn fight(reef: u64, dive: u64, ask: [f64], mut out: [f64]) {
 @export("parity_dive")
 pub fn dive(reef: u64) -> u64 {
     std.hot.with_box<rules.Reef, u64>(reef, { r =>
-        let d = rules.Dive.new(r, rules.Calming.Ring, rules.Log.new())
+        let d = rules.Dive.new(r, rules.Log.new())
         d.join(r, 0)
         d.join(r, 1)
         std.hot.box_new<rules.Dive>(d)

@@ -140,7 +140,6 @@ pub fn lingcod_words() -> Words {
         latin: "Ophiodon elongatus", name: "Lingcod"
         calm: "It settles over its eggs."
         busy: "It’s coiling: slip aside. It keeps your place in the song"
-        let_go: "let go when it coils"
         sung: "Its song, whole. It settles back toward its eggs."
         calmed: "You calmed the lingcod. Its violet glow drains away."
         calmed_by_buddy: "Your buddy calmed the lingcod. Its violet glow drains away."

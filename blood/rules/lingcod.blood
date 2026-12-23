@@ -2,7 +2,7 @@
 /// lunges and bites. The lunge commits late in the coil, so a diver who reads the coil slips aside.
 namespace rules
 
-const LINGCOD: Nature = Nature { hull: Hull { r: 0.5, h: 0.3 }, notice: 6.5, range: 3.4, around: 2.2 }
+const LINGCOD: Nature = Nature { hull: Hull { r: 0.5, h: 0.3 }, notice: 6.5 }
 const COIL: f64 = 0.55
 /// How far into the coil it stops following its prey and commits to where the lunge goes.
 const COMMIT: f64 = 0.7
@@ -100,9 +100,8 @@ fn Dive.lingcod_step(mut d: Dive, mut l: Beast, doing: Lingcod, reef: Reef, prey
             let now = left - dt
             if now <= 0.0 {
                 l.mind = .Lingcod(.Guard)
-                // Playing a song takes longer than holding a key, so it leaves more room for one.
-                let room: f64 = if d.calming == Calming.Song { 2.0 } else { 0.9 }
-                l.cooldown = std.f64.max(l.cooldown, room + l.meter * 1.6)
+                // Room for a few notes, and more the calmer it is.
+                l.cooldown = std.f64.max(l.cooldown, 2.0 + l.meter * 1.6)
             } else {
                 l.mind = .Lingcod(.Recover { left: now })
             }

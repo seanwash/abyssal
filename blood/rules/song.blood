@@ -4,9 +4,6 @@
 /// and order, never by the clock, and a lunge breaks in on a song without losing the diver's place.
 namespace rules
 
-/// How a dive's animals are calmed: with their song, or by holding the key inside a ring.
-@derive(Copy, Eq) pub enum Calming { Song, Ring }
-
 /// One note: tapped or held, and how many semitones it stands above the D below middle C's octave.
 @derive(Copy) pub struct Note { pub beat: Beat, pub pitch: f64 }
 

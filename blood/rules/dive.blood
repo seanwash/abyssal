@@ -33,7 +33,6 @@ pub fn Diver.swimming(d: Diver) -> bool { d.here && !d.down && !d.aboard }
 /// What happened in a step, for sounds, words and effects.
 @derive(Copy) pub enum Event {
     Bite { who: u64 },
-    Agitated { beast: u64, by: u64 },
     /// Diver `by` played a note of an animal's song, or finished it.
     Played { beast: u64, by: u64, note: u64, right: bool },
     Sung { beast: u64, by: u64 },
@@ -68,7 +67,6 @@ pub struct Dive {
     pub log: Log
     /// Who sits in each seat, as the log names them.
     who: [str; 2]
-    pub calming: Calming
     /// Seconds until everyone starts again, once all are down.
     pub wiped: f64
     /// This step's events.
@@ -76,7 +74,7 @@ pub struct Dive {
 }
 
 /// An evening's dive for the party whose log this is.
-pub fn Dive.new(reef: Reef, calming: Calming, move log: Log) -> Dive {
+pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
     let d = Dive {
         clock: 0.0
         divers: [Diver { body: entry(reef, FIRST_LINE, 0) }, Diver { body: entry(reef, FIRST_LINE, 1) }]
@@ -85,7 +83,6 @@ pub fn Dive.new(reef: Reef, calming: Calming, move log: Log) -> Dive {
         line: FIRST_LINE
         log: move log
         who: ["", ""]
-        calming
         wiped: 0.0
         events: []
     }
@@ -156,8 +153,7 @@ pub fn Dive.nearest(d: Dive, me: u64) -> Option<u64> {
 }
 
 /// What the action key would do for diver `me`: a downed buddy in reach first, then the nearest of
-/// a sick animal, a find and the top of a station's line. A song reaches as far as earshot, and the
-/// ring only a wide cone ahead.
+/// a sick animal, a find and the top of a station's line. A song reaches as far as earshot.
 pub fn Dive.target(d: Dive, me: u64) -> Target {
     if d.divers[me].aboard { return .Nothing }
     let at = d.divers[me].body.at
@@ -165,18 +161,12 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
     if d.divers[other].here && d.divers[other].down && d.divers[other].body.at.dist(at) < BUDDY_RANGE {
         return Target.Buddy { who: other }
     }
-    let yaw = d.divers[me].body.yaw
     let best = Target.Nothing
     let near: f64 = 1.0e9
     for i in 0..d.beasts.len() {
         let b = d.beasts[i]
         let far = d.away(me, b)
-        if b.calm || far >= near { continue }
-        let to = b.body.at.less(at)
-        let ahead = (to.x * std.f64.sin(yaw) + to.z * std.f64.cos(yaw)) / std.f64.max(1.0e-6, far)
-        let n = b.nature()
-        let reached = if d.calming == Calming.Song { far < EARSHOT } else { far <= n.range && (ahead >= 0.2 || far <= n.around) }
-        if !reached { continue }
+        if b.calm || far >= near || far >= EARSHOT { continue }
         best = Target.Calm { beast: i }
         near = far
     }
@@ -199,9 +189,6 @@ pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f
     let felt = if d.divers[i].down { Stroke { y: -0.12 } } else { stroke }
     swim(reef, mut d.divers[i].body, felt, clock, DT)
 }
-
-/// Changes how the animals are calmed, for everyone in the dive.
-pub fn Dive.swap_calming(mut d: Dive) { d.calming = if d.calming == Calming.Song { Calming.Ring } else { Calming.Song } }
 
 /// One step of everything for a lone diver.
 pub fn Dive.step_alone(mut d: Dive, reef: Reef, me: u64, stroke: Stroke) {
@@ -256,10 +243,6 @@ fn Dive.go_down(mut d: Dive, i: u64) -> bool {
 /// Does what each diver's key asks. Returns the find each is holding it on.
 fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
     let on: [Option<u64>; 2] = [.None, .None]
-    for b in mut d.beasts {
-        b.tended = false
-        b.held_by = .None
-    }
     let reviving: [bool; 2] = [false, false]
     for i in 0u64..2 {
         let stroke = d.divers[i].stroke
@@ -273,11 +256,7 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
             .Bag { find } => if stroke.act { on[i] = .Some(find) }
             // One press climbs out, so a key still held does not dive straight back in.
             .Climb => if stroke.beat != Beat.Rest { d.climb(i) }
-            .Calm { beast } => if d.calming == Calming.Song {
-                if stroke.beat != Beat.Rest { d.answer(beast, i, stroke.beat) }
-            } else if stroke.act {
-                d.soothe(beast, i, dt)
-            }
+            .Calm { beast } => if stroke.beat != Beat.Rest { d.answer(beast, i, stroke.beat) }
             .Buddy { who } => if stroke.act {
                 reviving[who] = true
                 d.divers[who].revive += dt / REVIVE_TIME
@@ -291,7 +270,6 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
             }
         }
     }
-    for i in 0..d.beasts.len() { d.agitate(i, dt) }
     for i in 0u64..2 {
         if d.divers[i].down && !reviving[i] { d.divers[i].revive = std.f64.max(0.0, d.divers[i].revive - 0.25 * dt) }
     }

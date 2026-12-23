@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 
 import { Arena } from "../../shared/arena";
+import { LING, isLingcod } from "../../shared/creatures/lingcod";
 import { mulberry32 } from "../../shared/rng";
 import { buildLevel } from "../../shared/zones";
 
@@ -77,14 +78,14 @@ worst(
 
 /**
  * The same fight in both: two divers wander round the nest on random paths, taking turns to hold
- * the action key, and after each step the lingcod and both divers' air must agree.
+ * the action key, and after each step the lingcod and both divers' air must agree. The key calms the
+ * lingcod only in TypeScript, so a fight ends there, and Blood takes its cooldown, which calm sets.
  */
 const DT = 1 / 30;
 const STEPS = 1800;
 const FIELDS = [
   "mode",
   "prey",
-  "calm",
   "x",
   "y",
   "z",
@@ -104,6 +105,9 @@ for (let fight = 0; fight < 200; fight += 1) {
   const arena = new Arena(level);
   arena.creatures = arena.creatures.filter((c) => c.id === "lingcod");
   const [ling] = arena.creatures;
+  if (!isLingcod(ling)) {
+    throw new Error("The arena has no lingcod");
+  }
   const { home } = ling;
   const sims = [0, 1].map(() => ({
     x: 0,
@@ -129,7 +133,8 @@ for (let fight = 0; fight < 200; fight += 1) {
   for (let step = 0; step < STEPS && arena.phase === 0; step += 1) {
     const t = step * DT;
     // Taken afresh each step: memory that grows leaves old views empty.
-    const ask = f64(buf, 10);
+    const ask = f64(buf, 11);
+    ask[10] = ling.cooldown;
     for (const [i, p] of paths.entries()) {
       const d = arena.divers.get(String(i));
       if (!d) {
@@ -155,9 +160,12 @@ for (let fight = 0; fight < 200; fight += 1) {
     const a = performance.now();
     arena.tick(DT);
     const b = performance.now();
-    e.parity_fight(reef, dive, buf, 10, buf + 256, 12);
+    if (ling.mode === LING.calm) {
+      break;
+    }
+    e.parity_fight(reef, dive, buf, 11, buf + 256, 11);
     took = [took[0] + b - a, took[1] + performance.now() - b];
-    const out = f64(buf + 256, 12);
+    const out = f64(buf + 256, 11);
     for (const f of arena.fx) {
       seen.add(f.k);
     }
@@ -166,7 +174,6 @@ for (let fight = 0; fight < 200; fight += 1) {
     const want = [
       ling.mode,
       ling.prey === "" ? -1 : Number(ling.prey),
-      ling.meter,
       ling.x,
       ling.y,
       ling.z,

@@ -1,25 +1,16 @@
-/// What every sick animal shares: a home it keeps to, a diver it goes for, and how it is calmed, by
-/// its song or by the ring. What one kind does with itself is in its own file, and creatures.blood
-/// lists the kinds.
+/// What every sick animal shares: a home it keeps to, a diver it goes for, and how its song
+/// calms it. What one kind does with itself is in its own file, and creatures.blood lists the kinds.
 namespace rules
 
-const CALM_RATE: f64 = 0.17
 const CALM_DECAY: f64 = 0.04
 /// How much faster it calms for a diver it is not going for, so one draws it while the other calms.
 const DRAW: f64 = 2.0
-/// The calm lost to holding the key on it while it is busy, once past `GRACE` seconds.
-const KNOCK: f64 = 0.25
-const GRACE: f64 = 0.25
-const AGAIN: f64 = 1.0
 
 /// What one kind of animal is like, wherever it is and whatever it is doing.
 @derive(Copy) pub struct Nature {
     pub hull: Hull
     /// How near its home a diver has to come for it to mind.
     pub notice: f64
-    /// How far the ring's key reaches it, and how near it does so whichever way the diver faces.
-    pub range: f64
-    pub around: f64
 }
 
 @derive(Copy) pub struct Beast {
@@ -36,15 +27,9 @@ const AGAIN: f64 = 1.0
     pub cooldown: f64 = 0.0
     /// The diver it is going for.
     pub prey: Option<u64> = Option<u64>.None
-    pub tended: bool = false
     pub song: Song = Song {}
     /// Whether each diver knows its song.
     pub known: [bool; 2] = [false, false]
-    /// Who is holding the ring's key on it while it is busy.
-    held_by: Option<u64> = Option<u64>.None
-    /// Seconds it has been busy, and when holding on next costs calm.
-    busy_for: f64 = 0.0
-    next_knock: f64 = 0.25
 }
 
 /// Velocity toward `goal` at up to `speed`, bending round boulders, clear of the floor and under
@@ -110,9 +95,9 @@ fn choose_prey(b: Beast, divers: [Diver; 2]) -> Option<u64> {
 /// water moves its body.
 fn Dive.live(mut d: Dive, i: u64, reef: Reef, dt: f64) {
     let b = d.beasts[i]
-    let listening = d.calming == Calming.Song && b.song.listening > 0.0
-    if d.calming == Calming.Song { b.song.step(b.notes(), b.busy() || b.calm, dt) }
-    if !b.calm && !b.tended && !listening { b.meter = std.f64.max(0.0, b.meter - CALM_DECAY * dt) }
+    let listening = b.song.listening > 0.0
+    b.song.step(b.notes(), b.busy() || b.calm, dt)
+    if !b.calm && !listening { b.meter = std.f64.max(0.0, b.meter - CALM_DECAY * dt) }
     b.cooldown = std.f64.max(0.0, b.cooldown - dt)
     b.prey = if b.calm { .None } else { choose_prey(b, d.divers) }
     let prey: Option<P3> = match b.prey {
@@ -164,17 +149,6 @@ fn Dive.teach(mut d: Dive, i: u64, players: [bool; 2]) {
     }
 }
 
-/// Diver `by` holds the ring's key on animal `i` for a step.
-fn Dive.soothe(mut d: Dive, i: u64, by: u64, dt: f64) {
-    d.beasts[i].tended = true
-    if d.beasts[i].busy() {
-        if d.beasts[i].held_by.is_none() { d.beasts[i].held_by = .Some(by) }
-        return
-    }
-    d.beasts[i].meter = std.f64.min(1.0, d.beasts[i].meter + CALM_RATE * d.beasts[i].share(by) * dt)
-    if d.beasts[i].meter >= 1.0 { d.calm_for_good(i, by) }
-}
-
 /// Diver `by` plays the next note of animal `i`'s song. A wrong one costs a little calm but not
 /// their place, and one played while it is busy is lost on it. Finishing the song settles it: it
 /// breaks off for a while, and three songs calm it for good.
@@ -208,21 +182,4 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     d.beasts[i] = b
     if at + 1 == notes.len() { d.teach(i, players) }
     if done { d.calm_for_good(i, by) }
-}
-
-/// Holding the ring's key on it while it is busy knocks its calm back, and again each second.
-fn Dive.agitate(mut d: Dive, i: u64, dt: f64) {
-    let b = d.beasts[i]
-    if !b.busy() {
-        b.busy_for = 0.0
-        b.next_knock = GRACE
-    } else {
-        b.busy_for += dt
-        if b.held_by is .Some(by) && b.busy_for >= b.next_knock {
-            b.next_knock = std.f64.max(b.next_knock, b.busy_for - dt) + AGAIN
-            b.meter = std.f64.max(0.0, b.meter - KNOCK)
-            d.events.push(Event.Agitated { beast: i, by })
-        }
-    }
-    d.beasts[i] = b
 }

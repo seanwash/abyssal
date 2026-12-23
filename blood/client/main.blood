@@ -55,7 +55,7 @@ fn option(query: str, name: str) -> Option<str> {
 
 /// Opens the dive, given the plate's two fonts. `query` is the page address's: `quality` pins the
 /// share of the screen's rows that are drawn, which otherwise follows how fast frames come, and
-/// `at` starts you elsewhere on the chart, such as `at=40,5,-8`, and `calm=ring` calms by holding.
+/// `at` starts you elsewhere on the chart, such as `at=40,5,-8`.
 /// `party` is the dive to share. Without it, or starting elsewhere, you dive alone.
 @export("abyssal_open")
 pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker } {
@@ -68,7 +68,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker 
     let areas = rules.areas()
     let scenery = Scenery.build(reef)
     let forest = Forest.grow(reef.kelp)
-    let dive = rules.Dive.new(reef, if (option(asked, "calm") ?? "") == "ring" { rules.Calming.Ring } else { rules.Calming.Song }, rules.Log.new())
+    let dive = rules.Dive.new(reef, rules.Log.new())
     dive.join(reef, 0)
     if option(asked, "at") is .Some(place) {
         let n: Vec<f64> = []
@@ -133,7 +133,6 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Speaker } {
     let .Some(g) = std.hot.try_box_take<Game>(game) else { return }
     defer { std.hot.box_put<Game>(game, move g) }
     let before = g.dive.divers[g.me]
-    let calming = g.dive.calming
     let fresh = !g.line.open
     let .Some(told) = g.dive.read(bytes) else { return }
     g.me = told.seat
@@ -148,7 +147,6 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Speaker } {
         g.was[g.me].at = g.was[g.me].at.plus(shift)
         g.dive.divers[g.me].stroke = before.stroke
     }
-    if calming != g.dive.calming { g.tell_calming() }
     g.hear()
 }
 
@@ -176,10 +174,6 @@ pub fn frame(game: u64, seconds: f32, w: u32, h: u32, dot: f32) needs { Gpu, Spe
     if !g.pinned { g.view.quality = g.pace.follow(seconds, g.view.quality) }
 }
 
-fn Game.tell_calming(mut g: Game) {
-    g.hud.tell(if g.dive.calming == rules.Calming.Song { "Calming by song: tap and hold [Space] to play it back." } else { "Calming by the ring: stay close and hold [Space]." }, PAPER, 4.0)
-}
-
 /// Acts on each key that went down. At the station the open page sees them first, all but the mute key.
 fn Game.take_keys(mut g: Game) needs { Speaker, Wire } {
     let pressed = g.pressed.clone()
@@ -204,7 +198,6 @@ fn Game.take_keys(mut g: Game) needs { Speaker, Wire } {
             Wire.copy_address()
             g.hud.tell("Copied this dive's address. Send it to your buddy.", PAPER, 4.0)
         }
-        if code == "KeyT" { g.keys.swap = true }
     }
     if g.dive.divers[g.me].aboard && g.desk.keeps_act() { g.taps = Taps.new() }
 }
@@ -231,19 +224,14 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
         g.was = g.dive.bodies()
         let stroke = rules.Stroke { beat: g.taps.next(), ..g.keys.stroke() }
         if g.line.open {
-            let input = g.line.say(stroke, g.keys.swap)
+            let input = g.line.say(stroke)
             g.dive.move_diver(g.reef, g.me, input.stroke, input.step.to_f64() * rules.DT)
         } else {
-            if g.keys.swap {
-                g.dive.swap_calming()
-                g.tell_calming()
-            }
             g.dive.step_alone(g.reef, g.me, stroke)
             // Without a server, the shelf is read straight from the dive's own log.
             for e in g.dive.events { if e is .Climbed { .. } { g.shelf = g.dive.shelf(g.me) } }
             g.hear()
         }
-        g.keys.swap = false
     }
     if g.dive.divers[g.me].aboard {
         if g.desk.step(g.shelf, dt) { Speaker.play(g.voices.logged, 0.9, 1.0, 0.0) }
@@ -256,7 +244,6 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
 
 /// The animal your key would play a note to.
 fn Game.singing_to(g: Game) -> Option<u64> {
-    if g.dive.calming != rules.Calming.Song { return .None }
     match g.dive.target(g.me) {
         .Calm { beast } => .Some(beast)
         _ => .None
@@ -292,7 +279,7 @@ fn Game.listen(mut g: Game) needs { Speaker } {
     for i in 0..g.creatures.len() {
         let b = g.dive.beasts[i]
         let (loud, side) = g.heard(b.body.at)
-        g.creatures[i].sing(b, g.dive.calming == rules.Calming.Song, loud, side)
+        g.creatures[i].sing(b, loud, side)
     }
 }
 
@@ -307,7 +294,6 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 Speaker.play(g.voices.bite, if who == g.me { 1.0 } else { 0.4 }, 1.0, 0.0)
                 if who == g.me { g.hurt = 1.0 }
             }
-            .Agitated { by, .. } => g.hud.tell(if by == g.me { "You held on through it: its calm slips back." } else { "Your buddy held on through it: its calm slips back." }, ALARM, 3.0)
             .Played { beast, by, note, right } => if !right {
                 if by == g.me { g.hud.missed(if g.dive.beasts[beast].notes()[note].beat == rules.Beat.Long { rules.Beat.Short } else { rules.Beat.Long }) }
                 Speaker.play(g.voices.sour, if by == g.me { 0.8 } else { 0.3 }, 1.0, 0.0)
@@ -438,7 +424,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         let body = bodies[2 + i]
         beasts.push(to_v3(body.at))
         movers.push(Mover { at: to_v3(body.at), vel: to_v3(body.vel), r: (b.nature().hull.r * 1.1).to_f32() })
-        g.creatures[i].step(b, g.dive.calming == rules.Calming.Song, beasts[i], dt)
+        g.creatures[i].step(b, beasts[i], dt)
         g.flesh.creature(g.creatures[i])
     }
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
@@ -502,7 +488,6 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         camera
         muted: g.muted
         buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if !g.line.open && g.line.party.len() > 0 { "Diving alone: no line to the surface" } else { "" }
-        link: if g.dive.calming == rules.Calming.Song { "Calming by song · [T] for the ring" } else { "Calming by the ring · [T] for the song" }
         divers: [to_v3(bodies[0].at), to_v3(bodies[1].at)]
         beasts, named, aimed
     }, dt, w, h, dot, mut g.view.globals)

@@ -15,11 +15,9 @@ namespace client
 }
 
 /// `beat` is how far the animal is through its swimming, which the glow breathes with.
-fn Health.step(mut h: Health, b: rules.Beast, songs: bool, beat: f32, dt: f32) {
+fn Health.step(mut h: Health, b: rules.Beast, beat: f32, dt: f32) {
     let pulse: f32 = 0.0
-    if songs {
-        if b.song.pulse(b.notes()) is .Some(p) { pulse = p.1.to_f32() }
-    }
+    if b.song.pulse(b.notes()) is .Some(p) { pulse = p.1.to_f32() }
     h.singing += (pulse - h.singing) * (1.0 - std.f32.exp(-28.0 * dt))
     h.gold *= std.f32.exp(-0.9 * dt)
     let meter = b.meter.to_f32()
@@ -54,8 +52,6 @@ pub struct Words {
     pub calm: str
     /// While it is too worked up to hear its song.
     pub busy: str
-    /// When to let go of the ring's key.
-    pub let_go: str
     /// News: its song finished, and it calmed by you or by your buddy.
     pub sung: str
     pub calmed: str
@@ -76,19 +72,19 @@ pub fn Creature.new(b: rules.Beast) -> Creature needs { Gpu, Speaker } {
 }
 
 /// Moves its body to `at`, where it is drawn this frame.
-pub fn Creature.step(mut c: Creature, b: rules.Beast, songs: bool, at: math.Vec3, dt: f32) {
+pub fn Creature.step(mut c: Creature, b: rules.Beast, at: math.Vec3, dt: f32) {
     let beat = c.move_form(b, at, dt)
-    c.health.step(b, songs, beat, dt)
+    c.health.step(b, beat, dt)
 }
 
 /// Sounds its singing and its wind-up as each begins.
-pub fn Creature.sing(mut c: Creature, b: rules.Beast, songs: bool, loud: f32, side: f32) needs { Speaker } {
+pub fn Creature.sing(mut c: Creature, b: rules.Beast, loud: f32, side: f32) needs { Speaker } {
     let notes = b.notes()
     let now: Option<u64> = match b.song.pulse(notes) {
         .Some(p) => .Some(p.0)
         .None => .None
     }
-    if songs && !b.calm && now != c.humming {
+    if !b.calm && now != c.humming {
         if now is .Some(i) { Speaker.play(if notes[i].beat == rules.Beat.Long { c.voice.hum_long } else { c.voice.hum_short }, loud, lift(notes[i].pitch), side) }
     }
     c.humming = now

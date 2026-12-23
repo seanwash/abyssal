@@ -173,7 +173,6 @@ fn Party.step(mut p: Party, reef: rules.Reef) {
             }
             let input = p.waiting[i][k]
             p.used[i] = input.step
-            if input.swap { p.dive.swap_calming() }
             p.dive.move_diver(reef, i, input.stroke, input.step.to_f64() * rules.DT)
         }
         let rest: Vec<rules.Input> = []
@@ -337,7 +336,7 @@ fn Caller.seat(mut c: Caller, code: str, who: str, key: str, mut parties: Vec<Pa
             return
         }
         let saved = l.version
-        parties.push(Party { id: next, code: code.clone(), dive: rules.Dive.new(reef, rules.Calming.Song, move l), waiting: [[], []], choices: [], used: [0, 0], seated: [false, false], saved, told: [0, 0] })
+        parties.push(Party { id: next, code: code.clone(), dive: rules.Dive.new(reef, move l), waiting: [[], []], choices: [], used: [0, 0], seated: [false, false], saved, told: [0, 0] })
     }
     let seat: u64 = if !parties[at].seated[0] { 0 } else { 1 }
     if parties[at].seated[seat] {

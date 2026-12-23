@@ -183,27 +183,14 @@ pub struct Near { pub beast: u64, pub words: Words, pub learned: bool }
 
 /// What the action key does to an animal now, or how to get in reach of it.
 fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
-    let diver = d.divers[me]
     let b = d.beasts[near.beast]
-    if d.calming == rules.Calming.Song && d.target(me) is rules.Target.Calm {
+    if d.target(me) is rules.Target.Calm {
         if b.busy() { return (near.words.busy.clone(), true) }
         if near.learned { return ("Play its song back with [Space]", false) }
         return (if b.notes()[b.song.answered].beat == rules.Beat.Long { "Hold [Space] until the bar fills" } else { "Tap [Space] for the dot" }, false)
     }
-    if d.target(me) is rules.Target.Calm {
-        if b.busy() {
-            return (if diver.stroke.act { "Let go: holding on sets its calm back" } else { "Too agitated: calm it once it settles" }, true)
-        }
-        return (match b.prey {
-            .Some(p) => if p == me { "Hold [Space] to calm. It’s after you: ${near.words.let_go}" } else { "Hold [Space] to calm: it’s after your buddy, so it calms twice as fast" }
-            .None => "Hold [Space] to calm"
-        }, false)
-    }
-    let to = b.body.at.less(diver.body.at)
-    let far = d.away(me, b)
-    let range = b.nature().range
-    if d.calming == rules.Calming.Ring && far <= range { return ("Turn toward it to calm", false) }
-    if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < range {
+    let to = b.body.at.less(d.divers[me].body.at)
+    if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < rules.EARSHOT {
         return (if to.y < 0.0 { "Sink [J] to its depth to calm it" } else { "Rise [K] to its depth to calm it" }, false)
     }
     ("Swim closer to calm", false)
@@ -386,7 +373,6 @@ pub struct Reading {
     pub sub: str
     pub camera: Camera
     pub muted: bool
-    pub link: str
     /// How it stands with your buddy, when there is something to say.
     pub buddy: str
     /// Where each diver and each animal is drawn.
@@ -445,9 +431,8 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     let deep = (std.f64.max(0.0, -me.body.at.y) * 10.0).to_u32()
     h.right("${deep / 10}.${deep % 10} m", h.w - 30.0, 66.0, Set { size: 30.0 })
     let y: f32 = 86.0
-    for words in [r.link.clone(), r.buddy.clone()] {
-        if words.len() == 0 { continue }
-        h.right(words, h.w - 30.0, y, Set { size: 16.0, face: Face.Italic, ink: SOFT })
+    if r.buddy.len() > 0 {
+        h.right(r.buddy, h.w - 30.0, y, Set { size: 16.0, face: Face.Italic, ink: SOFT })
         y += 20.0
     }
     if r.muted { h.right("Sound off · [M]", h.w - 30.0, y, Set { size: 15.0, face: Face.Italic, ink: SOFT }) }
