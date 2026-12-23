@@ -1,0 +1,247 @@
+/// The cabezon, a sick male lying in wait by his eggs. He never chases. He lies on the rock in its
+/// colours until a diver is almost on him, and once found he feels every kick near his nest: the
+/// harder a diver swims, the redder he flushes, and at full red he strikes at where they are
+/// heading. A miss leaves him winded in the open. Each time his song is finished he slips to his
+/// next perch and lies in wait there.
+namespace rules
+
+const CABEZON: Nature = Nature { hull: Hull { r: 0.4, h: 0.14 }, notice: 8.0, earshot: 4.5, forgets: 0.01 }
+/// Where he lies, east and north of his eggs: beside them, at the foot of the big boulder,
+/// and at the foot of the small one.
+const PERCHES: [Uv; 3] = [Uv { u: 0.2, v: -0.8 }, Uv { u: -2.2, v: 0.9 }, Uv { u: 2.5, v: -0.5 }]
+/// A diver this near finds him by being bitten.
+const AMBUSH: f64 = 2.2
+/// How near him a diver is felt, and how far he strikes.
+const FEELS: f64 = 5.5
+/// How fast he flushes from pale to full red, a second: for each diver being there at all, and
+/// for the square of the metres a second they swim.
+const PRESENCE: f64 = 0.15
+const KICKING: f64 = 0.11
+/// A right note soothes his flush a little, and a wrong one rouses him.
+/// How roused he already is as he slips to a new perch.
+const WARY: f64 = 0.45
+const SOOTHES: f64 = 0.05
+const JARS: f64 = 0.22
+/// Seconds he rears up before a strike: from hiding, from his perch, and for the second of a pair.
+const BURST: f64 = 0.75
+const REAR: f64 = 0.95
+const TURNS: f64 = 0.7
+/// How far into rearing he commits to where the strike goes.
+const SET: f64 = 0.45
+const DASH: f64 = 9.5
+const CABEZON_AIR: f64 = 8.0
+/// How calm he is when his strikes start to come in pairs.
+const PAIRS: f64 = 0.6
+
+/// What he is doing. `ready` runs from 0 to 1 as he rears.
+@derive(Copy) pub enum Ambush {
+    Lurk,
+    Perch,
+    Rear { ready: f64, rate: f64, aim: P3 },
+    Strike { left: f64, bitten: bool },
+    /// Winded by a miss.
+    Spent { left: f64 },
+    /// On his way to his next perch.
+    Slip { left: f64 },
+}
+
+@derive(Copy) pub struct Cabezon {
+    pub doing: Ambush = Ambush.Lurk
+    /// How roused he is, 0 to 1, which his skin shows.
+    pub flush: f64 = 0.0
+    /// Which of `PERCHES` is his.
+    perch: u64 = 0
+    /// Notes of his song he has heard.
+    heard: u64 = 0
+    /// Whether he strikes again if this one misses.
+    again: bool = false
+}
+
+/// `lurking` until a diver first finds him. One found but not calmed is never lost from sight again.
+fn cabezon(home: P3, lurking: bool) -> Beast {
+    Beast { home, body: Body { at: home, vel: P3.ZERO, yaw: 2.4 }, mind: .Cabezon(Cabezon { doing: if lurking { .Lurk } else { .Perch } }) }
+}
+
+/// A slow breath, three knocks climbing, and a breath: sculpins knock by nodding, with the shoulder
+/// girdle against the skull.
+pub fn cabezon_song() -> Vec<Note> {
+    [hold(-5.0), tap(0.0), tap(2.0), tap(3.0), hold(0.0)]
+}
+
+pub fn Cabezon.busy(c: Cabezon) -> bool { c.doing is .Rear { .. } || c.doing is .Strike { .. } }
+pub fn Cabezon.hidden(c: Cabezon) -> bool { c.doing is .Lurk }
+/// How far reared up he is, 0 to 1.
+pub fn Cabezon.charge(c: Cabezon) -> f64 { if c.doing is .Rear { ready, .. } { ready } else { 0.0 } }
+/// Whether he has picked the spot he will strike.
+pub fn Cabezon.committed(c: Cabezon) -> bool { c.charge() >= SET }
+
+/// Slips away to his next perch, unless nobody has found him yet.
+fn Cabezon.broken_off(c: Cabezon) -> Cabezon {
+    if c.hidden() { return c }
+    Cabezon { doing: .Slip { left: 1.8 }, flush: WARY, perch: (c.perch + 1) % 3 }
+}
+
+/// Where he lies on perch `i`, his belly on the rock.
+fn perch_at(reef: Reef, home: P3, i: u64) -> P3 {
+    let nest = to_map(home.x, home.z)
+    let at = uv(nest.u + PERCHES[i].u, nest.v + PERCHES[i].v).at_height(0.0)
+    P3 { y: reef.surface_at(at.x, at.z, home.y + 3.0) + CABEZON.hull.h + 0.05, ..at }
+}
+
+/// Swims straight to `goal`, over the top of what lies between.
+fn Beast.dart(mut l: Beast, goal: P3, speed: f64, response: f64, dt: f64) {
+    let to = goal.less(l.body.at)
+    to.y += std.f64.min(0.5, hyp2(to.x, to.z) * 0.35)
+    let far = to.length()
+    let v = if far > 1.0e-6 { to.times(speed * std.f64.min(1.0, far / 0.6) / far) } else { P3.ZERO }
+    l.body.vel = l.body.vel.toward(v, ease(response, dt))
+}
+
+/// How much the divers near him rouse him this step, by how hard they swim against the water. Alone,
+/// he pales again.
+fn Dive.stir(d: Dive, l: Beast, c: Cabezon, dt: f64) -> f64 {
+    let stir: f64 = 0.0
+    for i in 0u64..2 {
+        if !d.divers[i].swimming() || d.away(i, l) > FEELS { continue }
+        let v = d.divers[i].body
+        let speed = v.vel.less(swell(v.at, d.clock)).length()
+        stir += (PRESENCE + KICKING * speed * speed) * dt
+    }
+    if stir == 0.0 { return -0.25 * dt }
+    if l.song.answered > c.heard { return stir - SOOTHES }
+    // A note just played that took the song no further was a wrong one.
+    if l.song.listening > LISTENS - dt * 1.5 && l.song.answered == c.heard { stir + JARS } else { stir }
+}
+
+/// Where diver `i` will be in `soon` seconds if they keep on as they are. One coming at him is met
+/// where they are now.
+fn Dive.heading(d: Dive, l: Beast, i: u64, soon: f64) -> P3 {
+    let v = d.divers[i].body
+    let to = v.at.less(l.body.at).unit()
+    v.at.plus(v.vel.less(to.times(std.f64.min(v.vel.dot(to), 0.0))).times(soon))
+}
+
+/// One step of his mind.
+fn Dive.cabezon_step(mut d: Dive, mut l: Beast, c: Cabezon, reef: Reef, prey: Option<P3>, dt: f64) {
+    let now = c
+    let rest = perch_at(reef, l.home, if l.calm { 0 } else { c.perch })
+    if l.calm {
+        now.flush = 0.0
+        now.doing = .Perch
+        l.dart(rest, 1.0, 2.5, dt)
+        l.settle(P3 { x: 0.67, y: 0.0, z: -0.74 }, 1.0, dt)
+        l.mind = .Cabezon(now)
+        return
+    }
+    match c.doing {
+        .Lurk => {
+            l.body.at = rest
+            if prey is .Some(at) { if l.body.at.dist(at) < AMBUSH && l.cooldown <= 0.0 { now.doing = .Rear { ready: 0.0, rate: 1.0 / BURST, aim: at } } }
+        }
+        .Perch => {
+            l.dart(rest, 1.6, 4.0, dt)
+            // He holds just short of full red until he can strike.
+            let most: f64 = if l.cooldown > 0.0 { 0.9 } else { 1.0 }
+            now.flush = std.f64.clamp(c.flush + d.stir(l, c, dt), 0.0, most)
+            if prey is .Some(at) {
+                l.settle(at.less(l.body.at), 3.0, dt)
+                if now.flush >= 1.0 && l.body.at.dist(at) < FEELS + 1.0 { now.doing = .Rear { ready: 0.0, rate: 1.0 / REAR, aim: at } }
+            }
+        }
+        .Rear { ready, rate, aim } => {
+            let mark = aim
+            if ready < SET { if l.prey is .Some(i) { mark = d.heading(l, i, (1.0 - ready) / rate + l.body.at.dist(aim) / DASH) } }
+            let to = mark.less(l.body.at)
+            l.face(to, 14.0, dt)
+            l.body.vel = l.body.vel.toward(P3 { y: 0.55, ..to.unit().times(-0.35) }, ease(6.0, dt))
+            now.flush = 1.0
+            let wound = ready + dt * rate
+            if wound >= 1.0 {
+                l.body.vel = to.unit().times(DASH)
+                now.again = !c.again && l.meter >= PAIRS
+                now.doing = .Strike { left: std.f64.clamp(to.length() / DASH, 0.16, 0.6), bitten: false }
+            } else {
+                now.doing = .Rear { ready: wound, rate, aim: mark }
+            }
+        }
+        .Strike { left, bitten } => {
+            let hit = bitten || d.cabezon_bite(mut l)
+            // A bite that puts a diver down has already sent him off.
+            if l.mind is .Cabezon(still) { if !(still.doing is .Strike { .. }) { return } }
+            if left > dt {
+                now.doing = .Strike { left: left - dt, bitten: hit }
+            } else if hit {
+                now = Cabezon { doing: .Perch, flush: 0.3, again: false, ..c }
+                l.cooldown = 2.0
+            } else if c.again && prey.is_some() {
+                now.doing = .Rear { ready: 0.0, rate: 1.0 / TURNS, aim: l.body.at }
+            } else {
+                now = Cabezon { doing: .Spent { left: 1.8 }, flush: 0.35, again: false, ..c }
+            }
+        }
+        .Spent { left } => {
+            let at = l.body.at
+            l.dart(P3 { y: reef.surface_at(at.x, at.z, at.y) + 0.5, ..at }, 0.7, 4.0, dt)
+            l.pitch += (0.0 - l.pitch) * ease(4.0, dt)
+            if left > dt { now.doing = .Spent { left: left - dt } } else {
+                now.doing = .Perch
+                l.cooldown = std.f64.max(l.cooldown, 1.2)
+            }
+        }
+        .Slip { left } => {
+            l.dart(rest, 4.5, 6.0, dt)
+            l.face(l.body.vel, 8.0, dt)
+            now.doing = if left <= dt || l.body.at.dist(rest) < 0.35 { .Perch } else { .Slip { left: left - dt } }
+        }
+    }
+    now.heard = l.song.answered
+    l.mind = .Cabezon(now)
+}
+
+/// Turns on his perch toward `d`, lying level.
+fn Beast.settle(mut l: Beast, d: P3, response: f64, dt: f64) {
+    l.face(P3 { y: 0.0, ..d }, response, dt)
+}
+
+/// Bites the first diver his head reaches, and shoves them along the strike.
+fn Dive.cabezon_bite(mut d: Dive, mut l: Beast) -> bool {
+    let head = l.body.at.plus(P3 { x: std.f64.sin(l.body.yaw) * 0.6, y: 0.0, z: std.f64.cos(l.body.yaw) * 0.6 })
+    for i in 0u64..2 {
+        if !d.divers[i].swimming() || d.divers[i].body.at.dist(head) > 0.85 { continue }
+        d.divers[i].body.vel = d.divers[i].body.vel.plus(l.body.vel.unit().times(3.5))
+        d.wound(mut l, i, CABEZON_AIR)
+        return true
+    }
+    false
+}
+
+fn Cabezon.write(c: Cabezon, mut p: Pen) {
+    let (doing, left): (u8, f64) = match c.doing {
+        .Lurk => (0, 0.0)
+        .Perch => (1, 0.0)
+        .Rear { ready, .. } => (2, ready)
+        .Strike { left, .. } => (3, left)
+        .Spent { left } => (4, left)
+        .Slip { left } => (5, left)
+    }
+    p.byte(doing)
+    p.num(left)
+    p.num(c.flush)
+}
+
+fn read_cabezon(mut r: std.bytes.Reader, at: P3) -> Option<Cabezon> {
+    let doing = r.u8()?
+    let left = read_num(mut r)?
+    .Some(Cabezon {
+        doing: match doing {
+            0 => .Lurk
+            1 => .Perch
+            2 => .Rear { ready: left, rate: 0.0, aim: at }
+            3 => .Strike { left, bitten: false }
+            4 => .Spent { left }
+            5 => .Slip { left }
+            _ => return .None
+        }
+        flush: read_num(mut r)?
+    })
+}

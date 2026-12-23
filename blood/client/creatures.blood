@@ -6,23 +6,27 @@ namespace client
 /// A kind's body, as it was last drawn.
 pub enum Form {
     Lingcod { it: Fish },
+    Cabezon { it: Sculpin },
 }
 
 fn Form.new(b: rules.Beast) -> Form needs { Gpu } {
     match b.mind {
         .Lingcod(_) => .Lingcod(Fish.new(b))
+        .Cabezon(_) => .Cabezon(Sculpin.new(b))
     }
 }
 
 fn voice_of(b: rules.Beast) -> Voice needs { Speaker } {
     match b.mind {
         .Lingcod(_) => lingcod_voice()
+        .Cabezon(_) => cabezon_voice()
     }
 }
 
 pub fn words_of(b: rules.Beast) -> Words {
     match b.mind {
         .Lingcod(_) => lingcod_words()
+        .Cabezon(_) => cabezon_words()
     }
 }
 
@@ -30,6 +34,7 @@ pub fn words_of(b: rules.Beast) -> Words {
 fn winding_up(b: rules.Beast) -> bool {
     match b.mind {
         .Lingcod(doing) => doing is .Coil { .. }
+        .Cabezon(c) => c.doing is .Rear { .. }
     }
 }
 
@@ -41,6 +46,10 @@ fn Creature.move_form(mut c: Creature, b: rules.Beast, at: math.Vec3, dt: f32) -
             if b.mind is .Lingcod(doing) { beat = f.step(b, doing, at, dt) }
             .Lingcod(f)
         }
+        .Cabezon(f) => {
+            if b.mind is .Cabezon(is) { beat = f.step(b, is, at, dt) }
+            .Cabezon(f)
+        }
     }
     beat
 }
@@ -49,6 +58,7 @@ fn Creature.move_form(mut c: Creature, b: rules.Beast, at: math.Vec3, dt: f32) -
 pub fn Mesh.creature(mut m: Mesh, c: Creature) {
     match c.form {
         .Lingcod(f) => m.fish(f, c.health)
+        .Cabezon(f) => m.sculpin(f, c.health)
     }
 }
 
@@ -56,5 +66,6 @@ pub fn Mesh.creature(mut m: Mesh, c: Creature) {
 pub fn Creature.draw_home(c: Creature) needs { Gpu } {
     match c.form {
         .Lingcod(f) => f.draw_eggs()
+        .Cabezon(f) => f.draw_eggs()
     }
 }

@@ -1,0 +1,269 @@
+/// The cabezon's body: a broad flat head on a tapering tail, fans for breast fins, and a fleshy
+/// flap over each eye. Its skin tells its temper: granite while it lies hidden, marbled brown at
+/// rest, brick red as it is roused.
+namespace client
+
+/// Its shape from snout to tail: how far ahead of its middle, and half its width and height there.
+const SCULPIN: [[f32; 3]; 10] = [
+    [0.45, 0.07, 0.035], [0.40, 0.17, 0.080], [0.31, 0.235, 0.120], [0.20, 0.245, 0.145], [0.08, 0.20, 0.158],
+    [-0.06, 0.135, 0.150], [-0.22, 0.082, 0.118], [-0.35, 0.046, 0.082], [-0.44, 0.028, 0.056], [-0.49, 0.020, 0.048],
+]
+const GRAINS: u64 = 40
+/// How much larger it is drawn than `SCULPIN` has it.
+const BULK: f32 = 1.25
+
+pub struct Sculpin {
+    body: Frame
+    stroke: f32
+    /// How far its skin has taken on the rock's paint, and how red it is, each 0 to 1.
+    hide: f32
+    flush: f32
+    flare: f32
+    jaw: f32
+    /// How far its spines and gill covers stand out.
+    bristle: f32
+    /// Its tail held to one side.
+    cock: f32
+    /// Whether nobody has found it, so nothing on it may shine.
+    unseen: bool
+    /// Seconds since it threw up the sand it lay in, and where.
+    thrown: f32
+    sand: math.Vec3
+    moving: bool
+    eggs: u32
+}
+
+/// Clutches of small eggs stuck to the rock, maroon, purple and olive, as different females laid them.
+fn lay_clutches(home: math.Vec3) -> u32 needs { Gpu } {
+    let rng = rules.Rng.new(31)
+    let m = Mesh.new()
+    let level = Frame.new(home, 0.0, 0.0, 0.0)
+    let tints = [rgb(0x8a2440), rgb(0x74307e), rgb(0x66752f)]
+    for i in 0u64..180 {
+        let turn = (i % 3).to_f32() * 2.1
+        let a = (rng.next() * 6.2831853).to_f32()
+        let r = std.f32.sqrt(rng.next().to_f32()) * 0.34
+        let high = 0.03 + (1.0 - r / 0.34) * 0.20 * rng.next().to_f32()
+        let size = (0.034 + rng.next() * 0.018).to_f32()
+        let color = tints[i % 3].lerp(tints[(i + 1) % 3], rng.next().to_f32() * 0.4)
+        m.lump(level, v3(std.f32.cos(turn) * 0.24 + std.f32.cos(a) * r, high, std.f32.sin(turn) * 0.24 + std.f32.sin(a) * r), v3(size, size, size), Skin { color, glow: color.scale(0.35) })
+    }
+    let mesh = Gpu.mesh([3u8, 3, 3, 3, 1])
+    Gpu.fill(mesh, m.verts, m.index)
+    mesh
+}
+
+pub fn Sculpin.new(b: rules.Beast) -> Sculpin needs { Gpu } {
+    Sculpin {
+        body: Frame.new(to_v3(b.body.at), b.body.yaw.to_f32(), 0.0, 0.0), stroke: 0.0, hide: 1.0, flush: 0.0, flare: 0.0, jaw: 0.0, bristle: 0.0, cock: 0.1
+        unseen: b.hidden(), thrown: 9.0, sand: to_v3(b.body.at), moving: false, eggs: lay_clutches(to_v3(b.home))
+    }
+}
+
+/// `x` moved toward `goal` at rate `k` over `dt`.
+fn near_to(x: f32, goal: f32, k: f32, dt: f32) -> f32 { x + (goal - x) * (1.0 - std.f32.exp(-k * dt)) }
+
+/// Returns how far it is through its fins' beat.
+pub fn Sculpin.step(mut f: Sculpin, b: rules.Beast, c: rules.Cabezon, at: math.Vec3, dt: f32) -> f32 {
+    f.body = Frame.new(at, b.body.yaw.to_f32(), b.pitch.to_f32(), 0.0)
+    f.unseen = c.hidden()
+    let speed = to_v3(b.body.vel).length()
+    let charge = c.charge().to_f32()
+    let striking = c.doing is .Strike { .. }
+    let spent = c.doing is .Spent { .. }
+    // It throws up the sand it lay in when it bursts off the rock or slips away.
+    let moving = c.busy() || c.doing is .Slip { .. }
+    if moving && !f.moving {
+        f.thrown = 0.0
+        f.sand = at
+    }
+    f.moving = moving
+    f.thrown += dt
+    let flush = c.flush.to_f32()
+    f.flush = near_to(f.flush, flush, 9.0, dt)
+    // Once found it only half fades into the rock, so it can always be made out.
+    f.hide = near_to(f.hide, if f.unseen { 1.0 } else if b.calm { 0.35 } else { 0.40 * (1.0 - flush) }, if moving { 9.0 } else { 1.5 }, dt)
+    f.flare = near_to(f.flare, if striking { 1.0 } else { charge * 0.8 }, 12.0, dt)
+    f.stroke += dt * (if f.unseen { 1.0f32 } else { 2.2 + std.f32.min(speed, 8.0) * 3.2 })
+    // It gapes the moment it has picked its spot.
+    let gape: f32 = if striking { 0.85 } else if c.committed() { 0.75 } else if spent { 0.30 + std.f32.sin(f.stroke * 4.0) * 0.16 } else { 0.03 }
+    f.jaw = near_to(f.jaw, gape, 20.0, dt)
+    f.bristle = near_to(f.bristle, if f.unseen { 0.0 } else if moving { 1.0 } else if b.calm { 0.25 } else { 0.25 + flush * 0.75 }, 9.0, dt)
+    f.cock = near_to(f.cock, if charge > 0.0 { charge * 0.24 } else if speed > 0.5 { 0.0 } else { 0.10 }, 7.0, dt)
+    f.stroke
+}
+
+/// A point on its body, `z` ahead of its middle: its tail sweeps aside and its head nods with each note.
+fn Sculpin.at(f: Sculpin, x: f32, y: f32, z: f32, nod: f32) -> math.Vec3 {
+    let k = std.f32.clamp((0.12 - z) / 0.62, 0.0, 1.0)
+    let wag: f32 = if f.unseen { 0.004 } else if f.moving { 0.10 } else { 0.03 }
+    let sweep = (std.f32.sin(f.stroke + z * 5.0) * wag + f.cock) * k * k
+    f.body.out(v3(x + sweep, y + std.f32.max(z, 0.0) * nod, z))
+}
+
+pub fn Mesh.sculpin(mut m: Mesh, f: Sculpin, health: Health) {
+    let up = f.body.up
+    // The sick violet gives way to red as it flushes, so its temper reads at a glance.
+    let glow = if f.unseen { math.Vec3.ZERO } else { Health { sick: health.sick * (1.0 - 0.95 * f.flush), singing: health.singing * 0.8, ..health }.glow(f.flare * 0.5).scale(0.42).add(v3(0.75, 0.07, 0.02).scale(f.flush * f.flush * 0.40)) }
+    let first = m.verts.len()
+    let paint = rgb(0x8a6236).lerp(rgb(0xb02a14), f.flush)
+    let hide = Skin { color: paint, glow, mottle: 1.0 + f.hide }
+    let fin = Skin { color: paint.scale(0.8), glow: glow.scale(0.6), mottle: 1.0 + f.hide }
+    let ray = Skin { color: paint.scale(1.5), glow: glow.scale(0.6), mottle: 1.0 + f.hide }
+    let nod = health.singing * 0.35 + f.flare * 0.25
+    let cheeks = 1.0 + f.bristle * 0.12 + health.singing * 0.22 + std.f32.sin(f.stroke * 0.8) * 0.02
+
+    let ribs: Vec<Rib> = []
+    for i in 0u64..10 {
+        let z = SCULPIN[i][0]
+        ribs.push(rib(f.at(0.0, 0.0, z, nod), SCULPIN[i][1] * (if i > 1 && i < 5 { cheeks } else { 1.0 }), SCULPIN[i][2]))
+    }
+    m.tube(ribs, up, hide)
+
+    // The jaw drops from under the cheeks. A real cabezon's mouth is turquoise inside.
+    let (s, c) = std.f32.sin_cos(f.jaw)
+    let hinge = f.at(0.0, -0.055, 0.20, nod)
+    let drop = f.body.ahead.scale(c).sub(up.scale(s))
+    m.tube([
+        rib(hinge, 0.19, 0.045), rib(hinge.add(drop.scale(0.12)), 0.20, 0.050), rib(hinge.add(drop.scale(0.22)), 0.14, 0.040), rib(hinge.add(drop.scale(0.27)), 0.05, 0.020),
+    ], up, hide)
+    if f.jaw > 0.10 {
+        m.lump(Frame { at: hinge, ..f.body }, v3(0.0, 0.015 - f.jaw * 0.03, 0.15), v3(0.15, 0.02 + f.jaw * 0.055, 0.115), Skin { color: rgb(0x2f9c96), glow: v3(0.10, 0.85, 0.78).scale(f.jaw * 1.3) })
+    }
+
+    // Its eyes sit high and look up. Hidden, they are the one thing on it that glints, now and then.
+    let glint = std.f32.pow(std.f32.max(std.f32.sin(f.stroke * 1.3), 0.0), 12.0) * 0.5
+    let shine = if f.unseen { v3(0.85, 0.62, 0.20).scale(glint) } else { v3(0.90, 0.58, 0.14).lerp(v3(0.75, 0.38, 1.0), health.sick * (1.0 - f.flush)).scale(0.55) }
+    for side in [-1.0f32, 1.0] {
+        let eye = Frame { at: f.at(side * 0.105, 0.130, 0.255, nod), ..f.body }
+        m.lump(eye, math.Vec3.ZERO, v3(0.034, 0.031, 0.038), Skin { color: rgb(if f.unseen { 0x4a4030 } else { 0xb87a28 }), glow: shine })
+        m.lump(eye, v3(side * 0.012, 0.016, 0.008), v3(0.021, 0.020, 0.025), Skin.plain(0x080506))
+        // The fringed flap over the eye.
+        for k in 0..3 {
+            let lean = (k.to_f32() - 1.0) * 0.045
+            m.tube([
+                rib(eye.out(v3(side * 0.005, 0.02, -0.03)), 0.016, 0.012), rib(eye.out(v3(side * 0.025, 0.075, -0.045 + lean * 0.6)), 0.013, 0.009),
+                rib(eye.out(v3(side * 0.045, 0.115 - lean.abs() * 0.4, -0.055 + lean * 1.4)), 0.004, 0.003),
+            ], f.body.ahead, ray)
+        }
+    }
+    m.tube([rib(f.at(0.0, 0.05, 0.38, nod), 0.012, 0.010), rib(f.at(0.0, 0.115, 0.37, nod), 0.004, 0.004)], f.body.ahead, ray)
+
+    // Spines down its shoulders that stand up as it bristles, with a notch before the soft fin behind.
+    let stand = 0.25 + f.bristle * 0.75
+    let web: Vec<Rib> = []
+    for i in 0u64..8 {
+        let z = 0.16 - i.to_f32() * 0.036
+        let tall = (0.15 - (i.to_f32() - 2.0).abs() * 0.014) * stand
+        let foot = f.at(0.0, 0.135, z, 0.0)
+        m.tube([rib(foot, 0.008, 0.008), rib(foot.add(up.scale(tall)).sub(f.body.ahead.scale(0.05 + 0.08 * (1.0 - stand))), 0.002, 0.002)], f.body.ahead, ray)
+        web.push(rib(foot.add(up.scale(tall * 0.25)), 0.005, tall * 0.42 + 0.01))
+    }
+    m.tube(web, up, fin)
+    for (from, side, tall) in [(-0.14f32, 1.0f32, 0.070f32), (-0.17, -1.0, 0.045)] {
+        let sail: Vec<Rib> = []
+        for i in 0..6 {
+            let z = from - i.to_f32() * 0.050
+            let girth = std.f32.max(0.145 + (z + 0.06) * 0.26, 0.05)
+            let round = std.f32.sin((i.to_f32() + 0.7) / 6.4 * 3.1415927)
+            sail.push(rib(f.at(0.0, side * (girth + tall * 0.45), z, 0.0), 0.006, tall * (0.35 + round * 0.65)))
+        }
+        m.tube(sail, up, fin)
+    }
+    m.tube([
+        rib(f.at(0.0, 0.0, -0.48, 0.0), 0.014, 0.05), rib(f.at(0.0, 0.0, -0.55, 0.0), 0.010, 0.10), rib(f.at(0.0, 0.0, -0.63, 0.0), 0.007, 0.125),
+        rib(f.at(0.0, 0.0, -0.69, 0.0), 0.005, 0.105), rib(f.at(0.0, 0.0, -0.72, 0.0), 0.003, 0.05),
+    ], up, fin)
+    for i in 0..5 {
+        let a = (i.to_f32() - 2.0) * 0.36
+        m.tube([rib(f.at(0.0, a * 0.06, -0.49, 0.0), 0.012, 0.007), rib(f.at(0.0, a * 0.17, -0.71 + a.abs() * 0.05, 0.0), 0.006, 0.004)], up, ray)
+    }
+
+    // Breast fins as wide as its head, spread on the rock, that beat with its song.
+    let lift = -0.05 + f.bristle * 0.05 + health.singing * 0.12 + (if f.unseen { 0.0f32 } else { std.f32.sin(f.stroke) * (if f.moving { 0.10f32 } else { 0.025 }) })
+    let back: f32 = if f.unseen { 0.5 } else if f.moving && f.flare > 0.9 { 0.9 } else { 0.15 }
+    for side in [-1.0f32, 1.0] {
+        let root = f.at(side * 0.19, -0.075, 0.09, 0.0)
+        let (bs, bc) = std.f32.sin_cos(back)
+        let out = f.body.side.scale(side * bc).sub(f.body.ahead.scale(bs))
+        let across = f.body.ahead.scale(bc).add(f.body.side.scale(side * bs))
+        let span: Vec<Rib> = []
+        for i in 0..6 {
+            let k = i.to_f32() / 5.0
+            span.push(rib(root.add(out.scale(k * 0.31)).add(up.scale(k * k * lift * 2.0 - k * 0.03)), 0.05 + 0.15 * std.f32.sin(std.f32.min(k * 1.15 + 0.12, 1.0) * 2.75), 0.006))
+        }
+        m.tube(span, up, fin)
+        for i in 0..7 {
+            let a = (i.to_f32() - 3.0) * 0.30
+            let tip = out.scale(std.f32.cos(a) * 0.335).add(across.scale(std.f32.sin(a) * 0.235)).add(up.scale(lift * 2.0 - 0.022))
+            m.tube([rib(root.add(across.scale(a * 0.045)).add(up.scale(0.004)), 0.009, 0.007), rib(root.add(tip.scale(0.55)).add(up.scale(0.012 - lift * 0.5)), 0.007, 0.005), rib(root.add(tip), 0.003, 0.003)], up, ray)
+        }
+    }
+    let n = first
+    while n < m.verts.len() {
+        for i in 0u64..3 {
+            let mid = if i == 0 { f.body.at.x } else if i == 1 { f.body.at.y } else { f.body.at.z }
+            m.verts[n + i] = mid + (m.verts[n + i] - mid) * BULK
+        }
+        n += 13
+    }
+    m.thrown_sand(f)
+}
+
+/// The sand it lay in, flung up and sinking back.
+fn Mesh.thrown_sand(mut m: Mesh, f: Sculpin) {
+    let t = f.thrown
+    if t > 1.5 { return }
+    let rng = rules.Rng.new(77)
+    let size = 0.030 * (1.0 - t / 1.5)
+    let skin = Skin { color: rgb(0xb7a888), glow: rgb(0xb7a888).scale(0.10) }
+    for _i in 0..GRAINS {
+        let a = (rng.next() * 6.2831853).to_f32()
+        let far = (0.35 + rng.next() * 0.75).to_f32() * (1.0 - std.f32.exp(-3.5 * t))
+        let high = (0.2 + rng.next() * 0.9).to_f32() * (1.0 - std.f32.exp(-4.0 * t)) - 0.28 * t * t - 0.12
+        let at = f.sand.add(v3(std.f32.cos(a) * far, high, std.f32.sin(a) * far))
+        m.tube([rib(at.sub(v3(size, 0.0, 0.0)), 0.001, 0.001), rib(at, size, size), rib(at.add(v3(size, 0.0, 0.0)), 0.001, 0.001)], math.Vec3.Y, skin)
+    }
+}
+
+pub fn Sculpin.draw_eggs(f: Sculpin) needs { Gpu } { Gpu.draw(f.eggs, 1) }
+
+pub fn cabezon_words() -> Words {
+    Words {
+        latin: "Scorpaenichthys marmoratus", name: "Cabezon"
+        found: "A cabezon! It was lying on the rock by its eggs."
+        closer: "Drift closer: every kick of your fins rouses it"
+        calm: "It settles by its eggs, the colour of the rock."
+        busy: "It strikes ahead of you: turn as it gapes"
+        sung: "Its song, whole. It slips away to another perch."
+        calmed: "You calmed the cabezon. The red drains out of it."
+        calmed_by_buddy: "Your buddy calmed the cabezon. The red drains out of it."
+    }
+}
+
+/// Knocks and a croaking drone, as sculpins make them, and a growl as it rears that ends in two quick
+/// knocks as its mouth opens.
+pub fn cabezon_voice() -> Voice needs { Speaker } {
+    let knock = Swell { attack: 0.004, hold: 0.05, fade: 13.0 }
+    let hum_short = Tape.new(0.5)
+    hum_short.tone(0.0, 0.5, note(0.0), note(0.0), 0.36, 1.2, 0.0, knock)
+    hum_short.tone(0.0, 0.12, 95.0, 55.0, 0.32, 0.3, 0.0, Swell { attack: 0.003, fade: 26.0 })
+    hum_short.hiss(0.0, 0.03, 0.02, 0.35, 0.5, 0.5)
+    let hum_long = Tape.new(1.15)
+    let drone = Swell { attack: 0.07, hold: 0.70, fade: 8.0 }
+    // Two voices a little apart beat against each other, which makes the croak.
+    hum_long.tone(0.0, 1.15, note(0.0), note(0.0), 0.24, 1.3, 0.004, drone)
+    hum_long.tone(0.0, 1.15, note(0.75), note(0.75), 0.17, 1.3, 0.004, drone)
+    let rear = Tape.new(0.85)
+    for at in [0.42f64, 0.52] {
+        rear.tone(at, 0.2, 120.0, 62.0, 0.46, 0.8, 0.0, Swell { attack: 0.003, fade: 18.0 })
+        rear.hiss(at, 0.03, 0.02, 0.4, 0.6, 0.5)
+    }
+    rear.tone(0.0, 0.5, 58.0, 150.0, 0.30, 1.5, 0.07, Swell { attack: 0.18, hold: 0.36, fade: 18.0 })
+    Voice {
+        hum_short: Speaker.load(hum_short.s, false)
+        hum_long: Speaker.load(hum_long.s, false)
+        winding: Speaker.load(rear.s, false)
+        calmed: Speaker.load(whole_song(rules.cabezon_song()), false)
+    }
+}

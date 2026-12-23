@@ -7,12 +7,14 @@ namespace rules
 /// Which kind an animal is, with what it is doing.
 @derive(Copy) pub enum Mind {
     Lingcod { doing: Lingcod },
+    Cabezon { is: Cabezon },
 }
 
 /// Every animal in the reef, at home.
 fn stock(reef: Reef) -> Vec<Beast> {
     [
         lingcod(reef.floor_at(LINGCOD_NEST)),
+        cabezon(reef.floor_at(CABEZON_NEST), true),
     ]
 }
 
@@ -20,12 +22,14 @@ fn stock(reef: Reef) -> Vec<Beast> {
 fn Beast.fresh(b: Beast) -> Beast {
     match b.mind {
         .Lingcod(_) => lingcod(b.home)
+        .Cabezon(c) => cabezon(b.home, b.calm || c.hidden())
     }
 }
 
 pub fn Beast.nature(b: Beast) -> Nature {
     match b.mind {
         .Lingcod(_) => LINGCOD
+        .Cabezon(_) => CABEZON
     }
 }
 
@@ -33,6 +37,7 @@ pub fn Beast.nature(b: Beast) -> Nature {
 pub fn Beast.notes(b: Beast) -> Vec<Note> {
     match b.mind {
         .Lingcod(_) => lingcod_song()
+        .Cabezon(_) => cabezon_song()
     }
 }
 
@@ -40,6 +45,7 @@ pub fn Beast.notes(b: Beast) -> Vec<Note> {
 fn Beast.kind(b: Beast) -> str {
     match b.mind {
         .Lingcod(_) => "lingcod"
+        .Cabezon(_) => "cabezon"
     }
 }
 
@@ -47,6 +53,7 @@ fn Beast.kind(b: Beast) -> str {
 fn Beast.leaves(b: Beast) -> Option<Item> {
     match b.mind {
         .Lingcod(_) => .Some(.LingcodSwab)
+        .Cabezon(_) => .Some(.CabezonSwab)
     }
 }
 
@@ -54,6 +61,7 @@ fn Beast.leaves(b: Beast) -> Option<Item> {
 pub fn Beast.busy(b: Beast) -> bool {
     match b.mind {
         .Lingcod(doing) => doing.busy()
+        .Cabezon(c) => c.busy()
     }
 }
 
@@ -61,6 +69,7 @@ pub fn Beast.busy(b: Beast) -> bool {
 pub fn Beast.hidden(b: Beast) -> bool {
     match b.mind {
         .Lingcod(_) => false
+        .Cabezon(c) => c.hidden()
     }
 }
 
@@ -68,6 +77,7 @@ pub fn Beast.hidden(b: Beast) -> bool {
 fn Beast.break_off(mut b: Beast) {
     b.mind = match b.mind {
         .Lingcod(_) => .Lingcod(.Recover { left: 0.9 })
+        .Cabezon(c) => .Cabezon(c.broken_off())
     }
 }
 
@@ -75,6 +85,7 @@ fn Beast.break_off(mut b: Beast) {
 fn Dive.think(mut d: Dive, mut b: Beast, reef: Reef, prey: Option<P3>, dt: f64) {
     match b.mind {
         .Lingcod(doing) => d.lingcod_step(mut b, doing, reef, prey, dt)
+        .Cabezon(c) => d.cabezon_step(mut b, c, reef, prey, dt)
     }
 }
 
@@ -85,6 +96,10 @@ fn Mind.write(m: Mind, mut p: Pen) {
             p.byte(0)
             doing.write(mut p)
         }
+        .Cabezon(c) => {
+            p.byte(1)
+            c.write(mut p)
+        }
     }
 }
 
@@ -92,6 +107,7 @@ fn Mind.write(m: Mind, mut p: Pen) {
 fn read_mind(mut r: std.bytes.Reader, at: P3) -> Option<Mind> {
     match r.u8()? {
         0 => .Some(.Lingcod(read_lingcod(mut r, at)?))
+        1 => .Some(.Cabezon(read_cabezon(mut r, at)?))
         _ => .None
     }
 }
