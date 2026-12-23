@@ -229,6 +229,7 @@ pub struct Family { pub name: str, pub items: Vec<Item>, pub boon: Perk }
 pub fn families() -> Vec<Family> {
     [
         Family { name: "Kelp grazers", items: [.UrchinTest, .TurbanSnail, .AbaloneShell], boon: Perk { stat: .Swim, amount: 5 } },
+        Family { name: "Patients", items: [.SealionSwab, .LingcodSwab, .CabezonSwab], boon: Perk { stat: .Calm, amount: 10 } },
         Family { name: "Reef portraits", items: [.OpalescentNudibranch, .SeaLemon, .WolfEel, .SunflowerStar], boon: Perk { stat: .Luck, amount: 20 } },
     ]
 }
