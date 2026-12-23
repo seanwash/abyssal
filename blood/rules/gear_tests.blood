@@ -50,7 +50,7 @@ test "rolls keep the odds luck gives them, and every line stays in its range" {
         let best: f64 = 0.0
         let good: f64 = 0.0
         for _i in 0..8000 {
-            let p = roll(mut rng, luck, fine, [false; 8])
+            let p = roll(mut rng, luck, fine, [false; 9])
             if p.tier() == Tier.Named { best += 1.0 }
             if p.tier() != Tier.Tuned { good += 1.0 }
             if p.title is .Named { power } {
@@ -72,7 +72,7 @@ test "rolls keep the odds luck gives them, and every line stays in its range" {
 
 test "a party finds every named piece once before any comes twice" {
     let rng = Rng.new(4)
-    let owned: [bool; 8] = [false; 8]
+    let owned: [bool; 9] = [false; 9]
     let found: u64 = 0
     while found < 6 {
         if roll(mut rng, 9.0, true, owned).title is .Named { power } {
@@ -356,5 +356,116 @@ test "a comparison tells the bad side of a piece, on the way in and on the way o
         let b = named(3, power).build()
         assert b.swings(Build {}).any({ s => !s.good }) == costs
         assert Build {}.swings(b).any({ s => !s.good })
+    }
+}
+
+/// The place in the haul of the gear animal `i` leaves.
+fn Dive.gear_of(d: Dive, i: u64) -> u64 {
+    for k in 0..d.haul.len() { if d.haul[k].from == .Some(i) && d.haul[k].thing is .Gear { .. } { return k } }
+    999
+}
+
+test "an animal's own reward comes once, never by chance, and a party that has it gets a finer roll" {
+    let reef = Reef.cannery_row()
+    let rng = Rng.new(5)
+    for _i in 0..4000 { assert !(roll(mut rng, 9.0, true, [false; 9]).title is .Named { power: .Octopus }) }
+    let d = evening(reef)
+    for i in 0u64..3 {
+        d.free_reward(i, 0, .Octopus)
+        let .Gear { piece } = d.haul[d.gear_of(i)].thing else { continue }
+        assert (piece.title is .Named { power: .Octopus }) == (i == 0)
+        assert piece.tier() != Tier.Tuned
+    }
+    // The first is in a bag now, then in the locker.
+    let had = evening(reef)
+    had.log.locker.pieces.push(named(7, .Octopus))
+    had.free_reward(1, 0, .Octopus)
+    let .Gear { piece } = had.haul[had.gear_of(1)].thing else { return }
+    assert !(piece.title is .Named { power: .Octopus }) && piece.tier() != Tier.Tuned
+}
+
+test "Octopus's Reach bags and buddy-breathes from half as far again" {
+    let reef = Reef.cannery_row()
+    for (far, plain, longer) in [(1.8f64, true, true), (2.8, false, true), (2.95, false, false)] {
+        for worn in [false, true] {
+            let d = evening(reef)
+            if worn { d.dress(0, named(7, .Octopus)) }
+            let k = d.beside(0, .SeaLemon)
+            for i in 0..d.haul.len() { if i != k { d.haul[i].lot = .Away } }
+            d.divers[0].body.at = d.haul[k].at.plus(P3 { x: 0.0, y: 0.0, z: -far })
+            d.divers[0].body.yaw = 0.0
+            assert (d.target(0) is .Bag { .. }) == (if worn { longer } else { plain })
+            d.divers[1].body.at = d.divers[0].body.at.plus(P3 { x: 0.0, y: far, z: 0.0 })
+            d.divers[1].down = true
+            assert (d.target(0) is .Buddy { .. }) == (if worn { longer } else { plain })
+        }
+    }
+    // Both hands are still needed for a fossil.
+    let d = evening(reef)
+    d.dress(0, named(7, .Octopus))
+    let k = d.beside(0, .Ammonite)
+    d.hold_key(reef, [true, false], 5.0)
+    assert d.haul[k].lot == Lot.Lying
+}
+
+/// Whether an animal bites diver 0 within half a minute of their waiting where they are.
+fn Dive.gets_at(mut d: Dive, reef: Reef) -> bool {
+    let body = d.divers[0].body
+    for _i in 0..(30.0 / DT).to_u64() {
+        d.divers[0].body = body
+        d.fight(reef, DT)
+        if d.events.any({ e => e is .Bite { .. } }) { return true }
+    }
+    false
+}
+
+test "wherever Octopus's Reach carries a song, the cabezon still gets at a diver who waits there" {
+    let reef = Reef.cannery_row()
+    for perch in 0u64..3 {
+        let places: u64 = 0
+        for far in 0..9 { for turn in 0..20 { for up in 0..3 {
+            let d = evening(reef)
+            d.divers[1].aboard = true
+            d.beasts[CAB].mind = .Cabezon(Cabezon { doing: .Perch, perch })
+            d.beasts[CAB].body.at = perch_at(reef, d.beasts[CAB].home, perch)
+            let r = 4.5 + far.to_f64() * 0.3
+            let (s, c) = std.f64.sin_cos(turn.to_f64() * 0.314)
+            let at = d.beasts[CAB].body.at.plus(P3 { x: c * r, y: 0.3 + up.to_f64() * 1.2, z: s * r })
+            d.divers[0].body = Body { at, vel: P3.ZERO, yaw: 0.0 }
+            collide(reef, mut d.divers[0].body, DIVER, at)
+            if d.target(0) is .Calm { .. } { continue }
+            d.dress(0, named(7, .Octopus))
+            if !(d.target(0) is .Calm { .. }) { continue }
+            places += 1
+            assert d.gets_at(reef)
+        } } }
+        assert places > 5
+    }
+}
+
+test "Octopus's Reach carries a song to a lingcod gone after a buddy, but only from where it minds the singer" {
+    let reef = Reef.cannery_row()
+    for (away, heard) in [(5.5f64, true), (7.0, false)] {
+        let d = evening(reef)
+        let home = d.beasts[0].home
+        d.beasts[0].body.at = home.plus(P3 { x: 3.0, y: 1.0, z: -3.0 })
+        d.divers[0].body.at = home.plus(P3 { x: -away * SQRT1_2, y: 1.0, z: away * SQRT1_2 })
+        assert d.target(0) is .Nothing
+        d.dress(0, named(7, .Octopus))
+        assert (d.target(0) is .Calm { .. }) == heard
+        d.divers[1].aboard = true
+        if heard { assert d.gets_at(reef) }
+    }
+}
+
+test "Octopus's Reach soothes the sea lion from half as far again" {
+    let reef = Reef.cannery_row()
+    for (far, plain, longer) in [(6.8f64, true, true), (10.3, false, true), (10.8, false, false)] {
+        let d = evening(reef)
+        for i in 0..d.haul.len() { d.haul[i].lot = .Away }
+        d.divers[0].body.at = d.beasts[d.sealion_at()].body.at.plus(P3 { x: -far * SQRT1_2, y: -0.4, z: far * SQRT1_2 })
+        assert (d.target(0) is .Calm { .. }) == plain
+        d.dress(0, named(7, .Octopus))
+        assert (d.target(0) is .Calm { .. }) == longer
     }
 }

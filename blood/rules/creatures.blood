@@ -64,6 +64,25 @@ fn Beast.leaves(b: Beast) -> Option<Item> {
     }
 }
 
+/// The piece of gear that only calming it gives. Gear needs `leaves` to give something too.
+fn Beast.reward(b: Beast) -> Option<Power> {
+    match b.mind {
+        .Lingcod(_) => .None
+        .Cabezon(_) => .None
+        .Sealion(_) => .None
+    }
+}
+
+/// Whether it could go for a diver at `at`, which is as far as gear lets a song carry. One that
+/// strikes at nobody is no safer from afar.
+fn Beast.threatens(b: Beast, at: P3) -> bool {
+    match b.mind {
+        .Lingcod(_) => at.dist(b.home) <= LINGCOD.notice
+        .Cabezon(_) => at.dist(b.home) <= CABEZON.notice && at.dist(b.body.at) < 5.0
+        .Sealion(_) => true
+    }
+}
+
 /// Whether it is too worked up to calm.
 pub fn Beast.busy(b: Beast) -> bool {
     match b.mind {

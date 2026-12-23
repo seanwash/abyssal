@@ -77,6 +77,8 @@ pub struct Dive {
     pub wiped: f64
     /// Rolls gear. Seed it afresh for each dive, or every party finds the same.
     pub chance: Rng
+    /// The boulders near any animal, which a longer song does not carry past.
+    shelters: Vec<Boulder>
     /// This step's events.
     pub events: Vec<Event>
 }
@@ -93,8 +95,10 @@ pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
         who: ["", ""]
         wiped: 0.0
         chance: Rng.new(1)
+        shelters: []
         events: []
     }
+    for rock in reef.boulders { if d.beasts.any({ b => b.home.dist(rock.at) < SHELTERS }) { d.shelters.push(rock) } }
     d.lay_out(reef)
     d
 }
@@ -176,7 +180,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
     if d.divers[me].aboard { return .Nothing }
     let at = d.divers[me].body.at
     let other = 1 - me
-    if d.divers[other].here && d.divers[other].down && d.divers[other].body.at.dist(at) < BUDDY_RANGE {
+    if d.divers[other].here && d.divers[other].down && d.divers[other].body.at.dist(at) < d.divers[me].reach(BUDDY_RANGE) {
         return Target.Buddy { who: other }
     }
     let best = Target.Nothing
@@ -184,7 +188,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
     for i in 0..d.beasts.len() {
         let b = d.beasts[i]
         let far = d.away(me, b)
-        if b.calm || b.hidden() || far >= near || far >= b.nature().earshot { continue }
+        if b.calm || b.hidden() || far >= near || !d.heard_by(me, b) { continue }
         best = Target.Calm { beast: i }
         near = far
     }

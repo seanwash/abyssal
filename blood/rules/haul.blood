@@ -85,14 +85,14 @@ pub fn Dive.bag(d: Dive, i: u64) -> Vec<Thing> {
 fn Dive.find_near(d: Dive, me: u64) -> Option<(u64, f64)> {
     let body = d.divers[me].body
     let best = Option<(u64, f64)>.None
-    let near = FIND_REACH
+    let near = d.divers[me].reach(FIND_REACH)
     for i in 0..d.haul.len() {
         if d.haul[i].lot != Lot.Lying || d.haul[i].held_off == .Some(me) { continue }
         let to = d.haul[i].at.less(body.at)
         let far = to.length()
         if far > near { continue }
         let ahead = (to.x * std.f64.sin(body.yaw) + to.z * std.f64.cos(body.yaw)) / std.f64.max(1.0e-6, hyp3(to.x, to.y * 0.5, to.z))
-        if ahead < 0.2 && far > FIND_AROUND { continue }
+        if ahead < 0.2 && far > d.divers[me].reach(FIND_AROUND) { continue }
         best = .Some((i, far))
         near = far
     }
@@ -106,7 +106,7 @@ pub fn Dive.find_past_reach(d: Dive, me: u64) -> Option<u64> {
     let near: f64 = 4.5
     for i in 0..d.haul.len() {
         let to = d.haul[i].at.less(at)
-        if d.haul[i].lot != Lot.Lying || hyp2(to.x, to.z) > FIND_REACH || to.length() > near { continue }
+        if d.haul[i].lot != Lot.Lying || hyp2(to.x, to.z) > d.divers[me].reach(FIND_REACH) || to.length() > near { continue }
         best = .Some(i)
         near = to.length()
     }
