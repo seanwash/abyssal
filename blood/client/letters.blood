@@ -208,7 +208,8 @@ fn Sheet.trace(mut s: Sheet, f: Font, c: u32) -> Glyph {
             let i1 = std.num.min((std.f32.max(ax, ax + ex) + SPREAD).to_u64() + 1, w)
             let j1 = std.num.min((std.f32.max(ay, ay + ey) + SPREAD).to_u64() + 1, h)
             for j in j0..j1 {
-                let py = j.to_f32() + 0.5 - ay
+                let row = j.to_f32() + 0.5
+                let py = row - ay
                 for i in i0..i1 {
                     let px = i.to_f32() + 0.5 - ax
                     let t = std.f32.clamp((px * ex + py * ey) / len2, 0.0, 1.0)
@@ -217,11 +218,12 @@ fn Sheet.trace(mut s: Sheet, f: Font, c: u32) -> Glyph {
                     let d = std.f32.sqrt(dx * dx + dy * dy)
                     if d < near[j * w + i] { near[j * w + i] = d }
                 }
-                // Where the edge crosses this row, everything to the right turns once more.
-                let from = std.f32.min(0.0, ey)
-                if py >= from && py < from + ey.abs() {
+                // Where the edge crosses this row, everything to the right turns once more. Both
+                // edges at a corner must judge its height the same way, or a streak escapes.
+                let falls = a.y - top <= row
+                if falls != (b.y - top <= row) {
                     let i = std.f32.max(ax + ex * py / ey + 0.5, 0.0).to_u64()
-                    if i < w { winding[j * w + i] += if ey > 0.0 { 1.0 } else { -1.0 } }
+                    if i < w { winding[j * w + i] += if falls { 1.0 } else { -1.0 } }
                 }
             }
         }

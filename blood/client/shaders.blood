@@ -219,7 +219,7 @@ void main() {
   vec3 k = normalize(n);
   float rim = pow(1.0 - abs(dot(k, BACK)), 2.5);
   vec3 paint = mix(base, base * mix(0.35, 1.7, smoothstep(0.35, 0.65, noise(p * 11.0))), spots);
-  vec3 c = light(p, k, paint, 0.0, 0.18) + paint * vec3(0.20, 0.42, 0.38) * rim * 0.9 + glow * (0.35 + rim * 1.6);
+  vec3 c = light(p, k, paint, 0.0, 0.18) + paint * vec3(0.20, 0.42, 0.38) * rim * 0.9 + glow * (0.10 + rim * 1.25);
   color = vec4(murk(c, p), 1.0);
 }"#
 
@@ -249,6 +249,11 @@ void main() { uv = at * 0.5 + 0.5; gl_Position = vec4(at, 0.0, 1.0); }"#
 /// which the shadow map cuts into shafts, and through daylight slanting down from the surface.
 pub const HAZE_FS: str = r#"
 in vec2 uv; uniform highp sampler2D t2;
+/// A 4 by 4 pattern whose average is even, which the finish's four taps then smooth away.
+float start() {
+  ivec2 a = ivec2(gl_FragCoord.xy) & 3, b = ivec2(a.x ^ a.y, a.y);
+  return (float((b.x & 1) * 8 + (b.y & 1) * 4 + (b.x >> 1) * 2 + (b.y >> 1)) + 0.5) / 16.0;
+}
 void main() {
   vec2 s = uv * 2.0 - 1.0;
   float z = (0.5 - texture(t2, uv).r) * 2.0 * 60.0;
@@ -256,12 +261,12 @@ void main() {
   float from = 11.0, to = max(z, -11.0);
   vec3 sum = vec3(0.0);
   if (to < from) {
-    float len = (from - to) / 22.0;
+    float len = (from - to) / 22.0, begin = start();
     for (int i = 0; i < 22; i++) {
-      vec3 p = mid + BACK * (from - (float(i) + dither()) * len);
+      vec3 p = mid + BACK * (from - (float(i) + begin) * len);
       if (p.y > 0.0) continue;
       vec3 way; vec3 b = beam(p, G[8], G[9], way);
-      if (b.g > 0.002) sum += b * shadow(p) * (0.6 + 0.8 * noise(p * 1.4 - TIME * 0.12)) * 0.016 * len;
+      if (b.g > 0.002) sum += b * shadow(p) * (0.6 + 0.8 * noise(p * 1.4 - TIME * 0.12)) * 0.011 * len;
       sum += beam(p, G[14], G[15], way) * 0.012 * len;
       vec2 q = p.xz + p.y * vec2(0.42, 0.16);
       float shaft = smoothstep(0.50, 0.86, noise(vec3(q * 0.55, TIME * 0.10)) * 0.6 + noise(vec3(q * 1.7, TIME * 0.17)) * 0.4);
@@ -288,14 +293,13 @@ void main() {
 pub const FINISH_FS: str = r#"
 in vec2 uv; uniform sampler2D t1, t2, t3; out vec4 color;
 void main() {
-  // The haze is marched with a jittered start at half size; four taps settle the grain.
-  vec2 e = 1.5 / vec2(textureSize(t3, 0));
-  vec3 haze = (texture(t3, uv + e * vec2(-0.5, -1.0)).rgb + texture(t3, uv + e * vec2(1.0, -0.5)).rgb
-    + texture(t3, uv + e * vec2(0.5, 1.0)).rgb + texture(t3, uv + e * vec2(-1.0, 0.5)).rgb) * 0.25;
+  // The haze is marched at half size from staggered starts; four taps settle the grain.
+  vec2 e = 1.0 / vec2(textureSize(t3, 0));
+  vec3 haze = (texture(t3, uv + e).rgb + texture(t3, uv - e).rgb + texture(t3, uv + e * vec2(1, -1)).rgb + texture(t3, uv + e * vec2(-1, 1)).rgb) * 0.25;
   vec3 c = texture(t1, uv).rgb + haze + texture(t2, uv).rgb * 0.75;
   float d = length((uv - 0.5) * vec2(1.35, 1.0));
   c *= mix(1.0, 0.22, smoothstep(0.28, 0.78, d));
-  c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2)), 0.0, 0.0) + vec3(0.10, 0.0, 0.0), G[13].w * smoothstep(0.2, 0.7, d));
+  c = mix(c, vec3(dot(c, vec3(0.4, 0.6, 0.3)) + 0.012, 0.0, 0.0), G[13].w * 0.8 * smoothstep(0.25, 0.75, d));
   c *= 1.55;
   c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14);
   c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));

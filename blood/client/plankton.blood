@@ -5,7 +5,7 @@ namespace client
 const SPECKS: u64 = 5000
 const BOX: math.Vec3 = math.Vec3 { x: 26.0, y: 12.0, z: 26.0 }
 
-struct Speck { at: math.Vec3, vel: math.Vec3, size: f32, glow: f32 }
+@derive(Copy) struct Speck { at: math.Vec3, vel: math.Vec3, size: f32, glow: f32 }
 
 pub struct Plankton { specks: Vec<Speck>, mesh: u32, data: Vec<f32> }
 

@@ -160,20 +160,20 @@ fn lingcod_act(d: rules.Dive, me: u64) -> (str, bool) {
     let diver = d.divers[me]
     if d.target(me) is rules.Target.Calm {
         if d.ling.busy() {
-            return (if diver.stroke.act { "Let go: holding on sets its calm back".clone() } else { "Too agitated: calm it once it settles".clone() }, true)
+            return (if diver.stroke.act { "Let go: holding on sets its calm back" } else { "Too agitated: calm it once it settles" }, true)
         }
         return (match d.ling.prey {
-            .Some(p) => if p == me { "Hold [Space] to calm. It’s after you: let go when it coils".clone() } else { "Hold [Space] to calm: it’s after your buddy, so it calms twice as fast".clone() }
-            .None => "Hold [Space] to calm".clone()
+            .Some(p) => if p == me { "Hold [Space] to calm. It’s after you: let go when it coils" } else { "Hold [Space] to calm: it’s after your buddy, so it calms twice as fast" }
+            .None => "Hold [Space] to calm"
         }, false)
     }
     let to = d.ling.body.at.less(diver.body.at)
     let far = rules.hyp3(to.x, to.y * 0.5, to.z)
-    if far <= rules.LING_RANGE { return ("Turn toward it to calm".clone(), false) }
+    if far <= rules.LING_RANGE { return ("Turn toward it to calm", false) }
     if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < rules.LING_RANGE {
-        return (if to.y < 0.0 { "Sink [J] to its depth to calm it".clone() } else { "Rise [K] to its depth to calm it".clone() }, false)
+        return (if to.y < 0.0 { "Sink [J] to its depth to calm it" } else { "Rise [K] to its depth to calm it" }, false)
     }
-    ("Swim closer to calm".clone(), false)
+    ("Swim closer to calm", false)
 }
 
 fn caption(d: rules.Dive, me: u64, hints: bool) -> Caption {
@@ -186,20 +186,20 @@ fn caption(d: rules.Dive, me: u64, hints: bool) -> Caption {
     if other.here && other.down {
         let near = d.target(me) is rules.Target.Buddy { .. }
         return Caption {
-            kick: "OUT OF AIR".clone(), title: "Your buddy".clone(), alarm: true
-            act: if near { "Hold [Space] to buddy-breathe".clone() } else { "Swim to your buddy and hold [Space] to buddy-breathe".clone() }
+            kick: "OUT OF AIR", title: "Your buddy", alarm: true
+            act: if near { "Hold [Space] to buddy-breathe" } else { "Swim to your buddy and hold [Space] to buddy-breathe" }
         }
     }
     let to = d.ling.body.at.less(diver.body.at)
     if rules.hyp3(to.x, to.y * 0.5, to.z) < rules.LING_RANGE * 2.2 {
         if d.ling.is_calm() {
-            return Caption { kick: "CALM".clone(), title: "Ophiodon elongatus".clone(), sub: "Lingcod".clone(), act: "It settles over its eggs. Press [R] to dive again".clone() }
+            return Caption { kick: "CALM", title: "Ophiodon elongatus", sub: "Lingcod", act: "It settles over its eggs. Press [R] to dive again" }
         }
         let (act, alarm) = lingcod_act(d, me)
-        return Caption { kick: "SICK ANIMAL".clone(), title: "Ophiodon elongatus".clone(), sub: "Lingcod".clone(), act, alarm }
+        return Caption { kick: "SICK ANIMAL", title: "Ophiodon elongatus", sub: "Lingcod", act, alarm }
     }
-    if diver.air < 25.0 { return Caption { act: "Air is low: rise to the surface to refill.".clone(), alarm: true } }
-    if hints { return Caption { act: "[W A S D] swim    [J] [K] sink, rise    [Space] act    [M] sound".clone() } }
+    if diver.air < 25.0 { return Caption { act: "Air is low: rise to the surface to refill.", alarm: true } }
+    if hints { return Caption { act: "[W A S D] swim    [J] [K] sink, rise    [Space] act    [M] sound" } }
     Caption {}
 }
 

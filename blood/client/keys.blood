@@ -29,7 +29,7 @@ pub fn Keys.press(mut k: Keys, code: str, down: bool) -> bool {
     true
 }
 
-fn axis(plus: bool, minus: bool) -> f64 { (if plus { 1.0f64 } else { 0.0 }) - (if minus { 1.0f64 } else { 0.0 }) }
+priv fn axis(plus: bool, minus: bool) -> f64 { (if plus { 1.0f64 } else { 0.0 }) - (if minus { 1.0f64 } else { 0.0 }) }
 
 /// The stroke the held keys ask for: W swims up the screen, which is north.
 pub fn Keys.stroke(k: Keys) -> rules.Stroke {

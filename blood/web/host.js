@@ -192,7 +192,8 @@ const start = async () => {
     new TextEncoder().encodeInto(s, u8(scratch, 1024)).written;
   const fonts = await Promise.all(
     ["plate.ttf", "plate-italic.ttf"].map(async (file) => {
-      const bytes = new Uint8Array(await (await fetch(file)).arrayBuffer());
+      const got = await fetch(file);
+      const bytes = new Uint8Array(await got.arrayBuffer());
       const at = wasm.blood_alloc(bytes.length, 16);
       u8(at, bytes.length).set(bytes);
       return [at, bytes.length];

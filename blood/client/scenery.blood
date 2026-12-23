@@ -5,7 +5,7 @@ namespace client
 const CHUNK: u64 = 40
 const ROCK_SIDE: u32 = 13
 
-struct Chunk { mesh: u32, at: math.Vec3 }
+@derive(Copy) struct Chunk { mesh: u32, at: math.Vec3 }
 
 pub struct Scenery { floor: Vec<Chunk>, rocks: [u32; 4], data: Vec<f32> }
 
