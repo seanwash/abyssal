@@ -258,7 +258,8 @@ await a.swimTo(over(100, -17, -1.6), 1.2, 60_000);
 await a.swimTo({ x: beach.x + 0.5, y: -0.9, z: beach.z }, 0.8);
 a.room.send("climb");
 await sleep(500);
-const logged = a.station.at(-1);
+// The bot climbs out too, so the last message may be about its empty bag.
+const logged = a.station.findLast((m) => m.by === a.room.sessionId);
 if (!logged) {
   throw new Error("the server sent no station message");
 }
