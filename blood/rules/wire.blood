@@ -11,26 +11,29 @@ const NO_ONE: u8 = 255
 
 /// The stroke as it survives the wire. A browser swims with this one too, so its prediction and
 /// the server's answer start from the same numbers.
-pub fn Stroke.packed(s: Stroke) -> Stroke { Stroke { x: from_i8(to_i8(s.x)), y: from_i8(to_i8(s.y)), z: from_i8(to_i8(s.z)), act: s.act } }
+pub fn Stroke.packed(s: Stroke) -> Stroke { Stroke { x: from_i8(to_i8(s.x)), y: from_i8(to_i8(s.y)), z: from_i8(to_i8(s.z)), act: s.act, beat: s.beat } }
 fn to_i8(x: f64) -> u8 { (std.f64.round(std.f64.clamp(x, -1.0, 1.0) * 127.0) + 128.0).to_u8() }
 fn from_i8(b: u8) -> f64 { (b.to_f64() - 128.0) / 127.0 }
 
 pub fn Input.write(i: Input) -> Vec<u8> {
-    let out: Vec<u8> = [WIRE, to_i8(i.stroke.x), to_i8(i.stroke.y), to_i8(i.stroke.z), (if i.stroke.act { 1u8 } else { 0 }) + (if i.again { 2u8 } else { 0 })]
+    let out: Vec<u8> = [WIRE, to_i8(i.stroke.x), to_i8(i.stroke.y), to_i8(i.stroke.z), (if i.stroke.act { 1u8 } else { 0 }) + (if i.again { 2u8 } else { 0 }) + beat_bits(i.stroke.beat) * 4]
     out.push_u32_le(i.step)
     out
 }
 
 /// An input from bytes a browser sent, or nothing if they are not one.
 pub fn Input.read(b: [u8]) -> Option<Input> {
-    if b.len() != 9 || b[0] != WIRE || b[1] == 0 || b[2] == 0 || b[3] == 0 || b[4] > 3 { return .None }
+    if b.len() != 9 || b[0] != WIRE || b[1] == 0 || b[2] == 0 || b[3] == 0 || b[4] > 11 { return .None }
     let x = from_i8(b[1])
     let z = from_i8(b[3])
     // A stroke longer than 1 would swim faster than anyone can.
     let long = std.f64.max(hyp2(x, z), 1.0)
     let r = std.bytes.Reader.new(b[5..])
-    .Some(Input { step: r.u32_le()?, stroke: Stroke { x: x / long, y: from_i8(b[2]), z: z / long, act: b[4] & 1 != 0 }, again: b[4] & 2 != 0 })
+    .Some(Input { step: r.u32_le()?, stroke: Stroke { x: x / long, y: from_i8(b[2]), z: z / long, act: b[4] & 1 != 0, beat: beat_of(b[4] / 4) }, again: b[4] & 2 != 0 })
 }
+
+fn beat_bits(b: Beat) -> u8 { match b { .Rest => 0, .Short => 1, .Long => 2 } }
+fn beat_of(bits: u8) -> Beat { if bits == 1 { Beat.Short } else if bits == 2 { Beat.Long } else { Beat.Rest } }
 
 struct Pen { out: Vec<u8> }
 fn Pen.byte(mut p: Pen, b: u8) { p.out.push(b) }
@@ -50,6 +53,8 @@ fn Pen.event(mut p: Pen, e: Event) {
         .Revived { who, by } => (4, who, by)
         .Wiped => (5, 0, 0)
         .Again => (6, 0, 0)
+        .Played { by, note, right } => (if right { 7 } else { 8 }, by + note * 2, 0)
+        .Sung { by } => (9, by, 0)
     }
     p.byte(kind)
     p.byte((a * 2 + b).to_u8())
@@ -75,6 +80,10 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32) -> Vec<u8> {
     p.num(d.ling.pitch)
     p.num(d.ling.meter)
     p.num(d.ling.cooldown)
+    p.num(d.ling.song.sung)
+    p.num(d.ling.song.listening)
+    p.byte(d.ling.song.answered.to_u8())
+    p.byte(if d.calming == Calming.Song { 0 } else { 1 })
     p.byte(match d.ling.prey { .Some(i) => i.to_u8(), .None => NO_ONE })
     let (mode, left): (u8, f64) = match d.ling.mode {
         .Guard => (0, 0.0)
@@ -121,6 +130,8 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
     d.ling.pitch = read_num(mut r)?
     d.ling.meter = read_num(mut r)?
     d.ling.cooldown = read_num(mut r)?
+    d.ling.song = Song { sung: read_num(mut r)?, listening: read_num(mut r)?, answered: r.u8()?.to_u64() }
+    d.calming = if r.u8()? == 0 { Calming.Song } else { Calming.Ring }
     let prey = r.u8()?
     d.ling.prey = if prey < 2 { .Some(prey.to_u64()) } else { .None }
     let mode = r.u8()?
@@ -142,6 +153,8 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 3 { Event.Down { who: a } }
             else if kind == 4 { Event.Revived { who: a, by: who % 2 } }
             else if kind == 5 { Event.Wiped }
+            else if kind == 7 || kind == 8 { Event.Played { by: a % 2, note: a / 2, right: kind == 7 } }
+            else if kind == 9 { Event.Sung { by: a } }
             else { Event.Again })
     }
     .Some(Told { seat, used })

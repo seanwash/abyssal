@@ -1,7 +1,8 @@
 /**
- * Everything the browser will not let WebAssembly do itself: load the module, and pass its calls
- * to WebGL2 and the browser's keys to it. No game logic, shaders or layout live here; those are
- * all in Blood. Numbers name things: a mesh, program or target is its index in a list.
+ * Everything the browser will not let WebAssembly do itself: load the module, pass its calls to
+ * WebGL2 and Web Audio, and pass the browser's keys to it. No game logic, shaders, sounds or layout
+ * live here; those are all in Blood. Numbers name things: a mesh, sound or target is its index in a
+ * list.
  */
 const canvas = document.querySelector("#view");
 const gl = canvas.getContext("webgl2", {
@@ -9,6 +10,11 @@ const gl = canvas.getContext("webgl2", {
   antialias: false,
   powerPreference: "high-performance",
 });
+/** Made while the page loads: a browser takes a third of a second over it, too long for a key press. */
+const ears = new AudioContext();
+const master = ears.createGain();
+master.connect(ears.destination);
+const sounds = [];
 const programs = [];
 const meshes = [];
 const targets = [{ fb: null }];
@@ -181,6 +187,29 @@ const imports = {
     set(gl.DEPTH_TEST, test);
     gl.depthMask(!!write);
   },
+  ear_load(p, n, round) {
+    const buffer = ears.createBuffer(1, n, 32_000);
+    buffer.copyToChannel(f32(p, n), 0);
+    return sounds.push({ buffer, loop: !!round }) - 1;
+  },
+  ear_play(id, gain, rate, pan) {
+    const { buffer, loop } = sounds[id];
+    // Before the first key the browser holds all sound back; only a loop is worth starting then.
+    if (ears.state !== "running" && !loop) {
+      return;
+    }
+    const it = new AudioBufferSourceNode(ears, {
+      buffer,
+      loop,
+      playbackRate: rate,
+    });
+    const place = new StereoPannerNode(ears, { pan });
+    it.connect(new GainNode(ears, { gain })).connect(place).connect(master);
+    it.start();
+  },
+  ear_mute(on) {
+    master.gain.setTargetAtTime(on ? 0 : 1, ears.currentTime, 0.03);
+  },
 };
 
 const fail = (error) => {
@@ -217,6 +246,9 @@ const start = async () => {
     ...fonts.flat()
   );
   const key = (e, down) => {
+    if (ears.state === "suspended") {
+      ears.resume();
+    }
     if (wasm.abyssal_key(game, scratch, lend(e.code), down)) {
       e.preventDefault();
     }

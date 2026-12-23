@@ -158,6 +158,10 @@ struct Caption { kick: str = "", title: str = "", sub: str = "", act: str = "", 
 /// What the action key does to the lingcod now, or how to get in reach of it.
 fn lingcod_act(d: rules.Dive, me: u64) -> (str, bool) {
     let diver = d.divers[me]
+    if d.calming == rules.Calming.Song && d.target(me) is rules.Target.Calm {
+        if d.ling.busy() { return ("It’s coiling: slip aside. It keeps your place in the song", true) }
+        return ("Play its song back with [Space]: tap a dot, hold a bar", false)
+    }
     if d.target(me) is rules.Target.Calm {
         if d.ling.busy() {
             return (if diver.stroke.act { "Let go: holding on sets its calm back" } else { "Too agitated: calm it once it settles" }, true)
@@ -169,7 +173,7 @@ fn lingcod_act(d: rules.Dive, me: u64) -> (str, bool) {
     }
     let to = d.ling.body.at.less(diver.body.at)
     let far = rules.hyp3(to.x, to.y * 0.5, to.z)
-    if far <= rules.LING_RANGE { return ("Turn toward it to calm", false) }
+    if d.calming == rules.Calming.Ring && far <= rules.LING_RANGE { return ("Turn toward it to calm", false) }
     if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < rules.LING_RANGE {
         return (if to.y < 0.0 { "Sink [J] to its depth to calm it" } else { "Rise [K] to its depth to calm it" }, false)
     }
@@ -191,7 +195,7 @@ fn caption(d: rules.Dive, me: u64, hints: bool) -> Caption {
         }
     }
     let to = d.ling.body.at.less(diver.body.at)
-    if rules.hyp3(to.x, to.y * 0.5, to.z) < rules.LING_RANGE * 2.2 {
+    if rules.hyp3(to.x, to.y * 0.5, to.z) < rules.EARSHOT + 1.0 {
         if d.ling.is_calm() {
             return Caption { kick: "CALM", title: "Ophiodon elongatus", sub: "Lingcod", act: "It settles over its eggs. Press [R] to dive again" }
         }

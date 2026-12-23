@@ -32,6 +32,9 @@ pub fn Diver.swimming(d: Diver) -> bool { d.here && !d.down }
 @derive(Copy) pub enum Event {
     Bite { who: u64 },
     Agitated { by: u64 },
+    /// Diver `by` played a note of the lingcod's song, or finished it.
+    Played { by: u64, note: u64, right: bool },
+    Sung { by: u64 },
     Calmed { by: u64 },
     Down { who: u64 },
     Revived { who: u64, by: u64 },
@@ -43,6 +46,7 @@ pub struct Dive {
     pub clock: f64
     pub divers: [Diver; 2]
     pub ling: Lingcod
+    pub calming: Calming
     /// Seconds until everyone starts again, once all are down.
     pub wiped: f64
     /// This step's events.
@@ -55,13 +59,14 @@ fn entry(i: u64) -> Body {
     Body { at: uv(MID_LINE.u + 1.0, MID_LINE.v - 1.5 - side).at_height(-3.0), vel: P3.ZERO, yaw: 2.356 }
 }
 
-pub fn Dive.new(reef: Reef) -> Dive {
+pub fn Dive.new(reef: Reef, calming: Calming) -> Dive {
     let nest = LINGCOD_NEST.at_height(0.0)
     let home = P3 { x: nest.x, y: reef.ground.height_at(nest.x, nest.z), z: nest.z }
     Dive {
         clock: 0.0
         divers: [Diver { body: entry(0) }, Diver { body: entry(1) }]
         ling: Lingcod.at_nest(home)
+        calming
         wiped: 0.0
         events: []
     }
@@ -77,8 +82,8 @@ pub fn Dive.restart(mut d: Dive, fresh: bool) {
     d.events.push(Event.Again)
 }
 
-/// What the action key would do for diver `me`: a downed buddy in reach first, then the lingcod in
-/// a wide cone ahead. Height counts half, since it is the hardest distance to judge from this camera.
+/// What the action key would do for diver `me`: a downed buddy in reach first, then the lingcod:
+/// anywhere in earshot of its song, or for the ring, in a wide cone ahead. Height counts half, since it is the hardest distance to judge from this camera.
 pub fn Dive.target(d: Dive, me: u64) -> Target {
     let at = d.divers[me].body.at
     let other = 1 - me
@@ -88,6 +93,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
     if d.ling.is_calm() { return Target.Nothing }
     let to = d.ling.body.at.less(at)
     let far = hyp3(to.x, to.y * 0.5, to.z)
+    if d.calming == Calming.Song { return if far < EARSHOT { Target.Calm } else { Target.Nothing } }
     let yaw = d.divers[me].body.yaw
     let ahead = (to.x * std.f64.sin(yaw) + to.z * std.f64.cos(yaw)) / std.f64.max(1.0e-6, far)
     if far > LING_RANGE || ahead < 0.2 && far > LING_AROUND { Target.Nothing } else { Target.Calm }
@@ -157,14 +163,17 @@ fn Dive.act(mut d: Dive, dt: f64) {
     let held_by = Option<u64>.None
     let reviving: [bool; 2] = [false, false]
     for i in 0u64..2 {
-        if !d.divers[i].swimming() || !d.divers[i].stroke.act { continue }
+        let stroke = d.divers[i].stroke
+        if !d.divers[i].swimming() || !stroke.act && stroke.beat == Beat.Rest { continue }
         match d.target(i) {
             .Nothing => {}
-            .Calm => {
+            .Calm => if d.calming == Calming.Song {
+                if stroke.beat != Beat.Rest { d.answer(i, stroke.beat) }
+            } else if stroke.act {
                 if d.ling.busy() && held_by.is_none() { held_by = .Some(i) }
                 d.soothe(i, dt)
             }
-            .Buddy { who } => {
+            .Buddy { who } => if stroke.act {
                 reviving[who] = true
                 d.divers[who].revive += dt / REVIVE_TIME
                 if d.divers[who].revive >= 1.0 {

@@ -254,7 +254,7 @@ fn Caller.seat(mut c: Caller, code: str, key: str, mut parties: Vec<Party>, reef
             c.reply("503 Service Unavailable", "text/plain", "Too many parties are diving.")
             return
         }
-        parties.push(Party { id: next, code: code.clone(), dive: rules.Dive.new(reef), waiting: [[], []], used: [0, 0], seated: [false, false] })
+        parties.push(Party { id: next, code: code.clone(), dive: rules.Dive.new(reef, rules.Calming.Song), waiting: [[], []], used: [0, 0], seated: [false, false] })
     }
     let seat: u64 = if !parties[at].seated[0] { 0 } else { 1 }
     if parties[at].seated[seat] {

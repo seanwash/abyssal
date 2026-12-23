@@ -41,6 +41,7 @@ const AGAIN: f64 = 1.0
     /// The diver it is going for.
     pub prey: Option<u64> = Option<u64>.None
     pub tended: bool = false
+    pub song: Song = Song {}
     /// Seconds it has been coiling or lunging, and when holding on next costs calm.
     busy_for: f64 = 0.0
     next_knock: f64 = 0.25
@@ -137,7 +138,9 @@ fn choose_prey(l: Lingcod, divers: [Diver; 2]) -> Option<u64> {
 fn Dive.think(mut d: Dive, reef: Reef, dt: f64) {
     let l = d.ling
     defer { d.ling = l }
-    if !l.is_calm() && !l.tended { l.meter = std.f64.max(0.0, l.meter - CALM_DECAY * dt) }
+    let listening = d.calming == Calming.Song && l.song.listening > 0.0
+    if d.calming == Calming.Song { l.song.step(LINGCOD_SONG, l.busy() || l.is_calm(), dt) }
+    if !l.is_calm() && !l.tended && !listening { l.meter = std.f64.max(0.0, l.meter - CALM_DECAY * dt) }
     l.cooldown = std.f64.max(0.0, l.cooldown - dt)
     l.prey = if l.is_calm() { .None } else { choose_prey(l, d.divers) }
     let prey: Option<P3> = match l.prey {
@@ -195,7 +198,9 @@ fn Dive.think(mut d: Dive, reef: Reef, dt: f64) {
             let now = left - dt
             if now <= 0.0 {
                 l.mode = Mode.Guard
-                l.cooldown = std.f64.max(l.cooldown, 0.9 + l.meter * 1.6)
+                // Playing a song takes longer than holding a key, so it leaves more room for one.
+                let room: f64 = if d.calming == Calming.Song { 2.0 } else { 0.9 }
+                l.cooldown = std.f64.max(l.cooldown, room + l.meter * 1.6)
             } else {
                 l.mode = Mode.Recover { left: now }
             }
@@ -224,6 +229,38 @@ fn Dive.soothe(mut d: Dive, by: u64, dt: f64) {
     let drawn = match d.ling.prey { .Some(p) => p != by, .None => false }
     d.ling.meter = std.f64.min(1.0, d.ling.meter + CALM_RATE * (if drawn { DRAW } else { 1.0 }) * dt)
     if d.ling.meter >= 1.0 {
+        d.ling.mode = Mode.Calm
+        d.ling.prey = .None
+        d.events.push(Event.Calmed { by })
+    }
+}
+
+/// Diver `by` plays the next note of its song. A wrong one costs a little calm but not their place,
+/// and one played while it coils or lunges is lost on it. Finishing the song settles it: it breaks
+/// off and drifts back to its eggs for a while, and three songs calm it for good.
+fn Dive.answer(mut d: Dive, by: u64, beat: Beat) {
+    if d.ling.busy() { return }
+    let at = d.ling.song.answered
+    d.ling.song.listening = LISTENS
+    let right = beat == LINGCOD_SONG[at].beat
+    d.events.push(Event.Played { by, note: at, right })
+    if !right {
+        d.ling.meter = std.f64.max(0.0, d.ling.meter - WRONG)
+        return
+    }
+    let drawn = match d.ling.prey { .Some(p) => p != by, .None => false }
+    let share: f64 = if drawn { DRAW } else { 1.0 }
+    let calm = RIGHT * share
+    d.ling.song.answered = at + 1
+    if at + 1 == LINGCOD_SONG.len() {
+        calm += FINISHED * share
+        d.ling.song = Song { listening: 1.6 }
+        d.ling.back_off(2.6)
+        d.events.push(Event.Sung { by })
+    }
+    d.ling.meter = std.f64.min(1.0, d.ling.meter + calm)
+    if d.ling.meter >= 0.9999 {
+        d.ling.meter = 1.0
         d.ling.mode = Mode.Calm
         d.ling.prey = .None
         d.events.push(Event.Calmed { by })

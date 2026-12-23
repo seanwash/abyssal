@@ -22,6 +22,8 @@ const BLADE: f32 = 0.19
     pub trail: f32 = 0.0
     /// How far an arm reaches out to calm or help, 0 to 1.
     pub reach: f32 = 0.0
+    /// How warmly the reaching hand glows, 0 to 1, as it plays a note.
+    pub glow: f32 = 0.0
     /// How far each fin bows up against the water, and where its ankle last was.
     pub bow: [f32; 2] = [0.0, 0.0]
     pub ankle: [f32; 2] = [0.0, 0.0]
@@ -175,5 +177,6 @@ fn Mesh.arm(mut m: Mesh, f: Frame, pose: Pose, side: f32, cloth: Skin, glove: Sk
         rib(f.out(hand), 0.034, 0.032),
     ], f.up, cloth)
     let point = hand.sub(elbow).normalize_or_zero()
-    m.lump(f, hand.add(point.scale(0.05)), v3(0.040, 0.030, 0.062), glove)
+    let lit = if side < 0.0 { Skin { glow: glove.glow.add(v3(2.6, 1.6, 0.6).scale(pose.glow)), ..glove } } else { glove }
+    m.lump(f, hand.add(point.scale(0.05)), v3(0.040, 0.030, 0.062), lit)
 }

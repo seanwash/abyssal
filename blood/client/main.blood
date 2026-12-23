@@ -13,6 +13,11 @@ struct Game {
     flesh: Mesh
     hud: Hud
     keys: Keys
+    taps: Taps
+    voices: Voices
+    /// The lingcod's note being heard, so each sounds once, and whether its coil has been.
+    humming: Option<u64>
+    coiling: bool
     dive: rules.Dive
     /// The seat you dive in.
     me: u64
@@ -40,9 +45,9 @@ fn option(query: str, name: str) -> Option<str> {
 
 /// Opens the dive, given the plate's two fonts. `query` is the page address's: `quality` pins the
 /// share of the screen's rows that are drawn, which otherwise follows how fast frames come, and
-/// `at` starts you elsewhere on the chart, such as `at=40,5,-8`.
+/// `at` starts you elsewhere on the chart, such as `at=40,5,-8`, and `calm=ring` calms by holding.
 @export("abyssal_open")
-pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu } {
+pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker } {
     let asked = std.text.from_utf8_slice(query) ?? ""
     let pinned = match option(asked, "quality") {
         .Some(q) => Option.Some(std.f64.clamp(std.num.parse_f64(q) ?? 1.0, 0.1, 2.0).to_f32())
@@ -52,7 +57,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu } {
     let areas = rules.areas()
     let scenery = Scenery.build(reef)
     let forest = Forest.grow(reef.kelp)
-    let dive = rules.Dive.new(reef)
+    let dive = rules.Dive.new(reef, if (option(asked, "calm") ?? "") == "ring" { rules.Calming.Ring } else { rules.Calming.Song })
     dive.join(0)
     if option(asked, "at") is .Some(place) {
         let n: Vec<f64> = []
@@ -78,6 +83,10 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu } {
         flesh: Mesh.new()
         hud: Hud.open(roman, italic)
         keys: Keys {}
+        taps: Taps.new()
+        voices: Voices.open()
+        humming: .None
+        coiling: false
         poses: [Pose { yaw: start.yaw.to_f32() }, Pose { yaw: start.yaw.to_f32() }]
         owed: 0.0
         focus: to_v3(start.at)
@@ -89,15 +98,22 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu } {
 
 @export("abyssal_key")
 pub fn key(game: u64, code: [u8], down: bool) -> bool {
-    std.hot.with_box_mut<Game, bool>(game, { mut g => g.keys.press(std.text.from_utf8_slice(code) ?? "", down) })
+    let name = std.text.from_utf8_slice(code) ?? ""
+    std.hot.with_box_mut<Game, bool>(game, { mut g =>
+        if name == "Space" { g.taps.press(down) }
+        g.keys.press(name, down)
+    })
 }
 
 @export("abyssal_release_keys")
-pub fn release_keys(game: u64) { std.hot.with_box_mut<Game, ()>(game, { mut g => g.keys = Keys {} }) }
+pub fn release_keys(game: u64) { std.hot.with_box_mut<Game, ()>(game, { mut g =>
+        g.keys = Keys {}
+        g.taps.press(false)
+    }) }
 
 /// Draws a frame `w` by `h` screen dots, `dot` of them to one of the page's pixels.
 @export("abyssal_frame")
-pub fn frame(game: u64, seconds: f32, w: u32, h: u32, dot: f32) needs { Gpu } {
+pub fn frame(game: u64, seconds: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speaker } {
     let .Some(g) = std.hot.try_box_take<Game>(game) else { return }
     defer { std.hot.box_put<Game>(game, move g) }
     let dt = std.f32.clamp(seconds, 0.0, 0.1)
@@ -106,38 +122,112 @@ pub fn frame(game: u64, seconds: f32, w: u32, h: u32, dot: f32) needs { Gpu } {
     g.tune_quality(seconds)
 }
 
-fn Game.simulate(mut g: Game, dt: f32) {
-    if g.keys.mute { g.muted = !g.muted }
+fn Game.simulate(mut g: Game, dt: f32) needs { Speaker } {
+    if g.keys.mute {
+        g.muted = !g.muted
+        Speaker.mute(g.muted)
+    }
+    if g.keys.swap {
+        g.dive.calming = if g.dive.calming == rules.Calming.Song { rules.Calming.Ring } else { rules.Calming.Song }
+        g.hud.tell(if g.dive.calming == rules.Calming.Song { "Calming by song: tap and hold [Space] to play it back." } else { "Calming by the ring: stay close and hold [Space]." }, PAPER, 4.0)
+    }
+    g.taps.step(dt)
+    g.play_keys()
     if g.keys.again && g.dive.ling.is_calm() {
         g.dive.restart(true)
         g.hear()
     }
     g.keys.mute = false
     g.keys.again = false
+    g.keys.swap = false
     g.owed += dt.to_f64()
     while g.owed >= rules.DT {
         g.owed -= rules.DT
         g.was = [g.dive.divers[0].body, g.dive.divers[1].body, g.dive.ling.body]
-        let stroke = g.keys.stroke()
+        let stroke = rules.Stroke { beat: g.taps.next(), ..g.keys.stroke() }
         g.dive.step_alone(g.reef, g.me, stroke)
         g.hear()
     }
     g.hurt = std.f32.max(g.hurt - dt * 1.6, 0.0)
+    g.listen()
+}
+
+fn Game.singing(g: Game) -> bool { g.dive.calming == rules.Calming.Song && g.dive.target(g.me) is rules.Target.Calm }
+
+/// Sounds the diver's own notes the moment the key moves, before the dive has judged them.
+fn Game.play_keys(mut g: Game) needs { Speaker } {
+    let struck = g.taps.struck
+    let grew = g.taps.grew
+    g.taps.struck = false
+    g.taps.grew = false
+    if !g.singing() || !(struck || grew) { return }
+    let at = std.num.min(g.dive.ling.song.answered + (if struck { g.taps.ready.len() } else { 0 }), rules.LINGCOD_SONG.len() - 1)
+    let rate = lift(rules.LINGCOD_SONG[at].pitch)
+    if struck {
+        Speaker.play(g.voices.bell, 0.9, rate, 0.0)
+        g.poses[g.me].glow = 1.0
+    }
+    if grew { Speaker.play(g.voices.swell, 0.9, rate, 0.0) }
+}
+
+/// How loud a sound at `at` is to the diver, and on which side.
+fn Game.heard(g: Game, at: rules.P3) -> (f32, f32) {
+    let to = at.less(g.dive.divers[g.me].body.at)
+    (std.f64.clamp(1.15 - to.length() / 16.0, 0.0, 1.0).to_f32(), std.f64.clamp((to.x - to.z) * 0.09, -0.8, 0.8).to_f32())
+}
+
+/// Sounds the lingcod's singing and its coil as each begins.
+fn Game.listen(mut g: Game) needs { Speaker } {
+    let (loud, side) = g.heard(g.dive.ling.body.at)
+    let now: Option<u64> = match g.dive.ling.song.pulse(rules.LINGCOD_SONG) {
+        .Some(p) => .Some(p.0)
+        .None => .None
+    }
+    if g.dive.calming == rules.Calming.Song && !g.dive.ling.is_calm() && now != g.humming {
+        if now is .Some(i) {
+            let n = rules.LINGCOD_SONG[i]
+            Speaker.play(if n.beat == rules.Beat.Long { g.voices.hum_long } else { g.voices.hum_short }, loud, lift(n.pitch), side)
+        }
+    }
+    g.humming = now
+    let coiling = g.dive.ling.mode is rules.Mode.Coil { .. }
+    if coiling && !g.coiling { Speaker.play(g.voices.coil, loud, 1.0, side) }
+    g.coiling = coiling
 }
 
 /// Turns what happened in the last step into words and effects.
-fn Game.hear(mut g: Game) {
+fn Game.hear(mut g: Game) needs { Speaker } {
     for i in 0..g.dive.events.len() {
         let e = g.dive.events[i]
         match e {
             .Bite { who } => {
                 g.bubbles.burst(to_v3(g.dive.divers[who].body.at))
+                Speaker.play(g.voices.bite, if who == g.me { 1.0 } else { 0.4 }, 1.0, 0.0)
                 if who == g.me { g.hurt = 1.0 }
             }
             .Agitated { by } => g.hud.tell(if by == g.me { "You held on through it: its calm slips back." } else { "Your buddy held on through it: its calm slips back." }, ALARM, 3.0)
-            .Calmed { by } => g.hud.tell(if by == g.me { "You calmed the lingcod. Its violet glow drains away." } else { "Your buddy calmed the lingcod. Its violet glow drains away." }, PAPER, 6.0)
-            .Down { who } => g.hud.tell(if who == g.me { "You are out of air!" } else { "Your buddy is out of air!" }, ALARM, 3.0)
-            .Revived { who, .. } => g.hud.tell(if who == g.me { "Your buddy brought you back." } else { "Your buddy breathes again." }, PAPER, 3.0)
+            .Played { by, right, .. } => if !right {
+                Speaker.play(g.voices.sour, if by == g.me { 0.8 } else { 0.3 }, 1.0, 0.0)
+            }
+            .Sung { .. } => {
+                g.fish.gold = 1.0
+                if !g.dive.ling.is_calm() {
+                    Speaker.play(g.voices.settled, 0.9, 1.0, 0.0)
+                    g.hud.tell("Its song, whole. It settles back toward its eggs.", PAPER, 3.0)
+                }
+            }
+            .Calmed { by } => {
+                Speaker.play(g.voices.calmed, 1.0, 1.0, 0.0)
+                g.hud.tell(if by == g.me { "You calmed the lingcod. Its violet glow drains away." } else { "Your buddy calmed the lingcod. Its violet glow drains away." }, PAPER, 6.0)
+            }
+            .Down { who } => {
+                Speaker.play(g.voices.down, 1.0, 1.0, 0.0)
+                g.hud.tell(if who == g.me { "You are out of air!" } else { "Your buddy is out of air!" }, ALARM, 3.0)
+            }
+            .Revived { who, .. } => {
+                Speaker.play(g.voices.revived, 1.0, 1.0, 0.0)
+                g.hud.tell(if who == g.me { "Your buddy brought you back." } else { "Your buddy breathes again." }, PAPER, 3.0)
+            }
             .Wiped => g.hud.tell("Everyone is out of air. You start again at McAbee Fork.", ALARM, 4.0)
             .Again => {
                 g.was = [g.dive.divers[0].body, g.dive.divers[1].body, g.dive.ling.body]
@@ -157,7 +247,17 @@ fn between(a: rules.Body, b: rules.Body, k: f64) -> rules.Body {
     }
 }
 
-fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu } {
+/// A diver's breath: bubbles, and for your own, the regulator's draw and rumble.
+fn Game.breathe(mut g: Game, i: u64, mouth: math.Vec3, vel: math.Vec3, work: f32, dt: f32) needs { Speaker } {
+    let loud: f32 = if i == g.me { 0.30 } else { 0.10 }
+    match g.bubbles.breathe(i, mouth, vel, work, dt) {
+        .Out => Speaker.play(g.voices.breath_out, loud, 1.0, 0.0)
+        .In => Speaker.play(g.voices.breath_in, loud * 0.6, 1.0, 0.0)
+        .Hold => {}
+    }
+}
+
+fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speaker } {
     let k = g.owed / rules.DT
     let clock = g.dive.clock + g.owed
     let bodies = [between(g.was[0], g.dive.divers[0].body, k), between(g.was[1], g.dive.divers[1].body, k), between(g.was[2], g.dive.ling.body, k)]
@@ -179,12 +279,13 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu } {
         if !d.here { continue }
         let vel = to_v3(bodies[i].vel)
         let drive = rules.hyp3(d.stroke.x, d.stroke.y * 0.7, d.stroke.z).to_f32()
-        let acting = d.stroke.act && !(g.dive.target(i) is rules.Target.Nothing)
+        let acting = (d.stroke.act || g.poses[i].glow > 0.1) && !(g.dive.target(i) is rules.Target.Nothing)
         g.poses[i].step(bodies[i], std.f32.min(drive, 1.0), acting, d.down, dt)
         let frame = g.poses[i].frame(bodies[i])
         g.flesh.diver(frame, g.poses[i], i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
         movers.push(Mover { at: to_v3(bodies[i].at), vel, r: 0.45 })
-        if !d.down { g.bubbles.breathe(i, frame.out(MOUTH), vel, g.poses[i].effort, dt) }
+        g.poses[i].glow *= std.f32.exp(-(if d.stroke.act { 0.6f32 } else { 5.0 }) * dt)
+        if !d.down { g.breathe(i, frame.out(MOUTH), vel, g.poses[i].effort, dt) }
         lamps[i] = Lamp {
             at: frame.out(LAMP)
             aim: frame.turn(v3(0.0, -0.30, 1.0)).normalize_or_zero()
@@ -193,8 +294,9 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu } {
     }
     let ling = to_v3(bodies[2].at)
     movers.push(Mover { at: ling, vel: to_v3(bodies[2].vel), r: 0.55 })
-    g.fish.step(g.dive.ling, ling, dt)
+    g.fish.step(g.dive.ling, g.dive.calming == rules.Calming.Song, ling, dt)
     g.flesh.fish(g.fish)
+    g.flesh.fish_song(g.fish)
     g.forest.step(me.at, movers, clock, dt)
     g.forest.lay_out(me.at, camera)
     g.plankton.step(at, movers, clock, dt)
@@ -219,7 +321,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu } {
         sub: g.areas[area].sub.clone()
         camera
         muted: g.muted
-        link: ""
+        link: if g.dive.calming == rules.Calming.Song { "Calming by song · [T] for the ring" } else { "Calming by the ring · [T] for the song" }
         divers: [to_v3(bodies[0].at), to_v3(bodies[1].at)]
         ling
     }, dt, w, h, dot, mut g.view.globals)

@@ -18,8 +18,13 @@ const PASSES: u32 = 3
 
 @derive(Copy) pub struct Body { pub at: P3, pub vel: P3, pub yaw: f64 }
 
-/// One step's swimming: a direction at most 1 long across, and -1 to 1 up. `act` holds the action key.
-@derive(Copy) pub struct Stroke { pub x: f64 = 0.0, pub y: f64 = 0.0, pub z: f64 = 0.0, pub act: bool = false }
+/// A press of the action key: tapped or held. The diver's own browser tells them apart, so a slow
+/// connection never turns a good tap into a miss.
+@derive(Copy, Eq) pub enum Beat { Rest, Short, Long }
+
+/// One step's swimming: a direction at most 1 long across, and -1 to 1 up. `act` holds the action
+/// key, and `beat` is the press that ended, or grew into a hold, this step.
+@derive(Copy) pub struct Stroke { pub x: f64 = 0.0, pub y: f64 = 0.0, pub z: f64 = 0.0, pub act: bool = false, pub beat: Beat = Beat.Rest }
 
 /// The share of the way to a goal that an easing at rate `response` covers in `dt`.
 pub fn ease(response: f64, dt: f64) -> f64 { 1.0 - std.f64.exp(-response * dt) }

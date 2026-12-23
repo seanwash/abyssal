@@ -12,6 +12,43 @@ namespace client
     /// Pressed since the game last looked: dive again, and sound on or off.
     pub again: bool = false
     pub mute: bool = false
+    pub swap: bool = false
+}
+
+/// Seconds the action key is down before a tap becomes a hold.
+const HOLD: f32 = 0.30
+
+/// Tells taps of the action key from holds, the moment each is decided.
+pub struct Taps { pub ready: Vec<rules.Beat>, held: f32, open: bool, pub struck: bool, pub grew: bool }
+
+pub fn Taps.new() -> Taps { Taps { ready: [], held: 0.0, open: false, struck: false, grew: false } }
+
+/// The action key went down or up. Browsers repeat a key that is held, which changes nothing.
+pub fn Taps.press(mut t: Taps, down: bool) {
+    if down && !t.open {
+        t.open = true
+        t.held = 0.0
+        t.struck = true
+    } else if !down && t.open {
+        t.open = false
+        if t.held < HOLD { t.ready.push(rules.Beat.Short) }
+    }
+}
+pub fn Taps.step(mut t: Taps, dt: f32) {
+    if !t.open || t.held >= HOLD { return }
+    t.held += dt
+    if t.held >= HOLD {
+        t.ready.push(rules.Beat.Long)
+        t.grew = true
+    }
+}
+/// The next beat to send, one a step.
+pub fn Taps.next(mut t: Taps) -> rules.Beat {
+    if t.ready.len() == 0 { return rules.Beat.Rest }
+    t.ready.reverse()
+    let b = t.ready.pop() ?? rules.Beat.Rest
+    t.ready.reverse()
+    b
 }
 
 /// Records a key by its `KeyboardEvent.code`. Returns whether the game uses it.
@@ -25,6 +62,7 @@ pub fn Keys.press(mut k: Keys, code: str, down: bool) -> bool {
     else if code == "Space" { k.act = down }
     else if code == "KeyR" { k.again = k.again || down }
     else if code == "KeyM" { k.mute = k.mute || down }
+    else if code == "KeyT" { k.swap = k.swap || down }
     else { return false }
     true
 }

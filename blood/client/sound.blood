@@ -1,0 +1,164 @@
+/// Every sound, worked out in Blood sample by sample when the page opens. The browser only plays
+/// them back, at the loudness, pitch and side it is told.
+namespace client
+
+pub extern service Speaker {
+    /// Keeps a sound, at `RATE` samples a second, and returns its number.
+    fn load(samples: [f32], round: bool) -> u32 = "ear_load";
+    /// `rate` 2 plays it an octave up. `pan` is -1 for the left ear to 1 for the right.
+    fn play(sound: u32, gain: f32, rate: f32, pan: f32) -> () = "ear_play";
+    fn mute(on: bool) -> () = "ear_mute";
+}
+
+const RATE: f64 = 32_000.0
+const TAU: f64 = 6.283185307179586
+
+/// The sounds, by number.
+pub struct Voices {
+    /// The lingcod's notes: a hum low in its chest.
+    pub hum_short: u32
+    pub hum_long: u32
+    /// The diver's: a soft bell when the key goes down, and a swell when the press becomes a hold.
+    pub bell: u32
+    pub swell: u32
+    pub sour: u32
+    /// The song finished, and the animal calmed for good.
+    pub settled: u32
+    pub calmed: u32
+    pub coil: u32
+    pub bite: u32
+    pub breath_in: u32
+    pub breath_out: u32
+    pub down: u32
+    pub revived: u32
+}
+
+struct Tape { s: Vec<f32>, rng: rules.Rng }
+
+fn Tape.new(seconds: f64) -> Tape {
+    let t = Tape { s: [], rng: rules.Rng.new(5) }
+    for _i in 0..(seconds * RATE).to_u64() { t.s.push(0.0) }
+    t
+}
+
+/// How a tone rises and dies: seconds to full, and how fast it fades after `hold`.
+@derive(Copy) struct Swell { attack: f64 = 0.01, hold: f64 = 0.0, fade: f64 = 4.0 }
+
+fn Swell.at(e: Swell, t: f64) -> f64 { std.f64.min(t / e.attack, 1.0) * (if t > e.hold { std.f64.exp(-(t - e.hold) * e.fade) } else { 1.0 }) }
+
+/// Adds a tone that glides from `from` to `to` hertz, with `rich` of its next two harmonics.
+fn Tape.tone(mut t: Tape, at: f64, len: f64, from: f64, to: f64, gain: f64, rich: f64, wobble: f64, shape: Swell) {
+    let first = (at * RATE).to_u64()
+    let n = std.num.min((len * RATE).to_u64(), t.s.len() - std.num.min(first, t.s.len()))
+    let phase: f64 = 0.0
+    for i in 0..n {
+        let s = i.to_f64() / RATE
+        let k = s / len
+        phase += (from + (to - from) * k) * (1.0 + wobble * std.f64.sin(s * TAU * 5.2)) / RATE
+        phase -= phase.floor()
+        let p = phase * TAU
+        let v = std.f64.sin(p) + rich * (0.55 * std.f64.sin(p * 2.0) + 0.30 * std.f64.sin(p * 3.0))
+        // The last hundredth of a second always closes to nothing, so no sound ends in a click.
+        let close = std.f64.min((len - s) * 100.0, 1.0)
+        t.s[first + i] += (v * gain * shape.at(s) * close).to_f32()
+    }
+}
+
+/// Adds noise passed between two smoothings: `low` and `high` are 0 to 1, higher letting more through.
+fn Tape.hiss(mut t: Tape, at: f64, len: f64, low: f64, high: f64, gain: f64, bulge: f64) {
+    let first = (at * RATE).to_u64()
+    let a: f64 = 0.0
+    let b: f64 = 0.0
+    for i in 0..std.num.min((len * RATE).to_u64(), t.s.len() - std.num.min(first, t.s.len())) {
+        let k = i.to_f64() / RATE / len
+        let x = t.rng.next() * 2.0 - 1.0
+        a += (x - a) * high
+        b += (a - b) * low
+        let env = std.f64.pow(std.f64.sin(k * TAU / 2.0), bulge)
+        t.s[first + i] += ((a - b) * gain * env).to_f32()
+    }
+}
+
+/// Hertz of the note `pitch` semitones above D3.
+fn note(pitch: f64) -> f64 { 146.83 * std.f64.pow(2.0, pitch / 12.0) }
+
+fn chord(pitches: [f64], apart: f64, len: f64, gain: f64) -> Vec<f32> {
+    let t = Tape.new(len + apart * pitches.len().to_f64())
+    for i in 0..pitches.len() { t.tone(i.to_f64() * apart, len, note(pitches[i]), note(pitches[i]), gain, 0.25, 0.0015, Swell { attack: 0.03, hold: 0.25, fade: 2.0 }) }
+    t.s
+}
+
+pub fn Voices.open() -> Voices needs { Speaker } {
+    let hum = Swell { attack: 0.05, hold: 0.14, fade: 14.0 }
+    let hum_short = Tape.new(0.45)
+    hum_short.tone(0.0, 0.45, note(0.0), note(0.0), 0.34, 0.9, 0.006, hum)
+    let hum_long = Tape.new(1.1)
+    hum_long.tone(0.0, 1.1, note(0.0), note(0.0), 0.34, 0.9, 0.010, Swell { hold: 0.66, fade: 9.0, ..hum })
+    let bell = Tape.new(0.9)
+    bell.tone(0.0, 0.9, note(12.0), note(12.0), 0.26, 0.30, 0.0, Swell { attack: 0.006, fade: 5.5 })
+    bell.tone(0.0, 0.25, note(40.0), note(40.0), 0.03, 0.0, 0.0, Swell { attack: 0.003, fade: 22.0 })
+    let swell = Tape.new(1.1)
+    swell.tone(0.0, 1.1, note(12.0), note(12.0), 0.20, 0.45, 0.007, Swell { attack: 0.16, hold: 0.45, fade: 4.5 })
+    let sour = Tape.new(0.5)
+    sour.tone(0.0, 0.45, note(6.0), note(4.6), 0.13, 1.1, 0.0, Swell { attack: 0.01, hold: 0.08, fade: 7.0 })
+    sour.tone(0.0, 0.45, note(7.1), note(5.4), 0.11, 1.1, 0.0, Swell { attack: 0.01, hold: 0.08, fade: 7.0 })
+    // The song's own notes gathered into a chord; calmed for good, it opens from minor into major.
+    let settled = chord([0.0, 7.0, 12.0, 15.0], 0.07, 2.2, 0.13)
+    let calmed = Tape.new(6.6)
+    let when: f64 = 0.0
+    for n in rules.LINGCOD_SONG {
+        let long: f64 = if n.beat == rules.Beat.Long { 0.62 } else { 0.27 }
+        calmed.tone(when, long + 1.3, note(n.pitch + 12.0), note(n.pitch + 12.0), 0.15, 0.3, 0.003, Swell { attack: 0.02, hold: long, fade: 3.4 })
+        calmed.tone(when, long + 1.3, note(n.pitch), note(n.pitch), 0.10, 0.7, 0.006, Swell { attack: 0.05, hold: long, fade: 4.0 })
+        when += long
+    }
+    for p in [0.0f64, 7.0, 12.0, 16.0, 19.0, 24.0] {
+        calmed.tone(when - 0.55 + p * 0.012, 3.6, note(p), note(p), 0.085, 0.3, 0.002, Swell { attack: 0.25, hold: 0.9, fade: 1.3 })
+    }
+    let coil = Tape.new(0.6)
+    coil.tone(0.0, 0.58, 52.0, 118.0, 0.34, 1.4, 0.05, Swell { attack: 0.30, hold: 0.55, fade: 20.0 })
+    coil.hiss(0.0, 0.58, 0.02, 0.10, 0.9, 1.0)
+    let bite = Tape.new(0.5)
+    bite.tone(0.0, 0.4, 150.0, 42.0, 0.5, 0.4, 0.0, Swell { attack: 0.004, fade: 9.0 })
+    bite.hiss(0.0, 0.16, 0.01, 0.30, 0.9, 0.6)
+    let breath_in = Tape.new(1.1)
+    breath_in.hiss(0.0, 1.05, 0.10, 0.45, 0.30, 1.3)
+    let breath_out = Tape.new(1.7)
+    breath_out.hiss(0.0, 1.5, 0.006, 0.05, 0.9, 0.8)
+    for i in 0..46 {
+        let at = i.to_f64() * 0.031 + breath_out.rng.next() * 0.02
+        let hz = 260.0 + breath_out.rng.next() * 620.0
+        breath_out.tone(at, 0.055, hz, hz * 1.7, 0.10 * breath_out.rng.next(), 0.0, 0.0, Swell { attack: 0.006, fade: 40.0 })
+    }
+    let down = Tape.new(1.0)
+    down.tone(0.0, 0.9, 420.0, 130.0, 0.26, 0.4, 0.01, Swell { attack: 0.02, hold: 0.3, fade: 4.0 })
+    let sea = Tape.new(8.0)
+    sea.hiss(0.0, 8.0, 0.002, 0.016, 1.5, 0.0)
+    // The last second fades into the first, so the sea comes round without a seam.
+    let tail = RATE.to_u64()
+    let end = sea.s.len() - tail
+    for i in 0..tail {
+        let k = i.to_f32() / tail.to_f32()
+        sea.s[i] = sea.s[i] * k + sea.s[end + i] * (1.0 - k)
+    }
+    sea.s.truncate(end)
+    Speaker.play(Speaker.load(sea.s, true), 0.5, 1.0, 0.0)
+    Voices {
+        hum_short: Speaker.load(hum_short.s, false)
+        hum_long: Speaker.load(hum_long.s, false)
+        bell: Speaker.load(bell.s, false)
+        swell: Speaker.load(swell.s, false)
+        sour: Speaker.load(sour.s, false)
+        settled: Speaker.load(settled, false)
+        calmed: Speaker.load(calmed.s, false)
+        coil: Speaker.load(coil.s, false)
+        bite: Speaker.load(bite.s, false)
+        breath_in: Speaker.load(breath_in.s, false)
+        breath_out: Speaker.load(breath_out.s, false)
+        down: Speaker.load(down.s, false)
+        revived: Speaker.load(chord([12.0, 19.0], 0.14, 0.8, 0.18), false)
+    }
+}
+
+/// The playing speed that lifts a sound by `pitch` semitones.
+pub fn lift(pitch: f64) -> f32 { std.f64.pow(2.0, pitch / 12.0).to_f32() }

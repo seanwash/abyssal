@@ -18,6 +18,13 @@ pub struct Fish {
     jaw: f32
     meter: f32
     eggs: u32
+    /// The note it is singing and how strongly, and how many the divers have given back.
+    note: u64
+    singing: f32
+    answered: u64
+    songs: bool
+    /// A wash of gold when a song is finished, 1 to 0.
+    pub gold: f32
 }
 
 /// The lingcod's egg mass, a pale mound among the rocks.
@@ -41,7 +48,7 @@ fn lay_eggs(home: math.Vec3) -> u32 needs { Gpu } {
 }
 
 pub fn Fish.new(l: rules.Lingcod) -> Fish needs { Gpu } {
-    let f = Fish { links: [], stroke: 0.0, sick: 1.0, flare: 0.0, relief: 0.0, jaw: 0.0, meter: 0.0, eggs: lay_eggs(to_v3(l.home)) }
+    let f = Fish { links: [], stroke: 0.0, sick: 1.0, flare: 0.0, relief: 0.0, jaw: 0.0, meter: 0.0, eggs: lay_eggs(to_v3(l.home)), note: 0, singing: 0.0, answered: 0, songs: false, gold: 0.0 }
     f.lie(l)
     f
 }
@@ -53,7 +60,18 @@ fn Fish.lie(mut f: Fish, l: rules.Lingcod) {
     for i in 0..LINKS { f.links.push(body.out(v3(0.0, 0.0, 0.85 - i.to_f32() * LINK))) }
 }
 
-pub fn Fish.step(mut f: Fish, l: rules.Lingcod, at: math.Vec3, dt: f32) {
+pub fn Fish.step(mut f: Fish, l: rules.Lingcod, songs: bool, at: math.Vec3, dt: f32) {
+    let pulse: f32 = 0.0
+    if songs {
+        if l.song.pulse(rules.LINGCOD_SONG) is .Some(p) {
+            f.note = p.0
+            pulse = p.1.to_f32()
+        }
+    }
+    f.singing += (pulse - f.singing) * (1.0 - std.f32.exp(-28.0 * dt))
+    f.answered = l.song.answered
+    f.songs = songs && !l.is_calm() && !l.busy()
+    f.gold *= std.f32.exp(-0.9 * dt)
     let speed = to_v3(l.body.vel).length()
     let charge = l.charge().to_f32()
     let lunging = l.mode is rules.Mode.Lunge { .. }
@@ -85,11 +103,13 @@ pub fn Fish.step(mut f: Fish, l: rules.Lingcod, at: math.Vec3, dt: f32) {
 }
 
 pub fn Mesh.fish(mut m: Mesh, f: Fish) {
-    let glow = rgb(0x9b5cff).scale(f.sick * 0.85).add(v3(1.0, 0.42, 0.14).scale(f.flare * 1.1)).add(v3(0.75, 0.90, 1.0).scale(f.relief * 0.9))
+    let glow = rgb(0x9b5cff).scale(f.sick * 0.85).add(v3(1.0, 0.42, 0.14).scale(f.flare * 1.1)).add(v3(0.75, 0.90, 1.0).scale(f.relief * 0.9 + f.singing * 0.55)).add(v3(1.0, 0.72, 0.30).scale(f.gold * 1.3))
     let hide = Skin { color: rgb(0x7a7148), glow, mottle: 1.0 }
     let fin = Skin { color: rgb(0x5d5433), glow: glow.scale(0.7), mottle: 0.6 }
     let ribs: Vec<Rib> = []
-    for i in 0..LINKS { ribs.push(rib(f.links[i], WIDE[i], TALL[i])) }
+    // Its gills flare with each note it sings.
+    let gills: [f32; 11] = [0.0, 0.18, 0.42, 0.22, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..LINKS { ribs.push(rib(f.links[i], WIDE[i] * (1.0 + gills[i] * f.singing), TALL[i] * (1.0 + gills[i] * f.singing * 0.4))) }
     m.tube(ribs, math.Vec3.Y, hide)
 
     // A frame at each part of the spine to hang fins on.
@@ -123,13 +143,48 @@ pub fn Mesh.fish(mut m: Mesh, f: Fish) {
     // Broad breast fins, sculling.
     let chest = along(f.links[4], f.links[2])
     for side in [-1.0f32, 1.0] {
-        let beat = std.f32.sin(f.stroke * 0.7 + side) * 0.10
+        let beat = std.f32.sin(f.stroke * 0.7 + side) * 0.10 + f.singing * 0.16
         let root = Frame { at: f.links[3], ..chest }
         m.tube([
             rib(root.out(v3(side * 0.20, -0.09, 0.05)), 0.07, 0.02), rib(root.out(v3(side * 0.34, -0.13 + beat * 0.5, -0.03)), 0.13, 0.014),
             rib(root.out(v3(side * 0.47, -0.15 + beat, -0.12)), 0.11, 0.008), rib(root.out(v3(side * 0.53, -0.15 + beat * 1.2, -0.17)), 0.03, 0.006),
         ], chest.up, fin)
     }
+}
+
+/// Its song written along both flanks from gills to tail, a dot for a tap and a bar for a hold: gold
+/// for the notes given back, bright while it sings one, and dim for those still to come.
+pub fn Mesh.fish_song(mut m: Mesh, f: Fish) {
+    if !f.songs { return }
+    let at: f32 = 1.9
+    for i in 0..rules.LINGCOD_SONG.len() {
+        let long = rules.LINGCOD_SONG[i].beat == rules.Beat.Long
+        let len: f32 = if long { 1.25 } else { 0.30 }
+        let now = i == f.note && f.singing > 0.02
+        let glow = if i < f.answered { v3(2.6, 1.55, 0.45) } else if now { v3(1.0, 2.2, 2.6).scale(0.25 + f.singing * 1.4) } else { v3(0.20, 0.24, 0.42) }
+        let size: f32 = if now { 0.032 + f.singing * 0.022 } else if i < f.answered { 0.038 } else { 0.028 }
+        for side in [-1.0f32, 1.0] {
+            let ribs: Vec<Rib> = []
+            for k in 0u32..=4 {
+                let t = k.to_f32() / 4.0
+                let round: f32 = if k == 0 || k == 4 { 0.25 } else { 1.0 }
+                ribs.push(rib(f.flank(at + len * t, side), size * round, size * round))
+            }
+            m.tube(ribs, math.Vec3.Y, Skin { color: v3(0.02, 0.02, 0.02), glow: glow.scale(2.4) })
+        }
+        at += len + 0.42
+    }
+}
+
+/// A point on its upper flank `along` links back from the nose.
+fn Fish.flank(f: Fish, along: f32, side: f32) -> math.Vec3 {
+    let i = std.num.min(along.floor().to_u64(), LINKS - 2)
+    let k = along - i.to_f32()
+    let ahead = f.links[i].sub(f.links[i + 1]).normalize_or_zero()
+    let out = math.Vec3.Y.cross(ahead).normalize_or_zero()
+    let wide = WIDE[i] + (WIDE[i + 1] - WIDE[i]) * k
+    let tall = TALL[i] + (TALL[i + 1] - TALL[i]) * k
+    f.links[i].lerp(f.links[i + 1], k).add(out.scale(side * (wide * 0.80 + 0.012))).add(v3(0.0, tall * 0.62 + 0.012, 0.0))
 }
 
 /// A level frame at `from`, looking toward `to`.

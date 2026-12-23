@@ -1,0 +1,75 @@
+/// Calming by song. Each kind of animal has its own short tune, the same every time you meet one. It
+/// pulses the tune through its body in short and long beats, and a diver near it gives the tune back
+/// by tapping and holding the action key: each press sounds the next note. Beats are judged by kind
+/// and order, never by the clock, and a lunge breaks in on a song without losing the diver's place.
+namespace rules
+
+/// How a dive's animals are calmed: with their song, or by holding the key inside a ring.
+@derive(Copy, Eq) pub enum Calming { Song, Ring }
+
+/// One note: tapped or held, and how many semitones it stands above the D below middle C's octave.
+@derive(Copy) pub struct Note { pub beat: Beat, pub pitch: f64 }
+
+/// The lingcod's song, in the rhythm of the fish itself: two beats of the gills, then a slow sweep
+/// of the breast fins it fans its eggs with, twice over.
+pub const LINGCOD_SONG: [Note; 6] = [
+    Note { beat: Beat.Short, pitch: 0.0 }, Note { beat: Beat.Short, pitch: 7.0 }, Note { beat: Beat.Long, pitch: 5.0 },
+    Note { beat: Beat.Short, pitch: 3.0 }, Note { beat: Beat.Short, pitch: 5.0 }, Note { beat: Beat.Long, pitch: 0.0 },
+]
+
+/// How far a song carries. Height counts half, since it is the hardest distance to judge.
+pub const EARSHOT: f64 = 7.0
+/// Seconds a note lasts, the gap after it, and the rest before the song comes round again.
+const SHORT: f64 = 0.20
+const LONG: f64 = 0.74
+const GAP: f64 = 0.22
+const REST: f64 = 1.4
+/// Calm for each right note, for finishing the song, and lost to a wrong note.
+const RIGHT: f64 = 0.03
+const FINISHED: f64 = 0.16
+const WRONG: f64 = 0.03
+/// Seconds after a note that the animal waits for the next before it sings again.
+const LISTENS: f64 = 2.2
+
+/// Where an animal and its divers are in its song.
+@derive(Copy) pub struct Song {
+    /// Seconds into singing what is left of it.
+    pub sung: f64 = 0.0
+    /// Notes given back so far.
+    pub answered: u64 = 0
+    /// Seconds it goes on listening.
+    pub listening: f64 = 0.0
+}
+
+fn length(n: Note) -> f64 { if n.beat == Beat.Long { LONG } else { SHORT } }
+
+/// The note it is singing now and how strongly, 0 to 1. It picks up from the diver's place, so
+/// hearing it always tells you what comes next.
+pub fn Song.pulse(s: Song, notes: [Note]) -> Option<(u64, f64)> {
+    if s.listening > 0.0 || s.sung < 0.0 { return .None }
+    let at = s.sung
+    for i in s.answered..notes.len() {
+        let long = length(notes[i])
+        if at < long { return .Some((i, std.f64.min(1.0, std.f64.min(at / 0.05, (long - at) / 0.10)))) }
+        at -= long + GAP
+        if at < 0.0 { return .None }
+    }
+    .None
+}
+
+/// Carries the singing on by `dt`, round and round, unless it is listening. `quiet` holds it back.
+fn Song.step(mut s: Song, notes: [Note], quiet: bool, dt: f64) {
+    if quiet {
+        s.sung = -0.35
+        return
+    }
+    if s.listening > 0.0 {
+        s.listening -= dt
+        if s.listening <= 0.0 { s.sung = -0.1 }
+        return
+    }
+    let round = REST
+    for i in s.answered..notes.len() { round += length(notes[i]) + GAP }
+    s.sung += dt
+    if s.sung >= round { s.sung -= round }
+}
