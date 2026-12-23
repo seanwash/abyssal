@@ -73,12 +73,21 @@ fn Beast.reward(b: Beast) -> Option<Power> {
     }
 }
 
-/// Whether it could go for a diver at `at`, which is as far as gear lets a song carry. One that
-/// strikes at nobody is no safer from afar.
-fn Beast.threatens(b: Beast, at: P3) -> bool {
+/// Whether gear lets a song carry to it from `at`, past its usual earshot: only from where it goes for
+/// a diver who has not sung. One that strikes at nobody is no safer from afar.
+fn Beast.threatens_afar(b: Beast, at: P3) -> bool {
     match b.mind {
         .Lingcod(_) => at.dist(b.home) <= LINGCOD.notice
         .Cabezon(_) => at.dist(b.home) <= CABEZON.notice && at.dist(b.body.at) < 5.0
+        .Sealion(_) => true
+    }
+}
+
+/// Whether it could get at a diver at `at`. One that does not go for singers hears them anywhere.
+fn Beast.threatens(b: Beast, at: P3) -> bool {
+    match b.mind {
+        .Lingcod(_) => at.y < b.home.y + RISES + 1.0 && at.dist(b.home) < ROAMS
+        .Cabezon(_) => true
         .Sealion(_) => true
     }
 }

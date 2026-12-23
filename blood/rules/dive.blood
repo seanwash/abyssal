@@ -77,7 +77,7 @@ pub struct Dive {
     pub wiped: f64
     /// Rolls gear. Seed it afresh for each dive, or every party finds the same.
     pub chance: Rng
-    /// The boulders near any animal, which a longer song does not carry past.
+    /// The boulders near any animal, which can keep it from a diver.
     shelters: Vec<Boulder>
     /// This step's events.
     pub events: Vec<Event>
@@ -158,6 +158,38 @@ pub fn Dive.all_calm(d: Dive) -> bool {
 pub fn Dive.away(d: Dive, me: u64, b: Beast) -> f64 {
     let to = b.body.at.less(d.divers[me].body.at)
     hyp3(to.x, to.y * 0.5, to.z)
+}
+
+/// How near an animal's home a boulder has to be to matter to `walled_off`.
+const SHELTERS: f64 = 16.0
+/// How far a boulder has to stand off the straight way between them for an animal to strike along it.
+const LANE: f64 = 0.2
+
+/// Whether the straight way from `a` to `b` is clear of `rock` for a body `r` round. One that `a`
+/// lies against is in the way only if `b` is beyond it.
+fn Boulder.clear_of(rock: Boulder, a: P3, b: P3, r: f64) -> bool {
+    let wide = rock.radius() + r
+    let tall = rock.half_height() + r
+    let from = a.less(rock.at)
+    let p = P3 { x: from.x / wide, y: from.y / tall, z: from.z / wide }
+    let along = b.less(a)
+    let q = P3 { x: along.x / wide, y: along.y / tall, z: along.z / wide }
+    if p.dot(q) >= 0.0 { return true }
+    let t = std.f64.clamp(-p.dot(q) / std.f64.max(q.dot(q), 1.0e-9), 0.0, 1.0)
+    p.plus(q.times(t)).length() >= 1.0
+}
+
+/// Whether a boulder keeps animal `b` from diver `me`, for one that goes for whoever sings to it.
+pub fn Dive.walled_off(d: Dive, me: u64, b: Beast) -> bool {
+    b.nature().follows > 0.0 && d.shelters.any({ rock => !rock.clear_of(b.body.at, d.divers[me].body.at, LANE) })
+}
+
+/// Whether animal `b` hears diver `me`. One that goes for whoever sings to it hears only a diver it
+/// could get at, so that nobody calms it from safety.
+fn Dive.heard_by(d: Dive, me: u64, b: Beast) -> bool {
+    let far = d.away(me, b)
+    if !b.threatens(d.divers[me].body.at) || d.walled_off(me, b) { return false }
+    far < b.nature().earshot || far < d.divers[me].reach(b.nature().earshot) && d.hears_afar(me, b)
 }
 
 /// The animal nearest diver `me`, calm or not, of those that can be seen.
