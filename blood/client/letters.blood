@@ -7,9 +7,9 @@ const EM: f32 = 48.0
 const SPREAD: f32 = 6.0
 const SHEET: u64 = 1024
 const FIRST: u32 = 32
-/// Characters past ASCII the game writes with: · – — ’ …
-const EXTRA: [u32; 5] = [0xB7, 0x2013, 0x2014, 0x2019, 0x2026]
-const COUNT: u64 = 100
+/// Characters past ASCII the game writes with: · – — ’ … μ ×
+const EXTRA: [u32; 7] = [0xB7, 0x2013, 0x2014, 0x2019, 0x2026, 0x3BC, 0xD7]
+const COUNT: u64 = 102
 
 @derive(Copy) pub enum Face { Roman, Italic }
 
@@ -29,7 +29,7 @@ pub struct Letters { roman: Vec<Glyph>, italic: Vec<Glyph>, pub sheet: u32 }
 
 fn slot(c: u32) -> u64 {
     if c >= FIRST && c < 127 { return (c - FIRST).to_u64() }
-    for i in 0u64..5 { if EXTRA[i] == c { return 95 + i } }
+    for i in 0..EXTRA.len() { if EXTRA[i] == c { return 95 + i } }
     0
 }
 

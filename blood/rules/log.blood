@@ -1,0 +1,130 @@
+/// A party's log: every find it has brought back and whose song each diver knows. It is what the
+/// station's shelf shows, and all that a party keeps from one evening to the next.
+namespace rules
+
+/// A find brought back: who by, and on which of the party's trips, counting from 1.
+pub struct Find { pub item: Item, pub by: Vec<str>, pub trip: u32 }
+
+/// That diver `who` has finished the song of this kind of animal.
+struct Known { who: str, kind: str }
+
+/// How the log is kept: not at all when you dive alone, or in the server's file.
+@derive(Copy, Eq) pub enum Kept { Nowhere, Saved, Failed }
+
+pub struct Log {
+    pub finds: Vec<Find>
+    pub trips: u32
+    known: Vec<Known>
+    /// Lines a newer game wrote, kept for it.
+    strange: Vec<str>
+    /// Counts changes, so the server knows when to save it and tell the divers.
+    pub version: u32
+    /// How many of the finds the last trip brought, and whose trip it was.
+    fresh: u64
+    climber: u64
+    pub kept: Kept
+}
+
+pub fn Log.new() -> Log { Log { finds: [], trips: 0, known: [], strange: [], version: 1, fresh: 0, climber: 0, kept: .Nowhere } }
+
+/// Whether the party has this for good, so the reef no longer does.
+fn Log.done_with(l: Log, item: Item) -> bool {
+    if !item.once() { return false }
+    for f in l.finds { if f.item == item { return true } }
+    false
+}
+
+/// Writes in what the diver in seat `climber` brought up.
+fn Log.take(mut l: Log, move finds: Vec<Find>, climber: u64) {
+    l.trips += 1
+    l.version += 1
+    l.fresh = finds.len()
+    l.climber = climber
+    for f in move finds { l.finds.push(move f) }
+}
+
+fn Log.knows(l: Log, who: str, kind: str) -> bool {
+    for k in l.known { if k.who == who && k.kind == kind { return true } }
+    false
+}
+
+fn Log.learn(mut l: Log, who: str, kind: str) {
+    if l.knows(who, kind) { return }
+    l.known.push(Known { who: who.clone(), kind: kind.clone() })
+    l.version += 1
+}
+
+const TITLE: str = "abyssal log 1"
+
+/// The log as the text its file holds, a line to each thing.
+pub fn Log.write(l: Log) -> str {
+    let out = "$TITLE\ntrips ${l.trips}\n"
+    for f in l.finds {
+        out.push("find ${f.item.name()} ${f.trip}")
+        for who in f.by { out.push(" $who") }
+        out.push("\n")
+    }
+    for k in l.known { out.push("knows ${k.who} ${k.kind}\n") }
+    for line in l.strange { out.push("$line\n") }
+    out
+}
+
+fn count_of(word: str) -> Option<u32> { try { .Some((std.num.parse_u64(word)?).to_u32()) } catch { _ => .None } }
+
+/// The log in `text`, or nothing if it is not a whole one.
+pub fn Log.read(text: str) -> Option<Log> {
+    let l = Log.new()
+    let titled = false
+    if !text.ends_with("\n") { return .None }
+    for line in text.split("\n") {
+        if !titled {
+            if line != TITLE { return .None }
+            titled = true
+            continue
+        }
+        if line.len() == 0 { continue }
+        let words = line.split(" ")
+        if words[0] == "trips" && words.len() == 2 {
+            l.trips = count_of(words[1])?
+        } else if words[0] == "find" && words.len() > 3 && Item.from_name(words[1]) is .Some(item) {
+            let by: Vec<str> = []
+            for i in 3..words.len() { by.push(words[i].clone()) }
+            l.finds.push(Find { item, by, trip: count_of(words[2])? })
+        } else if words[0] == "knows" && words.len() == 3 {
+            l.learn(words[1], words[2])
+        } else {
+            l.strange.push(line.clone())
+        }
+    }
+    .Some(l)
+}
+
+/// One kind of find on the shelf: how many, since which trip, and whose.
+@derive(Copy) pub struct Entry { pub item: Item, pub count: u64, pub trip: u32, pub yours: bool, pub theirs: bool }
+
+/// The log as one diver's screen shows it.
+pub struct Shelf {
+    pub entries: Vec<Entry>
+    pub trips: u32
+    /// What the last trip brought, and whether it was yours.
+    pub fresh: Vec<Item>
+    pub yours: bool
+    pub kept: Kept
+}
+
+pub fn Dive.shelf(d: Dive, seat: u64) -> Shelf {
+    let l = d.log
+    let s = Shelf { entries: [], trips: l.trips, fresh: [], yours: l.climber == seat, kept: l.kept }
+    for item in Item.values() {
+        let e = Entry { item, count: 0, trip: 0, yours: false, theirs: false }
+        for f in l.finds {
+            if f.item != item { continue }
+            if e.count == 0 { e.trip = f.trip }
+            e.count += 1
+            for who in f.by { if who == d.who[seat] { e.yours = true } else { e.theirs = true } }
+        }
+        if e.count > 0 { s.entries.push(e) }
+    }
+    for i in l.finds.len() - l.fresh..l.finds.len() { s.fresh.push(l.finds[i].item) }
+    s
+}

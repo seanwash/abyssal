@@ -3,7 +3,7 @@
 namespace rules
 
 /// Bumped when messages change, so an old page is told to reload instead of misreading.
-pub const WIRE: u8 = 2
+pub const WIRE: u8 = 3
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
@@ -48,7 +48,7 @@ fn Pen.beast(mut p: Pen, b: Beast) {
     p.body(b.body)
     for x in [b.pitch, b.meter, b.cooldown, b.song.sung, b.song.listening] { p.num(x) }
     p.byte(b.song.answered.to_u8())
-    p.byte(if b.calm { 1 } else { 0 })
+    p.byte((if b.calm { 1u8 } else { 0 }) + (if b.known[0] { 2u8 } else { 0 }) + (if b.known[1] { 4u8 } else { 0 }))
     p.byte(match b.prey { .Some(i) => i.to_u8(), .None => NO_ONE })
     b.mind.write(mut p)
 }
@@ -63,12 +63,62 @@ fn Pen.event(mut p: Pen, e: Event) {
         .Again => [6, 0, 0, 0]
         .Played { beast, by, note, right } => [if right { 7 } else { 8 }, by, beast, note]
         .Sung { beast, by } => [9, by, beast, 0]
+        .Bagged { by, find } => [10, by, find, 0]
+        .Left { find } => [11, 0, find, 0]
+        .Returned { who } => [12, who, 0, 0]
+        .Climbed { who, finds } => [13, who, finds, 0]
+        .Dived { who } => [14, who, 0, 0]
+        .Passed { line } => [15, 0, line, 0]
+        .Evening => [16, 0, 0, 0]
     }
     for x in row { p.byte(x.to_u8()) }
 }
 
-/// The dive as the browser in seat `seat` needs it, with the last of its steps the server has used.
-pub fn Dive.write(d: Dive, seat: u64, used: u32) -> Vec<u8> {
+/// A find as it lies now. Only one an animal left can be anywhere but the spot both sides know.
+fn Pen.loot(mut p: Pen, l: Loot) {
+    p.byte(match l.lot { .Away => 0, .Lying => 1, .Bagged { by } => 2 + by.to_u8() })
+    p.byte((l.work * 255.0).to_u8())
+    if l.from.is_some() { p.p3(l.at) }
+}
+fn read_loot(mut r: std.bytes.Reader, mut l: Loot) -> Option<()> {
+    let lot = r.u8()?
+    l.lot = if lot == 0 { .Away } else if lot == 1 { .Lying } else { .Bagged { by: (lot - 2).to_u64() } }
+    l.work = r.u8()?.to_f64() / 255.0
+    if l.from.is_some() { l.at = read_p3(mut r)? }
+    .Some(())
+}
+
+fn Pen.shelf(mut p: Pen, s: Shelf) {
+    p.out.push_u32_le(s.trips)
+    p.byte((if s.yours { 1u8 } else { 0 }) + (match s.kept { .Nowhere => 0u8, .Saved => 2, .Failed => 4 }))
+    p.byte(s.fresh.len().to_u8())
+    for i in s.fresh { p.byte(i.tag().to_u8()) }
+    p.byte(s.entries.len().to_u8())
+    for e in s.entries {
+        p.byte(e.item.tag().to_u8())
+        p.byte(std.num.min(e.count, 255).to_u8())
+        p.out.push_u32_le(e.trip)
+        p.byte((if e.yours { 1u8 } else { 0 }) + (if e.theirs { 2u8 } else { 0 }))
+    }
+}
+fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
+    let trips = r.u32_le()?
+    let flags = r.u8()?
+    let s = Shelf { trips, yours: flags & 1 != 0, kept: if flags & 2 != 0 { .Saved } else if flags & 4 != 0 { .Failed } else { .Nowhere }, fresh: [], entries: [] }
+    for _i in 0..r.u8()? { s.fresh.push(Item.at(r.u8()?.to_u64())?) }
+    for _i in 0..r.u8()? {
+        let item = Item.at(r.u8()?.to_u64())?
+        let count = r.u8()?.to_u64()
+        let trip = r.u32_le()?
+        let whose = r.u8()?
+        s.entries.push(Entry { item, count, trip, yours: whose & 1 != 0, theirs: whose & 2 != 0 })
+    }
+    .Some(s)
+}
+
+/// The dive as the browser in seat `seat` needs it, with the last of its steps the server has used,
+/// and the party's shelf when that has changed.
+pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
     let p = Pen { out: [] }
     p.byte(WIRE)
     p.byte(seat.to_u8())
@@ -77,7 +127,7 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32) -> Vec<u8> {
     p.num(d.wiped)
     for i in 0u64..2 {
         let v = d.divers[i]
-        p.byte((if v.here { 1u8 } else { 0 }) + (if v.down { 2u8 } else { 0 }) + (if v.stroke.act { 4u8 } else { 0 }))
+        p.byte((if v.here { 1u8 } else { 0 }) + (if v.down { 2u8 } else { 0 }) + (if v.stroke.act { 4u8 } else { 0 }) + (if v.aboard { 8u8 } else { 0 }))
         p.body(v.body)
         p.p3(P3 { x: v.stroke.x, y: v.stroke.y, z: v.stroke.z })
         p.num(v.air)
@@ -86,13 +136,18 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32) -> Vec<u8> {
     p.byte(if d.calming == Calming.Song { 0 } else { 1 })
     p.byte(d.beasts.len().to_u8())
     for b in d.beasts { p.beast(b) }
+    p.byte(d.line.to_u8())
+    p.byte(d.haul.len().to_u8())
+    for l in d.haul { p.loot(l) }
     p.byte(d.events.len().to_u8())
     for i in 0..d.events.len() { p.event(d.events[i]) }
+    p.byte(if shelf { 1 } else { 0 })
+    if shelf { p.shelf(d.shelf(seat)) }
     p.out
 }
 
 /// What came with a dive read from the server.
-@derive(Copy) pub struct Told { pub seat: u64, pub used: u32 }
+pub struct Told { pub seat: u64, pub used: u32, pub shelf: Option<Shelf> }
 
 fn read_num(mut r: std.bytes.Reader) -> Option<f64> { .Some(std.f32.from_bits(r.u32_le()?).to_f64()) }
 fn read_p3(mut r: std.bytes.Reader) -> Option<P3> { .Some(P3 { x: read_num(mut r)?, y: read_num(mut r)?, z: read_num(mut r)? }) }
@@ -105,7 +160,9 @@ fn read_beast(mut r: std.bytes.Reader, mut b: Beast) -> Option<()> {
     b.meter = read_num(mut r)?
     b.cooldown = read_num(mut r)?
     b.song = Song { sung: read_num(mut r)?, listening: read_num(mut r)?, answered: r.u8()?.to_u64() }
-    b.calm = r.u8()? == 1
+    let flags = r.u8()?
+    b.calm = flags & 1 != 0
+    b.known = [flags & 2 != 0, flags & 4 != 0]
     let prey = r.u8()?
     b.prey = if prey < 2 { .Some(prey.to_u64()) } else { .None }
     b.mind = read_mind(mut r, b.body.at)?
@@ -126,7 +183,7 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
         let body = read_body(mut r)?
         let s = read_p3(mut r)?
         d.divers[i] = Diver {
-            here: flags & 1 != 0, down: flags & 2 != 0, body
+            here: flags & 1 != 0, down: flags & 2 != 0, aboard: flags & 8 != 0, body
             stroke: Stroke { x: s.x, y: s.y, z: s.z, act: flags & 4 != 0 }
             air: read_num(mut r)?, revive: read_num(mut r)?
         }
@@ -134,6 +191,9 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
     d.calming = if r.u8()? == 0 { Calming.Song } else { Calming.Ring }
     if r.u8()?.to_u64() != d.beasts.len() { return .None }
     for b in mut d.beasts { read_beast(mut r, mut b)? }
+    d.line = r.u8()?.to_u64()
+    if r.u8()?.to_u64() != d.haul.len() { return .None }
+    for l in mut d.haul { read_loot(mut r, mut l)? }
     d.events.clear()
     for _i in 0..r.u8()? {
         let kind = r.u8()?
@@ -148,7 +208,15 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 5 { Event.Wiped }
             else if kind == 7 || kind == 8 { Event.Played { beast, by: who, note, right: kind == 7 } }
             else if kind == 9 { Event.Sung { beast, by: who } }
+            else if kind == 10 { Event.Bagged { by: who, find: beast } }
+            else if kind == 11 { Event.Left { find: beast } }
+            else if kind == 12 { Event.Returned { who } }
+            else if kind == 13 { Event.Climbed { who, finds: beast } }
+            else if kind == 14 { Event.Dived { who } }
+            else if kind == 15 { Event.Passed { line: beast } }
+            else if kind == 16 { Event.Evening }
             else { Event.Again })
     }
-    .Some(Told { seat, used })
+    let shelf = if r.u8()? == 1 { Option<Shelf>.Some(read_shelf(mut r)?) } else { Option<Shelf>.None }
+    .Some(Told { seat, used, shelf: move shelf })
 }

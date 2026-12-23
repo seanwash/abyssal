@@ -76,9 +76,9 @@ pub fn fight(reef: u64, dive: u64, ask: [f64], mut out: [f64]) {
 @export("parity_dive")
 pub fn dive(reef: u64) -> u64 {
     std.hot.with_box<rules.Reef, u64>(reef, { r =>
-        let d = rules.Dive.new(r, rules.Calming.Ring)
-        d.join(0)
-        d.join(1)
+        let d = rules.Dive.new(r, rules.Calming.Ring, rules.Log.new())
+        d.join(r, 0)
+        d.join(r, 1)
         std.hot.box_new<rules.Dive>(d)
     })
 }

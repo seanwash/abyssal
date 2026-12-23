@@ -18,6 +18,9 @@ struct Game {
     voices: Voices
     dive: rules.Dive
     line: Line
+    /// What the party has logged, and the screen that shows it.
+    shelf: rules.Shelf
+    desk: Desk
     /// The seat you dive in.
     me: u64
     /// Bodies as they were a step ago, to draw between, as `Dive.bodies` lists them.
@@ -63,8 +66,8 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker 
     let areas = rules.areas()
     let scenery = Scenery.build(reef)
     let forest = Forest.grow(reef.kelp)
-    let dive = rules.Dive.new(reef, if (option(asked, "calm") ?? "") == "ring" { rules.Calming.Ring } else { rules.Calming.Song })
-    dive.join(0)
+    let dive = rules.Dive.new(reef, if (option(asked, "calm") ?? "") == "ring" { rules.Calming.Ring } else { rules.Calming.Song }, rules.Log.new())
+    dive.join(reef, 0)
     if option(asked, "at") is .Some(place) {
         let n: Vec<f64> = []
         for part in place.split(",") { n.push(std.num.parse_f64(part) ?? 0.0) }
@@ -81,6 +84,8 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker 
         mood: Mood.of(areas[rules.area_at(areas, start.at.x, start.at.z)].water)
         creatures: each_creature(dive)
         was: dive.bodies()
+        shelf: dive.shelf(0)
+        desk: Desk {}
         reef, areas, scenery, forest, dive, view
         line: Line.new(if option(asked, "at").is_some() { "" } else { option(asked, "party") ?? "" })
         me: 0
@@ -126,6 +131,7 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Speaker } {
     let fresh = !g.line.open
     let .Some(told) = g.dive.read(bytes) else { return }
     g.me = told.seat
+    if told.shelf is .Some(s) { g.shelf = s.clone() }
     g.line.settle(mut g.dive, g.reef, told, if fresh { g.dive.divers[g.me].body } else { before.body })
     if fresh {
         g.was[g.me] = g.dive.divers[g.me].body
@@ -195,16 +201,21 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
                 g.dive.swap_calming()
                 g.tell_calming()
             }
-            if g.keys.again && g.dive.all_calm() {
-                g.dive.restart(true)
-                g.hear()
-            }
             g.dive.step_alone(g.reef, g.me, stroke)
+            if g.keys.again { g.dive.renew(g.reef) }
+            // Without a server, the shelf is read straight from the dive's own log.
+            for e in g.dive.events { if e is .Climbed { .. } { g.shelf = g.dive.shelf(g.me) } }
             g.hear()
         }
         g.keys.again = false
         g.keys.swap = false
     }
+    if g.dive.divers[g.me].aboard {
+        if g.desk.step(g.shelf, g.keys.turn, dt) { Speaker.play(g.voices.logged, 0.9, 1.0, 0.0) }
+    } else {
+        g.desk = Desk {}
+    }
+    g.keys.turn = 0
     g.hurt = std.f32.max(g.hurt - dt * 1.6, 0.0)
     g.listen()
 }
@@ -253,6 +264,7 @@ fn Game.listen(mut g: Game) needs { Speaker } {
 
 /// Turns what happened in the last step into words and effects.
 fn Game.hear(mut g: Game) needs { Speaker } {
+    let lost = false
     for i in 0..g.dive.events.len() {
         let e = g.dive.events[i]
         match e {
@@ -267,7 +279,6 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 Speaker.play(g.voices.sour, if by == g.me { 0.8 } else { 0.3 }, 1.0, 0.0)
             }
             .Sung { beast, by } => {
-                if by == g.me { g.creatures[beast].learned = true }
                 g.creatures[beast].health.gold = 1.0
                 if !g.dive.beasts[beast].calm {
                     Speaker.play(g.voices.settled, 0.9, 1.0, 0.0)
@@ -287,7 +298,30 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 Speaker.play(g.voices.revived, 1.0, 1.0, 0.0)
                 g.hud.tell(if who == g.me { "Your buddy brought you back." } else { "Your buddy breathes again." }, PAPER, 3.0)
             }
-            .Wiped => g.hud.tell("Everyone is out of air. You start again at McAbee Fork.", ALARM, 4.0)
+            .Wiped => {
+                let place = rules.STATIONS[g.dive.line].name.clone()
+                g.hud.tell(if lost { "Everyone is out of air. You start again at $place, and your bag’s finds are back on the reef." } else { "Everyone is out of air. You start again at $place." }, ALARM, 4.0)
+            }
+            .Bagged { by, find } => {
+                let facts = g.dive.haul[find].item.facts()
+                Speaker.play(if facts.pry { g.voices.pried } else { g.voices.bagged }, if by == g.me { 0.9 } else { 0.4 }, 1.0, 0.0)
+                g.hud.tell(if by == g.me { "In your bag: ${facts.name}" } else { "Your buddy bagged: ${facts.name}" }, rank_ink(facts.rank), 3.0)
+            }
+            .Left { .. } => {}
+            .Returned { who } => if who == g.me { lost = true }
+            .Climbed { who, finds } => {
+                Speaker.play(g.voices.climbed, if who == g.me { 0.9 } else { 0.3 }, 1.0, 0.0)
+                g.desk.climbed_out(g.shelf, who == g.me)
+                if who != g.me { g.hud.tell(if finds == 0 { "Your buddy climbed out." } else { "Your buddy climbed out and logged $finds." }, PAPER, 3.0) }
+            }
+            .Dived { who } => if who == g.me {
+                g.was = g.dive.bodies()
+                g.focus = to_v3(g.dive.divers[g.me].body.at)
+            } else {
+                g.hud.tell("Your buddy is diving again.", PAPER, 3.0)
+            }
+            .Passed { line } => g.hud.tell("${rules.STATIONS[line].name}: from here on, you start again at this line.", PAPER, 4.0)
+            .Evening => g.hud.tell("A new evening. The animals are sick again, and the reef has more to find.", PAPER, 5.0)
             .Again => {
                 g.was = g.dive.bodies()
                 g.focus = to_v3(g.dive.divers[g.me].body.at)
@@ -342,7 +376,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let lamps = [Lamp.OFF, Lamp.OFF]
     for i in 0u64..2 {
         let d = g.dive.divers[i]
-        if !d.here { continue }
+        if !d.here || d.aboard { continue }
         let vel = to_v3(bodies[i].vel)
         let drive = rules.hyp3(d.stroke.x, d.stroke.y * 0.7, d.stroke.z).to_f32()
         let acting = (d.stroke.act || g.poses[i].glow > 0.1) && !(g.dive.target(i) is rules.Target.Nothing)
@@ -367,6 +401,23 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         g.creatures[i].step(b, g.dive.calming == rules.Calming.Song, beasts[i], dt)
         g.flesh.creature(g.creatures[i])
     }
+    let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
+    let named: Vec<u64> = []
+    for i in 0..g.dive.haul.len() {
+        let l = g.dive.haul[i]
+        if l.lot != rules.Lot.Lying || !camera.sees(to_v3(l.at), 0.6) { continue }
+        g.flesh.find(l, i, aimed == .Some(i), clock.to_f32())
+        let lit: f64 = if g.keys.names { 9.0 } else { 4.5 }
+        for k in 0u64..2 {
+            if !g.dive.divers[k].swimming() || bodies[k].at.dist(l.at) > lit { continue }
+            named.push(i)
+            break
+        }
+    }
+    for s in rules.STATIONS {
+        let top = to_v3(s.at.at_height(0.0))
+        if camera.sees(top.add(v3(0.0, -4.0, 0.0)), 6.0) { g.flesh.station_line(top, g.reef.floor_at(s.at).y.to_f32(), clock.to_f32()) }
+    }
     // The one your key reaches, or else the nearest.
     let near: Option<u64> = match g.dive.target(g.me) {
         .Calm { beast } => .Some(beast)
@@ -385,17 +436,21 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         clock: clock.to_f32()
         diver: at
         beast: match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) }
-        buddy: if g.dive.divers[other].here { .Some(to_v3(bodies[other].at)) } else { .None }
+        buddy: if g.dive.divers[other].here && !g.dive.divers[other].aboard { .Some(to_v3(bodies[other].at)) } else { .None }
         buddy_lamp: lamps[other]
         mood: g.mood
         hurt: g.hurt
     }, g.reef, mut g.scenery, g.forest, g.plankton, g.bubbles, g.creatures, w, h)
+    if g.dive.divers[g.me].aboard {
+        g.hud.draw_station(g.dive, g.me, g.shelf, g.desk, g.line.party.len() > 0, dt, w, h, dot, mut g.view.globals)
+        return
+    }
     let song: Option<Singing> = match g.singing_to() {
         .Some(i) => .Some(g.score(i))
         .None => .None
     }
     let spoken: Option<Near> = match near {
-        .Some(i) if g.dive.away(g.me, g.dive.beasts[i]) < rules.EARSHOT + 1.0 => .Some(Near { beast: i, words: words_of(g.dive.beasts[i]), learned: g.creatures[i].learned })
+        .Some(i) if g.dive.away(g.me, g.dive.beasts[i]) < rules.EARSHOT + 1.0 => .Some(Near { beast: i, words: words_of(g.dive.beasts[i]), learned: g.dive.beasts[i].known[g.me] })
         _ => .None
     }
     g.hud.draw(g.dive, Reading {
@@ -409,7 +464,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if !g.line.open && g.line.party.len() > 0 { "Diving alone: no line to the surface" } else { "" }
         link: if g.dive.calming == rules.Calming.Song { "Calming by song · [T] for the ring" } else { "Calming by the ring · [T] for the song" }
         divers: [to_v3(bodies[0].at), to_v3(bodies[1].at)]
-        beasts
+        beasts, named, aimed
     }, dt, w, h, dot, mut g.view.globals)
 }
 
@@ -424,7 +479,7 @@ fn Game.score(g: Game, i: u64) -> Singing {
         pulse: b.song.pulse(notes)
         growing: g.taps.growing()
         busy: b.busy()
-        learned: g.creatures[i].learned
+        learned: b.known[g.me]
     }
 }
 

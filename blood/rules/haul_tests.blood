@@ -1,0 +1,174 @@
+/// What a party can count on keeping, and what it can lose.
+namespace rules
+
+const A: str = "diver-a"
+const B: str = "diver-b"
+
+fn evening(reef: Reef) -> Dive {
+    let d = Dive.new(reef, Calming.Song, Log.new())
+    d.seat(reef, 0, A)
+    d.seat(reef, 1, B)
+    d
+}
+
+/// Puts diver `i` on the first `item` still lying on the reef. Returns its place in the haul.
+fn Dive.beside(mut d: Dive, i: u64, item: Item) -> u64 {
+    for k in 0..d.haul.len() {
+        if d.haul[k].item != item || d.haul[k].lot != Lot.Lying { continue }
+        d.divers[i].body.at = d.haul[k].at.plus(P3 { x: 0.3, y: 0.4, z: 0.0 })
+        return k
+    }
+    999
+}
+
+/// Holds the key for `seconds`, for each diver who is to.
+fn Dive.hold_key(mut d: Dive, reef: Reef, who: [bool; 2], seconds: f64) {
+    for _i in 0..(seconds / DT).to_u64() {
+        for i in 0u64..2 { d.divers[i].stroke = Stroke { act: who[i] } }
+        d.fight(reef, DT)
+    }
+    for i in 0u64..2 { d.divers[i].stroke = Stroke {} }
+}
+
+/// Diver `i` presses the key once at the top of the first station's line.
+fn Dive.climb_out(mut d: Dive, reef: Reef, i: u64) {
+    d.divers[i].body.at = STATIONS[0].at.at_height(-1.0)
+    d.divers[i].stroke = Stroke { beat: Beat.Short }
+    d.fight(reef, DT)
+    d.divers[i].stroke = Stroke {}
+}
+
+test "a bagged find is logged only once its diver climbs out" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let k = d.beside(0, .SeaLemon)
+    d.hold_key(reef, [true, false], 0.6)
+    assert d.haul[k].lot == Lot.Bagged { by: 0 }
+    assert d.log.finds.len() == 0
+    d.climb_out(reef, 0)
+    assert d.divers[0].aboard
+    assert d.log.finds.len() == 1
+    assert d.log.finds[0].item == Item.SeaLemon
+    assert d.log.finds[0].by.len() == 1
+    assert d.bag(0).len() == 0
+}
+
+test "a bag holds six finds" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    for item in [Item.UrchinTest, Item.SeaLemon, Item.WolfEel, Item.AbaloneShell, Item.NitrateBarren, Item.BloomSample, Item.TurbanSnail] {
+        d.beside(0, item)
+        d.hold_key(reef, [true, false], 0.6)
+    }
+    assert d.bag(0).len() == 6
+}
+
+test "running out of air with everyone down puts bagged finds back where they lay" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let k = d.beside(0, .SeaLemon)
+    let lay = d.haul[k].at
+    d.hold_key(reef, [true, false], 0.6)
+    for i in 0u64..2 { d.divers[i].air = 0.0 }
+    d.hold_key(reef, [false, false], WIPE_RESET + 0.5)
+    assert d.divers[0].swimming()
+    assert d.haul[k].lot == Lot.Lying
+    assert d.haul[k].at.dist(lay) < 0.001
+}
+
+test "a diver at the station does not start again when their buddy runs out of air" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.climb_out(reef, 0)
+    d.divers[1].air = 0.0
+    d.hold_key(reef, [false, false], WIPE_RESET + 0.5)
+    assert d.divers[0].aboard
+    assert d.divers[1].swimming()
+}
+
+test "a leaving diver's unlogged finds go back to the reef" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let k = d.beside(1, .SeaLemon)
+    d.hold_key(reef, [false, true], 0.6)
+    d.leave(1)
+    assert d.haul[k].lot == Lot.Lying
+}
+
+test "the ammonite comes loose only while both divers hold the key, and is found once" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let k = d.beside(0, .Ammonite)
+    d.beside(1, .Ammonite)
+    d.hold_key(reef, [true, false], 5.0)
+    assert d.haul[k].lot == Lot.Lying
+    d.hold_key(reef, [true, true], 2.6)
+    assert d.haul[k].lot == Lot.Bagged { by: 0 }
+    d.climb_out(reef, 0)
+    assert d.log.finds[0].by.len() == 2
+    d.climb_out(reef, 1)
+    for b in mut d.beasts { b.calm = true }
+    d.renew(reef)
+    assert d.beside(0, .Ammonite) == 999
+}
+
+test "a new evening waits until everyone is out of the water, then brings specimens back" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    for item in [Item.SeaLemon] {
+        d.beside(0, item)
+        d.hold_key(reef, [true, false], 0.6)
+    }
+    d.climb_out(reef, 0)
+    for b in mut d.beasts { b.calm = true }
+    d.renew(reef)
+    assert d.all_calm()
+    d.climb_out(reef, 1)
+    d.renew(reef)
+    assert !d.all_calm()
+    assert d.beside(0, .SeaLemon) != 999
+}
+
+test "a diver can reach every find on the reef, and none is inside a boulder" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    for l in d.haul {
+        if l.lot != Lot.Lying { continue }
+        for i in reef.rocks.near(l.at.x, l.at.z) {
+            let rock = reef.boulders[i.to_u64()]
+            let off = l.at.less(rock.at)
+            assert hyp3(off.x / rock.radius(), off.y / rock.half_height(), off.z / rock.radius()) > 1.0
+        }
+        let nearest: f64 = 1.0e9
+        for k in 0..24 {
+            let turn = k.to_f64() * 0.2618
+            let at = l.at.plus(P3 { x: std.f64.cos(turn) * 0.9, y: 0.8, z: std.f64.sin(turn) * 0.9 })
+            let body = Body { at, vel: P3.ZERO, yaw: 0.0 }
+            collide(reef, mut body, DIVER, at)
+            nearest = std.f64.min(nearest, body.at.dist(l.at))
+        }
+        assert nearest < FIND_REACH - 0.3
+    }
+}
+
+test "a log reads back what it wrote, and keeps lines from a newer game" {
+    let l = Log.new()
+    l.take([Find { item: .Ammonite, by: [A.clone(), B.clone()], trip: 1 }, Find { item: .UrchinTest, by: [A.clone()], trip: 1 }], 0)
+    l.learn(A, "lingcod")
+    let text = "${l.write()}find moon_jelly 3 diver-a\n"
+    let back = Log.read(text) ?? Log.new()
+    assert back.write() == text
+    assert back.finds.len() == 2
+    assert back.knows(A, "lingcod")
+    assert !back.knows(B, "lingcod")
+    assert back.done_with(.Ammonite)
+    assert !back.done_with(.UrchinTest)
+}
+
+test "a log that is empty, cut short or something else is refused" {
+    let whole = Log.new().write()
+    assert Log.read("").is_none()
+    assert Log.read(whole[..whole.len() - 1].clone()).is_none()
+    assert Log.read("{}\n").is_none()
+    assert Log.read(whole).is_some()
+}

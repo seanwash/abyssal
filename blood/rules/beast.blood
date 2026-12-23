@@ -38,6 +38,8 @@ const AGAIN: f64 = 1.0
     pub prey: Option<u64> = Option<u64>.None
     pub tended: bool = false
     pub song: Song = Song {}
+    /// Whether each diver knows its song.
+    pub known: [bool; 2] = [false, false]
     /// Who is holding the ring's key on it while it is busy.
     held_by: Option<u64> = Option<u64>.None
     /// Seconds it has been busy, and when holding on next costs calm.
@@ -142,10 +144,24 @@ fn Beast.share(b: Beast, by: u64) -> f64 {
     if drawn { DRAW } else { 1.0 }
 }
 
+/// The same animal as it was before anyone came, to divers who still know its song.
+fn Beast.anew(b: Beast) -> Beast { Beast { known: b.known, ..b.fresh() } }
+
 fn Dive.calm_for_good(mut d: Dive, i: u64, by: u64) {
     d.beasts[i].calm = true
     d.beasts[i].prey = .None
     d.events.push(Event.Calmed { beast: i, by })
+    d.leave_find(i)
+}
+
+/// Whoever played a note of animal `i`'s song has learned it, and knows it from others of its kind.
+fn Dive.teach(mut d: Dive, i: u64, players: [bool; 2]) {
+    let kind = d.beasts[i].kind()
+    for who in 0u64..2 {
+        if !players[who] { continue }
+        d.log.learn(d.who[who], kind)
+        for b in mut d.beasts { if b.kind() == kind { b.known[who] = true } }
+    }
 }
 
 /// Diver `by` holds the ring's key on animal `i` for a step.
@@ -178,6 +194,8 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     let share = b.share(by)
     let calm = RIGHT * share
     b.song.answered = at + 1
+    b.song.players[by] = true
+    let players = b.song.players
     if at + 1 == notes.len() {
         calm += FINISHED * share
         b.song = Song { listening: 1.6 }
@@ -188,6 +206,7 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     let done = b.meter >= 0.9999
     if done { b.meter = 1.0 }
     d.beasts[i] = b
+    if at + 1 == notes.len() { d.teach(i, players) }
     if done { d.calm_for_good(i, by) }
 }
 

@@ -35,6 +35,8 @@ const LISTENS: f64 = 2.2
     pub answered: u64 = 0
     /// Seconds it goes on listening.
     pub listening: f64 = 0.0
+    /// Who has played a note of it this time round.
+    players: [bool; 2] = [false, false]
 }
 
 fn length(n: Note) -> f64 { if n.beat == Beat.Long { LONG } else { SHORT } }

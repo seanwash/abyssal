@@ -1,0 +1,130 @@
+/// Everything a diver can bring back. To add one, give it a line in `Item`, its facts below, and its
+/// look in `client/finds.blood`; the compiler names whichever is missing. Then put it somewhere: on
+/// the reef in `spots`, or in `Beast.leaves` for what an animal leaves once it is calm.
+namespace rules
+
+/// A find's rank, which colours its name the way Diablo colours an item's quality.
+@derive(Copy, Eq) pub enum Rank { Specimen, Sample, Fossil, Evidence }
+
+/// Saves hold these by name, so renaming one loses it from every shelf it is on.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Item {
+    UrchinTest,
+    OpalescentNudibranch,
+    SeaLemon,
+    WolfEel,
+    TurbanSnail,
+    AbaloneShell,
+    SunflowerStar,
+    BloomSample,
+    NitrateBarren,
+    NitrateAnchovy1,
+    NitrateAnchovy2,
+    NitrateAnchovy3,
+    LingcodSwab,
+    Ammonite,
+}
+
+pub struct Facts {
+    pub latin: str
+    pub name: str
+    pub rank: Rank
+    /// Both divers have to work it loose together.
+    pub pry: bool = false
+    /// What the station's shelf says of it.
+    pub note: str
+}
+
+pub fn Item.facts(i: Item) -> Facts {
+    match i {
+        .UrchinTest => Facts {
+            latin: "Strongylocentrotus purpuratus", name: "Purple urchin test", rank: .Specimen
+            note: "The bare shell of a purple urchin. Whole barrens of them can mow a kelp forest down to rock."
+        }
+        .OpalescentNudibranch => Facts {
+            latin: "Hermissenda opalescens", name: "Opalescent nudibranch", rank: .Specimen
+            note: "A sea slug striped in electric blue and orange, grazing hydroids on the breakwater’s rocks."
+        }
+        .SeaLemon => Facts {
+            latin: "Doris montereyensis", name: "Monterey sea lemon", rank: .Specimen
+            note: "A yellow nudibranch that feeds on sponges and smells faintly of fruit out of the water."
+        }
+        .WolfEel => Facts {
+            latin: "Anarrhichthys ocellatus", name: "Young wolf eel, sketched", rank: .Specimen
+            note: "Orange and slender, not yet the grey giant it will be. Sketched where it lay in its den, and left there."
+        }
+        .TurbanSnail => Facts {
+            latin: "Tegula pulligo", name: "Dusky turban snail", rank: .Specimen
+            note: "Grazes high on the kelp and drops to the floor when the canopy thins."
+        }
+        .AbaloneShell => Facts {
+            latin: "Haliotis rufescens", name: "Red abalone shell", rank: .Specimen
+            note: "Empty, the nacre still bright. Abalone keep under ledges where the surge cannot reach."
+        }
+        .SunflowerStar => Facts {
+            latin: "Pycnopodia helianthoides", name: "Sunflower star, wasting", rank: .Specimen
+            note: "Its arms are falling away from the wasting disease. With the stars gone, nothing eats the urchins."
+        }
+        .BloomSample => Facts {
+            latin: "Pseudo-nitzschia australis", name: "Water sample, bloom diatoms", rank: .Sample
+            note: "Rust-coloured water from the floor of the Hollow. These diatoms can make domoic acid."
+        }
+        .NitrateBarren => Facts {
+            latin: "Nitrate, 4 μmol/L", name: "Water sample, Urchin Barren", rank: .Sample
+            note: "Ordinary water for the season. Whatever is wrong with the bay, it isn’t coming off the barren."
+        }
+        .NitrateAnchovy1 => Facts {
+            latin: "Nitrate, 12 μmol/L", name: "Water sample, Anchovy Line, near", rank: .Sample
+            note: "Taken where the line leaves the kelp. A little high."
+        }
+        .NitrateAnchovy2 => Facts {
+            latin: "Nitrate, 21 μmol/L", name: "Water sample, Anchovy Line, middle", rank: .Sample
+            note: "Higher again, farther out along the line, and the water no colder. Upwelling alone does not do that."
+        }
+        .NitrateAnchovy3 => Facts {
+            latin: "Nitrate, 34 μmol/L", name: "Water sample, Anchovy Line, far", rank: .Sample
+            note: "The highest yet, at the last of the line before the dark. The readings climb toward Moss Landing."
+        }
+        .LingcodSwab => Facts {
+            latin: "Ophiodon elongatus, mucus", name: "Swab from the calmed lingcod", rank: .Sample
+            note: "Taken once it settled. A lab can test it for domoic acid, the bloom toxin that sends sea lions into seizures."
+        }
+        .Ammonite => Facts {
+            latin: "Ammonoidea", name: "Ammonite, out of place", rank: .Evidence, pry: true
+            note: "Ammonites died out with the dinosaurs, long before the bay’s fossil beds formed. This one came in with rock dumped from somewhere else."
+        }
+    }
+}
+
+/// Whether a party finds only one of it, ever. The rest come back each evening.
+pub fn Item.once(i: Item) -> bool {
+    let rank = i.facts().rank
+    rank == Rank.Fossil || rank == Rank.Evidence
+}
+
+/// Where a find lies on the reef.
+@derive(Copy) pub struct Spot { pub item: Item, pub at: Uv }
+
+/// Every find that lies on the reef as an evening begins, at the TypeScript game's places.
+pub fn spots() -> Vec<Spot> {
+    [
+        Spot { item: .UrchinTest, at: uv(108.0, -18.0) },
+        Spot { item: .AbaloneShell, at: uv(126.0, -10.0) },
+        Spot { item: .OpalescentNudibranch, at: uv(127.0, -14.0) },
+        Spot { item: .SeaLemon, at: uv(124.5, 2.0) },
+        // At the closed ends of the crevices.
+        Spot { item: .WolfEel, at: uv(121.0, 4.4) },
+        Spot { item: .SunflowerStar, at: uv(98.0, 9.4) },
+        Spot { item: .SunflowerStar, at: uv(20.0, 1.4) },
+        Spot { item: .UrchinTest, at: uv(-30.0, 18.4) },
+        Spot { item: .TurbanSnail, at: uv(92.0, -4.0) },
+        Spot { item: .TurbanSnail, at: uv(26.0, 11.0) },
+        Spot { item: .Ammonite, at: uv(2.0, -20.0) },
+        // Nitrate climbs sample by sample out along the Anchovy Line.
+        Spot { item: .NitrateAnchovy1, at: uv(73.0, 21.0) },
+        Spot { item: .NitrateAnchovy2, at: uv(87.0, 37.0) },
+        Spot { item: .NitrateAnchovy3, at: uv(101.0, 51.0) },
+        Spot { item: .BloomSample, at: uv(99.0, 51.0) },
+        Spot { item: .NitrateBarren, at: uv(-29.0, 13.0) },
+        Spot { item: .UrchinTest, at: uv(-36.0, 13.0) },
+    ]
+}

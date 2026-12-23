@@ -142,8 +142,8 @@ fn Hud.plate(mut h: Hud) {
     }
 }
 
-/// One diver's line in the ledger: their number, name and air.
-fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, y: f32, clock: f32) {
+/// One diver's line in the ledger: their number, name, air and bag.
+fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, bag: [rules.Item], y: f32, clock: f32) {
     h.left(if i == 0 { "I" } else { "II" }, 30.0, y, Set { size: 16.0, ink: GOLD })
     let suit = SUITS[i]
     h.shape(51.0, y - 10.0, 10.0, 10.0, Shape.Diamond, Ink {
@@ -153,6 +153,15 @@ fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, y: f32, clock: f32)
     if d.down {
         h.left("out of air", 134.0, y, Set { size: 16.0, face: Face.Italic, ink: ALARM })
         return
+    }
+    if d.aboard {
+        h.left("at the station", 134.0, y, Set { size: 16.0, face: Face.Italic, ink: SOFT })
+        return
+    }
+    for k in 0..rules.BAG {
+        let x = 330.0 + k.to_f32() * 15.0
+        if k < bag.len() { h.shape(x, y - 11.0, 12.0, 12.0, Shape.Diamond, rank_ink(bag[k].facts().rank)) }
+        else { h.shape(x + 2.0, y - 9.0, 8.0, 8.0, Shape.Diamond, PAPER.fade(0.22)) }
     }
     let share = std.f64.clamp(d.air / rules.AIR_MAX, 0.0, 1.0).to_f32()
     let low = share < 0.25
@@ -197,6 +206,31 @@ fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
     ("Swim closer to calm", false)
 }
 
+/// What the key does to the find it reaches.
+fn bag_caption(d: rules.Dive, me: u64, find: u64) -> Caption {
+    let facts = d.haul[find].item.facts()
+    let full = d.bag(me).len() >= rules.BAG
+    let other = d.divers[1 - me]
+    let act = if full { "Your bag is full. Climb out at a station’s line to log it." }
+        else if !facts.pry { "Hold [Space] to bag it" }
+        else if other.here { "It takes both of you: hold [Space] on it together" }
+        else { "It takes two divers to work this loose. Bring your buddy." }
+    Caption { kick: rank_name(facts.rank), title: facts.latin, sub: facts.name, act, alarm: full }
+}
+
+/// What to do at a station's line, for a diver beside one.
+fn line_caption(d: rules.Dive, me: u64) -> Option<Caption> {
+    let at = d.divers[me].body.at
+    let line = rules.nearest_line(at)
+    if rules.line_away(line, at) > 3.5 { return .None }
+    let n = d.bag(me).len()
+    .Some(Caption {
+        kick: "FIELD STATION", title: rules.STATIONS[line].name.clone()
+        sub: if n == 0 { "Your bag is empty" } else if n == 1 { "One find in your bag" } else { "$n finds in your bag" }
+        act: if d.target(me) is rules.Target.Climb { "Press [Space] to climb out and log what you have" } else { "Rise [K] to the top of the line to climb out" }
+    })
+}
+
 fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
     let diver = d.divers[me]
     let other = d.divers[1 - me]
@@ -211,15 +245,22 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
             act: if beside { "Hold [Space] to buddy-breathe" } else { "Swim to your buddy and hold [Space] to buddy-breathe" }
         }
     }
+    if d.target(me) is rules.Target.Bag { find } { return bag_caption(d, me, find) }
+    if d.target(me) is rules.Target.Climb { return line_caption(d, me) ?? Caption {} }
     if near is .Some(n) {
         let (latin, name) = (n.words.latin.clone(), n.words.name.clone())
         if d.beasts[n.beast].calm {
-            return Caption { kick: "CALM", title: latin, sub: name, act: if d.all_calm() { "${n.words.calm} Press [R] to dive again" } else { n.words.calm.clone() } }
+            return Caption { kick: "CALM", title: latin, sub: name, act: n.words.calm.clone() }
         }
         let (act, alarm) = calm_act(d, me, n)
         return Caption { kick: "SICK ANIMAL", title: latin, sub: name, act, alarm }
     }
     if diver.air < 25.0 { return Caption { act: "Air is low: rise to the surface to refill.", alarm: true } }
+    if line_caption(d, me) is .Some(c) { return c }
+    if d.find_past_reach(me) is .Some(find) {
+        let to = d.haul[find].at.less(diver.body.at)
+        return Caption { act: if to.y < -0.8 { "Sink [J] to reach it" } else if to.y > 0.8 { "Rise [K] to reach it" } else { "Turn toward it" }, ..bag_caption(d, me, find) }
+    }
     if hints { return Caption { act: "[W A S D] swim    [J] [K] sink, rise    [Space] act    [M] sound" } }
     Caption {}
 }
@@ -291,6 +332,37 @@ fn Hud.meter(mut h: Hud, at: math.Vec3, cam: Camera, share: f32, ink: Ink) {
     h.frame(x - 34.0, y - 4.0, 68.0, 7.0, PAPER.fade(0.6))
 }
 
+/// A find's name over it, in its rank's colour on a dark plate. The caption names the one the key
+/// reaches, so that one has only a bar while it is worked loose, and nothing covers the diver.
+fn Hud.label(mut h: Hud, l: rules.Loot, cam: Camera, aimed: bool) {
+    let (x, y) = h.over(to_v3(l.at).add(v3(0.0, 0.42, 0.0)), cam)
+    let facts = l.item.facts()
+    if l.work > 0.0 { h.meter(to_v3(l.at).add(v3(0.0, -0.45, 0.0)), cam, l.work.to_f32(), rank_ink(facts.rank)) }
+    if aimed { return }
+    let half = h.run(facts.latin, 0.0, 0.0, Set { size: 17.0, face: Face.Italic }, false) / 2.0
+    h.fill(x - half - 9.0, y - 16.0, half * 2.0 + 18.0, 22.0, Ink { a: 0.62, ..NIGHT })
+    let _ = h.middle(facts.latin, x, y, Set { size: 17.0, face: Face.Italic, ink: rank_ink(facts.rank) })
+}
+
+/// Points the way to the nearest line from the edge of the plate, for a diver with something to log.
+fn Hud.way_out(mut h: Hud, d: rules.Dive, me: u64, cam: Camera) {
+    if d.bag(me).len() == 0 { return }
+    let at = d.divers[me].body.at
+    let line = rules.nearest_line(at)
+    let (x, y) = h.over(to_v3(rules.STATIONS[line].at.at_height(-0.6)), cam)
+    let dx = x - h.w / 2.0
+    let dy = y - h.h / 2.0
+    let over = std.f32.max(dx.abs() / (h.w / 2.0 - 90.0), dy.abs() / (h.h / 2.0 - 130.0))
+    if over <= 1.0 { return }
+    let px = h.w / 2.0 + dx / over
+    let py = h.h / 2.0 + dy / over
+    h.shape(px - 60.0, py - 26.0, 120.0, 62.0, Shape.Shade, Ink { a: 0.8, ..NIGHT })
+    h.shape(px - 8.0, py - 8.0, 16.0, 16.0, Shape.Diamond, GOLD)
+    let words = "${rules.STATIONS[line].name} · ${rules.line_away(line, at).to_u32()} m"
+    let half = h.run(words, 0.0, 0.0, Set { size: 16.0 }, false) / 2.0
+    let _ = h.middle(words, std.f32.clamp(px, half + 30.0, h.w - half - 30.0), py + 26.0, Set { size: 16.0, face: Face.Italic })
+}
+
 /// How tall a song's notes are drawn, how far apart, and in what colours.
 const NOTE: f32 = 22.0
 const NOTE_GAP: f32 = 14.0
@@ -317,9 +389,13 @@ pub struct Reading {
     pub near: Option<Near>
     /// The song of the animal your key would play to.
     pub song: Option<Singing>
+    /// Which finds to name, and the one the key reaches.
+    pub named: Vec<u64>
+    pub aimed: Option<u64>
 }
 
-pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u32, dot: f32, mut globals: Vec<f32>) needs { Gpu } {
+/// Starts a plate for a window `w` by `tall` dots.
+fn Hud.begin(mut h: Hud, dt: f32, w: u32, tall: u32, dot: f32) {
     h.data.clear()
     // Small windows shrink the plate rather than crowd it.
     h.dot = dot * std.f32.clamp(w.to_f32() / dot / 1100.0, 0.55, 1.0)
@@ -328,6 +404,31 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     h.hints = std.f32.max(h.hints - dt, 0.0)
     h.news_left -= dt
     h.slipped = std.f32.max(h.slipped - dt * 1.1, 0.0)
+}
+
+/// The news in the top rule.
+fn Hud.flash(mut h: Hud) {
+    if h.news_left <= 0.0 { return }
+    let news = h.news.clone()
+    let ink = h.news_ink.fade(std.f32.min(1.0, h.news_left * 2.0))
+    let half = h.middle(news, h.w / 2.0, 41.0, Set { size: 20.0, ink })
+    h.fill(h.w / 2.0 - half - 54.0, 35.0, 40.0, 1.0, RULE)
+    h.fill(h.w / 2.0 + half + 14.0, 35.0, 40.0, 1.0, RULE)
+}
+
+fn Hud.finish(mut h: Hud, mut globals: Vec<f32>) needs { Gpu } {
+    globals[76] = h.w
+    globals[77] = h.h
+    globals[78] = h.dot
+    Gpu.state(true, false, false)
+    Gpu.texture(1, h.letters.sheet, false)
+    Gpu.use_program(h.program, globals)
+    Gpu.instances(h.mesh, [4u8, 4, 4, 1], h.data)
+    Gpu.draw(h.mesh, (h.data.len() / 13).to_u32())
+}
+
+pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u32, dot: f32, mut globals: Vec<f32>) needs { Gpu } {
+    h.begin(dt, w, tall, dot)
     let clock = d.clock.to_f32()
     let me = d.divers[r.me]
     h.plate()
@@ -348,10 +449,13 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     let row = h.h - 32.0
     let other = 1 - r.me
     if d.divers[other].here {
-        h.ledger(d.divers[other], other, "Buddy", row, clock)
+        h.ledger(d.divers[other], other, "Buddy", d.bag(other), row, clock)
         row -= 24.0
     }
-    h.ledger(me, r.me, "You", row, clock)
+    h.ledger(me, r.me, "You", d.bag(r.me), row, clock)
+
+    for i in r.named { h.label(d.haul[i], r.camera, r.aimed == .Some(i)) }
+    h.way_out(d, r.me, r.camera)
 
     for i in 0..d.beasts.len() {
         let b = d.beasts[i]
@@ -362,20 +466,6 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
         if d.divers[i].here && d.divers[i].down { h.meter(r.divers[i].add(v3(0.0, 0.9, 0.0)), r.camera, d.divers[i].revive.to_f32(), AIR) }
     }
     h.caption(caption(d, r.me, h.hints > 0.0, r.near), me.stroke.act)
-    if h.news_left > 0.0 {
-        let news = h.news.clone()
-        let ink = h.news_ink.fade(std.f32.min(1.0, h.news_left * 2.0))
-        let half = h.middle(news, h.w / 2.0, 41.0, Set { size: 20.0, ink })
-        h.fill(h.w / 2.0 - half - 54.0, 35.0, 40.0, 1.0, RULE)
-        h.fill(h.w / 2.0 + half + 14.0, 35.0, 40.0, 1.0, RULE)
-    }
-
-    globals[76] = h.w
-    globals[77] = h.h
-    globals[78] = h.dot
-    Gpu.state(true, false, false)
-    Gpu.texture(1, h.letters.sheet, false)
-    Gpu.use_program(h.program, globals)
-    Gpu.instances(h.mesh, [4u8, 4, 4, 1], h.data)
-    Gpu.draw(h.mesh, (h.data.len() / 13).to_u32())
+    h.flash()
+    h.finish(mut globals)
 }

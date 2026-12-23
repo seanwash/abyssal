@@ -1,0 +1,140 @@
+/// The field station's screen, shown while your diver is out of the water: what the last trip logged,
+/// the shelf of everything the party has brought back, with an empty place for each find still down
+/// there, and what the chosen find is.
+namespace client
+
+/// How long the screen has been open, and what it has shown so far.
+@derive(Copy) pub struct Desk {
+    pub open: f32 = 0.0
+    /// The finds of the last trip chimed in so far.
+    chimed: u64 = 0
+    /// The shelf place the note is about, among those filled.
+    pick: u64 = 0
+    /// Whether you climbed out to it, or only joined here.
+    climbed: bool = false
+}
+
+/// Someone climbed out: the last trip's finds are shown again from the first, the note on that one.
+pub fn Desk.climbed_out(mut k: Desk, s: rules.Shelf, you: bool) {
+    k = Desk { climbed: you, pick: k.pick }
+    if s.fresh.len() == 0 { return }
+    for i in 0..s.entries.len() { if s.entries[i].item == s.fresh[0] { k.pick = i } }
+}
+
+/// Seconds before find `i` of the trip is written in.
+fn written(i: u64) -> f32 { 0.45 + i.to_f32() * 0.35 }
+
+/// Moves the screen on, and the note by `turn` places. Returns whether a find was just written in.
+pub fn Desk.step(mut k: Desk, s: rules.Shelf, turn: i64, dt: f32) -> bool {
+    k.open += dt
+    let n = s.entries.len()
+    if n > 0 { k.pick = (k.pick + (if turn > 0 { 1 } else if turn < 0 { n - 1 } else { 0 })) % n }
+    if k.chimed >= s.fresh.len() || k.open < written(k.chimed) { return false }
+    k.chimed += 1
+    true
+}
+
+/// Sets `words` in lines no longer than `width`, `down` apart.
+fn Hud.wrapped(mut h: Hud, words: str, x: f32, y: f32, width: f32, down: f32, set: Set) {
+    let line = ""
+    let at = y
+    for word in words.split(" ") {
+        let longer = if line.len() == 0 { word.clone() } else { "$line $word" }
+        if h.run(longer, 0.0, 0.0, set, false) > width {
+            h.left(line, x, at, set)
+            at += down
+            line = word.clone()
+        } else {
+            line = longer
+        }
+    }
+    let _ = h.left(line, x, at, set)
+}
+
+/// Who brought a find back.
+fn whose(e: rules.Entry) -> str { if e.yours && e.theirs { "both of you" } else if e.yours { "you" } else { "your buddy" } }
+
+fn Hud.shelf(mut h: Hud, s: rules.Shelf, pick: u64, x: f32, y: f32, width: f32, tall: f32) {
+    let all = rules.Item.values()
+    let across: u64 = if all.len() > 24 { 4 } else { 3 }
+    let rows = (all.len() + across - 1) / across
+    let wide = width / across.to_f32()
+    let high = std.f32.min(tall / rows.to_f32(), 60.0)
+    for i in 0..all.len() {
+        let left = x + (i % across).to_f32() * wide
+        let top = y + (i / across).to_f32() * high
+        let facts = all[i].facts()
+        let ink = rank_ink(facts.rank)
+        let at = s.entries.len()
+        for k in 0..s.entries.len() { if s.entries[k].item == all[i] { at = k } }
+        if at == s.entries.len() {
+            h.frame(left, top, wide - 8.0, high - 8.0, RULE.fade(0.55))
+            h.left("Not yet found", left + 12.0, top + high * 0.36, Set { size: 15.0, face: Face.Italic, ink: SOFT.fade(0.55) })
+            h.left(if facts.pry { "${rank_name(facts.rank)} · BOTH DIVERS" } else { rank_name(facts.rank) }, left + 12.0, top + high * 0.66, Set { size: 9.5, ink: ink.fade(0.55), track: 1.8 })
+            continue
+        }
+        let e = s.entries[at]
+        let chosen = at == pick
+        h.fill(left, top, wide - 8.0, high - 8.0, if chosen { ink.fade(0.16) } else { PAPER.fade(0.05) })
+        h.frame(left, top, wide - 8.0, high - 8.0, if chosen { ink } else { ink.fade(0.45) })
+        h.left(facts.latin, left + 12.0, top + high * 0.36, Set { size: 15.0, face: Face.Italic, ink })
+        h.left(facts.name, left + 12.0, top + high * 0.66, Set { size: 13.0, ink: SOFT })
+        if e.count > 1 { h.right("×${e.count}", left + wide - 18.0, top + high * 0.66, Set { size: 13.0, ink: SOFT }) }
+    }
+}
+
+/// What the last trip brought, written in one find at a time.
+fn Hud.trip(mut h: Hud, s: rules.Shelf, k: Desk, x: f32, y: f32) {
+    let head = if s.fresh.len() > 0 { if s.yours { "YOU LOGGED" } else { "YOUR BUDDY LOGGED" } } else if k.climbed { "YOU CLIMBED OUT" } else { "WELCOME BACK" }
+    h.left(head, x, y, Set { size: 11.0, ink: GOLD, track: 2.6 })
+    if s.fresh.len() == 0 {
+        h.wrapped(if k.climbed { "Your bag was empty this trip. Hold [Space] on a find to bag it, then climb out to log it." } else { "The shelf is as you left it. Dive when you are ready." }, x, y + 30.0, 270.0, 23.0, Set { size: 18.0, face: Face.Italic, ink: SOFT })
+        return
+    }
+    for i in 0..s.fresh.len() {
+        let seen = std.f32.clamp((k.open - written(i)) * 4.0, 0.0, 1.0)
+        if seen <= 0.0 { break }
+        let facts = s.fresh[i].facts()
+        let top = y + 32.0 + i.to_f32() * 46.0 + (1.0 - seen) * 8.0
+        h.left(facts.latin, x, top, Set { size: 19.0, face: Face.Italic, ink: rank_ink(facts.rank).fade(seen) })
+        h.left(facts.name, x, top + 17.0, Set { size: 14.0, ink: SOFT.fade(seen) })
+    }
+}
+
+/// Draws the station in place of the dive's own plate. `line` says whether there is a server to keep the log.
+pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, party: bool, dt: f32, w: u32, tall: u32, dot: f32, mut globals: Vec<f32>) needs { Gpu } {
+    h.begin(dt, w, tall, dot)
+    h.fill(0.0, 0.0, h.w, h.h, Ink { r: 0.012, g: 0.040, b: 0.055, a: 0.90 * std.f32.min(1.0, 0.4 + k.open * 2.0) })
+    h.plate()
+    let mid = h.w / 2.0
+    let x = mid - 505.0
+    let _ = h.middle("PLATE II", mid, 66.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
+    let _ = h.middle("Field Station", mid, 103.0, Set { size: 38.0 })
+    let _ = h.middle("${rules.STATIONS[d.line].name} · ${s.trips} ${if s.trips == 1 { "trip" } else { "trips" }} logged", mid, 125.0, Set { size: 16.0, face: Face.Italic, ink: SOFT })
+    h.fill(mid - 60.0, 138.0, 120.0, 1.0, RULE)
+
+    let foot = h.h - 38.0
+    let note = foot - 62.0
+    h.trip(s, k, x, 172.0)
+    h.shelf(s, k.pick, x + 310.0, 158.0, 708.0, note - 30.0 - 158.0)
+    if k.pick < s.entries.len() {
+        let e = s.entries[k.pick]
+        let facts = e.item.facts()
+        h.wrapped(facts.note, x + 310.0, note, 690.0, 21.0, Set { size: 17.0, face: Face.Italic })
+        if s.entries.len() > 1 { h.left("[A] [D] read the shelf", x, note, Set { size: 15.0, face: Face.Italic, ink: SOFT }) }
+        h.left("First logged on trip ${e.trip}, by ${whose(e)}", x, note + 21.0, Set { size: 15.0, face: Face.Italic, ink: SOFT })
+    }
+    h.fill(x, foot - 24.0, 1010.0, 1.0, RULE)
+    let other = d.divers[1 - me]
+    let buddy = if !other.here { "Diving alone" } else if other.aboard { "Your buddy is here too" } else if other.down { "Your buddy is out of air!" } else { "Your buddy is in the water" }
+    h.left(buddy, x, foot, Set { size: 16.0, face: Face.Italic, ink: if other.here && other.down { ALARM } else { SOFT } })
+    let _ = h.middle(if d.can_renew() { "[Space] Dive again    [R] Begin a new evening" } else { "[Space] Dive" }, mid, foot, Set { size: 20.0 })
+    let (kept, ink) = match s.kept {
+        .Saved => ("Everything on the shelf is saved", SOFT)
+        .Failed => ("The log could not be saved. The next one tries again.", ALARM)
+        .Nowhere => (if party { "No line to the surface: this log will not be kept" } else { "Diving on your own: this log is not kept" }, ALARM)
+    }
+    h.right(kept, x + 1010.0, foot, Set { size: 16.0, face: Face.Italic, ink })
+    h.flash()
+    h.finish(mut globals)
+}

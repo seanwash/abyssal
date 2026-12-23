@@ -10,8 +10,9 @@ const LONGEST_REQUEST: u64 = 16_384
 const BACKLOG: u64 = 90
 const MOST_PARTIES: u64 = 64
 
-/// A party's dive, and for each seat the inputs waiting and the last one used.
-struct Party { id: u64, code: str, dive: rules.Dive, waiting: [Vec<rules.Input>; 2], used: [u32; 2], seated: [bool; 2] }
+/// A party's dive, and for each seat the inputs waiting and the last one used. `saved` is the
+/// version of its log last written to its file, and `told` the one each diver last heard.
+struct Party { id: u64, code: str, dive: rules.Dive, waiting: [Vec<rules.Input>; 2], used: [u32; 2], seated: [bool; 2], saved: u32, told: [u32; 2] }
 
 @derive(Copy) enum Role { Asking, Leaving, Diving { party: u64, seat: u64 } }
 
@@ -35,8 +36,9 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let port = std.num.parse_u64(std.sys.Env.var("PORT") ?? "8098") ?? 8098
         let folder = std.sys.Env.var("ABYSSAL_WEB") ?? "web"
+        let saves = std.sys.Env.var("ABYSSAL_SAVES") ?? "saves"
         try {
-            run(port.to_u16(), folder)?
+            run(port.to_u16(), folder, saves)?
             0
         } catch {
             e => {
@@ -47,8 +49,9 @@ pub fn main() -> u8 {
     }
 }
 
-fn run(port: u16, folder: str) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn run(port: u16, folder: str, saves: str) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let pages = load(folder)?
+    std.sys.Fs.make_dir_all(saves)?
     let reef = rules.Reef.cannery_row()
     let door = std.sys.Net.listen(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(0), port), std.sys.ListenOptions {})?
     defer std.sys.Net.close_quiet(move door)
@@ -64,13 +67,16 @@ fn run(port: u16, folder: str) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, s
                 .Err(_) => break
             }
         }
-        for c in mut callers { c.hear(mut parties, pages, reef) }
+        for c in mut callers { c.hear(mut parties, pages, saves, reef) }
         let now = std.sys.Clock.now()
         if now >= due {
             // After a long pause, carry on from now instead of racing to catch up.
             due = if now - due > TICK * 6 { now + TICK } else { due + TICK }
-            for p in mut parties { p.step(reef) }
-            for c in mut callers { c.tell(parties) }
+            for p in mut parties {
+                p.step(reef)
+                p.save(saves)
+            }
+            for c in mut callers { c.tell(mut parties) }
         }
         for c in mut callers { c.send() }
         callers = part(move callers, mut parties)
@@ -101,18 +107,53 @@ fn Caller.close(move c: Caller) needs { std.sys.Net } {
     std.sys.Net.close_quiet(move fd)
 }
 
+/// Reads party `code`'s log. A file that is not one is set aside, never written over. Fails when the
+/// file is there but cannot be read or moved.
+fn open_log(saves: str, code: str) -> rules.Log needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let path = "$saves/$code.txt"
+    let kept = rules.Log.new()
+    if std.sys.Fs.exists(path)? {
+        let text = std.text.from_utf8_slice(std.sys.Fs.read(path)?) ?? ""
+        match rules.Log.read(text) {
+            .Some(l) => kept = l
+            .None => {
+                let aside = "$path.unreadable-${std.sys.Clock.wall().ns}"
+                std.sys.Fs.rename(path, aside)?
+                log("Could not make sense of $path, so moved it to $aside")
+            }
+        }
+    }
+    kept.kept = .Saved
+    kept
+}
+
+/// Writes the party's log to its file if it has changed. `Fs.write` swaps a finished file in, so a
+/// crash leaves the one before. After a failure, the next change writes everything again.
+fn Party.save(mut p: Party, saves: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if p.dive.log.version == p.saved { return }
+    p.saved = p.dive.log.version
+    match (try std.sys.Fs.write("$saves/${p.code}.txt", std.bytes.of_str(p.dive.log.write()))) {
+        .Ok(_) => p.dive.log.kept = .Saved
+        .Err(e) => {
+            p.dive.log.kept = .Failed
+            log("Could not save party ${p.code}: $e")
+        }
+    }
+}
+
 /// Seats a diver. Their steps count on from the dive's clock, so the swell moves both alike.
-fn Party.join(mut p: Party, seat: u64) {
+fn Party.join(mut p: Party, reef: rules.Reef, seat: u64, who: str) {
     p.seated[seat] = true
     p.used[seat] = std.f64.round(p.dive.clock / rules.DT).to_u32()
     p.waiting[seat].clear()
-    p.dive.join(seat)
+    p.told[seat] = 0
+    p.dive.seat(reef, seat, who)
 }
 
 fn Party.leave(mut p: Party, seat: u64) {
     p.seated[seat] = false
     p.waiting[seat].clear()
-    p.dive.divers[seat].here = false
+    p.dive.leave(seat)
 }
 
 /// One step: each diver moves by the inputs they have sent, then the fight goes on.
@@ -140,11 +181,11 @@ fn Party.step(mut p: Party, reef: rules.Reef) {
         p.waiting[i] = rest
     }
     p.dive.fight(reef, rules.DT)
-    if again && p.dive.all_calm() { p.dive.restart(true) }
+    if again { p.dive.renew(reef) }
 }
 
 /// Takes what this browser has sent and acts on it.
-fn Caller.hear(mut c: Caller, mut parties: Vec<Party>, pages: [Page], reef: rules.Reef) needs { std.sys.Net } {
+fn Caller.hear(mut c: Caller, mut parties: Vec<Party>, pages: [Page], saves: str, reef: rules.Reef) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     if c.gone || c.role is Role.Leaving { return }
     loop {
         match (try std.sys.Net.recv_upto(c.fd, mut c.heard, 16_384)) {
@@ -160,7 +201,7 @@ fn Caller.hear(mut c: Caller, mut parties: Vec<Party>, pages: [Page], reef: rule
         if c.heard.len() > 65_536 { break }
     }
     match c.role {
-        .Asking => c.answer(mut parties, pages, reef)
+        .Asking => c.answer(mut parties, pages, saves, reef)
         .Diving { party, seat } => {
             for p in mut parties { if p.id == party { c.take_inputs(mut p, seat) } }
         }
@@ -212,7 +253,7 @@ fn header(request: str, name: str) -> str {
 }
 
 /// Answers a request: a page, or a seat in a party's dive.
-fn Caller.answer(mut c: Caller, mut parties: Vec<Party>, pages: [Page], reef: rules.Reef) {
+fn Caller.answer(mut c: Caller, mut parties: Vec<Party>, pages: [Page], saves: str, reef: rules.Reef) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let end = std.bytes.find(c.heard.view_of(), 0, c.heard.len(), "\r\n\r\n")
     if end == c.heard.len() {
         if c.heard.len() > LONGEST_REQUEST { c.gone = true }
@@ -227,7 +268,13 @@ fn Caller.answer(mut c: Caller, mut parties: Vec<Party>, pages: [Page], reef: ru
     }
     let path = words[1].split("?")[0]
     if path.starts_with("/dive/") {
-        c.seat(path[6..].clone(), header(request, "sec-websocket-key"), mut parties, reef)
+        let seats = path[6..].clone()
+        let names = seats.split("/")
+        if names.len() != 2 || !plain(names[0]) || !plain(names[1]) {
+            c.reply("400 Bad Request", "text/plain", "That is not a party.")
+            return
+        }
+        c.seat(names[0].clone(), names[1].clone(), header(request, "sec-websocket-key"), mut parties, saves, reef)
         return
     }
     for p in pages {
@@ -245,10 +292,18 @@ fn Caller.reply(mut c: Caller, status: str, kind: str, body: [u8]) {
     c.role = Role.Leaving
 }
 
-/// Seats this browser in party `code`, starting its dive if nobody is there yet.
-fn Caller.seat(mut c: Caller, code: str, key: str, mut parties: Vec<Party>, reef: rules.Reef) {
-    if code.len() < 4 || code.len() > 24 || key.len() != 24 {
-        c.reply("400 Bad Request", "text/plain", "That is not a party.")
+/// Whether a party's or a diver's name is safe to use as a file's name and a word in a log.
+fn plain(name: str) -> bool {
+    for b in std.bytes.of_str(name) {
+        if !(b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122 || b == 45 || b == 95) { return false }
+    }
+    name.len() >= 4 && name.len() <= 36
+}
+
+/// Seats diver `who` in party `code`, starting its dive if nobody is there yet.
+fn Caller.seat(mut c: Caller, code: str, who: str, key: str, mut parties: Vec<Party>, saves: str, reef: rules.Reef) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if key.len() != 24 {
+        c.reply("400 Bad Request", "text/plain", "That is not a WebSocket.")
         return
     }
     let at = parties.len()
@@ -262,7 +317,18 @@ fn Caller.seat(mut c: Caller, code: str, key: str, mut parties: Vec<Party>, reef
             c.reply("503 Service Unavailable", "text/plain", "Too many parties are diving.")
             return
         }
-        parties.push(Party { id: next, code: code.clone(), dive: rules.Dive.new(reef, rules.Calming.Song), waiting: [[], []], used: [0, 0], seated: [false, false] })
+        let kept = try { Option.Some(open_log(saves, code)?) } catch {
+            e => {
+                log("Could not open party $code's log: $e")
+                Option<rules.Log>.None
+            }
+        }
+        let .Some(l) = move kept else {
+            c.reply("503 Service Unavailable", "text/plain", "This party's log could not be opened.")
+            return
+        }
+        let saved = l.version
+        parties.push(Party { id: next, code: code.clone(), dive: rules.Dive.new(reef, rules.Calming.Song, move l), waiting: [[], []], used: [0, 0], seated: [false, false], saved, told: [0, 0] })
     }
     let seat: u64 = if !parties[at].seated[0] { 0 } else { 1 }
     if parties[at].seated[seat] {
@@ -273,15 +339,18 @@ fn Caller.seat(mut c: Caller, code: str, key: str, mut parties: Vec<Party>, reef
         c.reply("400 Bad Request", "text/plain", "That is not a WebSocket.")
         return
     }
-    parties[at].join(seat)
+    parties[at].join(reef, seat, who)
     c.role = Role.Diving { party: parties[at].id, seat }
 }
 
 /// Tells a diver how the dive stands.
-fn Caller.tell(mut c: Caller, parties: [Party]) {
+fn Caller.tell(mut c: Caller, mut parties: Vec<Party>) {
     if c.role is Role.Diving { party, seat } {
-        for p in parties {
-            if p.id == party { http.ws_encode_frame_into(mut c.saying, true, http.WS_OPCODE_BINARY, p.dive.write(seat, p.used[seat]), .None) }
+        for p in mut parties {
+            if p.id != party { continue }
+            let news = p.told[seat] != p.dive.log.version
+            p.told[seat] = p.dive.log.version
+            http.ws_encode_frame_into(mut c.saying, true, http.WS_OPCODE_BINARY, p.dive.write(seat, p.used[seat], news), .None)
         }
         if c.saying.len() > TOO_FAR_BEHIND { c.gone = true }
     }

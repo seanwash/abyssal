@@ -26,6 +26,12 @@ pub struct Voices {
     pub breath_out: u32
     pub down: u32
     pub revived: u32
+    /// A find going in the bag, and one that took both divers.
+    pub bagged: u32
+    pub pried: u32
+    /// Climbing out, and each find written into the log.
+    pub climbed: u32
+    pub logged: u32
 }
 
 struct Tape { s: Vec<f32>, rng: rules.Rng }
@@ -123,6 +129,16 @@ pub fn Voices.open() -> Voices needs { Speaker } {
     }
     let down = Tape.new(1.0)
     down.tone(0.0, 0.9, 420.0, 130.0, 0.26, 0.4, 0.01, Swell { attack: 0.02, hold: 0.3, fade: 4.0 })
+    let bagged = Tape.new(0.6)
+    bagged.tone(0.0, 0.09, 660.0, 990.0, 0.20, 0.3, 0.0, Swell { attack: 0.005, hold: 0.05, fade: 20.0 })
+    bagged.tone(0.06, 0.5, 1318.5, 1318.5, 0.12, 0.1, 0.0, Swell { attack: 0.005, fade: 8.0 })
+    let climbed = Tape.new(2.2)
+    climbed.hiss(0.0, 0.7, 0.01, 0.22, 0.7, 0.7)
+    climbed.tone(0.3, 1.9, 880.0, 880.0, 0.14, 0.2, 0.0, Swell { attack: 0.004, fade: 2.2 })
+    climbed.tone(0.3, 1.0, 2217.0, 2217.0, 0.04, 0.0, 0.0, Swell { attack: 0.004, fade: 4.0 })
+    let logged = Tape.new(0.9)
+    logged.hiss(0.0, 0.12, 0.3, 0.9, 0.10, 1.0)
+    logged.tone(0.07, 0.8, 784.0, 784.0, 0.13, 0.15, 0.0, Swell { attack: 0.008, fade: 5.0 })
     let sea = Tape.new(8.0)
     sea.hiss(0.0, 8.0, 0.002, 0.016, 1.5, 0.0)
     // The last second fades into the first, so the sea comes round without a seam.
@@ -144,6 +160,10 @@ pub fn Voices.open() -> Voices needs { Speaker } {
         breath_out: Speaker.load(breath_out.s, false)
         down: Speaker.load(down.s, false)
         revived: Speaker.load(chord([12.0, 19.0], 0.14, 0.8, 0.18), false)
+        bagged: Speaker.load(bagged.s, false)
+        pried: Speaker.load(chord([24.0, 28.0, 31.0, 36.0], 0.07, 1.4, 0.09), false)
+        climbed: Speaker.load(climbed.s, false)
+        logged: Speaker.load(logged.s, false)
     }
 }
 

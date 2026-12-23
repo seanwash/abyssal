@@ -1,0 +1,148 @@
+/// Finds: where each lies, and whose bag it is in. Holding the action key on one bags it, and some
+/// take both divers at once. A bag counts only once it is logged at a station. Until then, running
+/// out of air or leaving the dive sends what is in it back where it was found.
+namespace rules
+
+pub const BAG: u64 = 6
+const BAG_TIME: f64 = 0.35
+const PRY_TIME: f64 = 2.4
+const FIND_REACH: f64 = 1.9
+/// Within this the key reaches a find whichever way the diver faces.
+const FIND_AROUND: f64 = 1.2
+/// How high a find's middle rests over the ground.
+const REST_HEIGHT: f64 = 0.08
+
+/// Where a find is. `Away` ones are logged, or not left by their animal yet.
+@derive(Copy, Eq) pub enum Lot { Away, Lying, Bagged { by: u64 } }
+
+@derive(Copy) pub struct Loot {
+    pub item: Item
+    pub lot: Lot
+    pub at: P3
+    /// Where it goes back to when a bag is lost.
+    home: P3
+    fall: f64 = 0.0
+    /// How far it is worked loose, 0 to 1.
+    pub work: f64 = 0.0
+    /// Who began working it loose, and so gets it.
+    starter: Option<u64> = Option<u64>.None
+    /// Both divers had a hand in it.
+    both: bool = false
+    /// The animal that leaves it once calm.
+    pub from: Option<u64> = Option<u64>.None
+}
+
+/// Lays an evening's finds out on the reef, without those the party has found for good.
+fn Dive.lay_out(mut d: Dive, reef: Reef) {
+    d.haul.clear()
+    for s in spots() {
+        let at = reef.floor_at(s.at).plus(P3 { x: 0.0, y: REST_HEIGHT, z: 0.0 })
+        d.haul.push(Loot { item: s.item, lot: if d.log.done_with(s.item) { .Away } else { .Lying }, at, home: at })
+    }
+    for i in 0..d.beasts.len() {
+        if d.beasts[i].leaves() is .Some(item) { d.haul.push(Loot { item, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(i) }) }
+    }
+}
+
+/// Animal `i`, calm for good, leaves what it leaves where it is.
+fn Dive.leave_find(mut d: Dive, i: u64) {
+    let at = d.beasts[i].body.at
+    for k in 0..d.haul.len() {
+        let l = d.haul[k]
+        if l.from != .Some(i) || l.lot != Lot.Away || d.log.done_with(l.item) { continue }
+        d.haul[k] = Loot { lot: .Lying, at, home: at, fall: -0.2, ..l }
+        d.events.push(Event.Left { find: k })
+    }
+}
+
+/// What is in diver `i`'s bag.
+pub fn Dive.bag(d: Dive, i: u64) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for l in d.haul { if l.lot == (Lot.Bagged { by: i }) { out.push(l.item) } }
+    out
+}
+
+/// The find diver `me`'s key reaches, and how far it is.
+fn Dive.find_near(d: Dive, me: u64) -> Option<(u64, f64)> {
+    let body = d.divers[me].body
+    let best = Option<(u64, f64)>.None
+    let near = FIND_REACH
+    for i in 0..d.haul.len() {
+        if d.haul[i].lot != Lot.Lying { continue }
+        let to = d.haul[i].at.less(body.at)
+        let far = to.length()
+        if far > near { continue }
+        let ahead = (to.x * std.f64.sin(body.yaw) + to.z * std.f64.cos(body.yaw)) / std.f64.max(1.0e-6, hyp3(to.x, to.y * 0.5, to.z))
+        if ahead < 0.2 && far > FIND_AROUND { continue }
+        best = .Some((i, far))
+        near = far
+    }
+    best
+}
+
+/// The nearest find above or below diver `me` but out of the key's reach, to tell them which way to go.
+pub fn Dive.find_past_reach(d: Dive, me: u64) -> Option<u64> {
+    let at = d.divers[me].body.at
+    let best = Option<u64>.None
+    let near: f64 = 4.5
+    for i in 0..d.haul.len() {
+        let to = d.haul[i].at.less(at)
+        if d.haul[i].lot != Lot.Lying || hyp2(to.x, to.z) > FIND_REACH || to.length() > near { continue }
+        best = .Some(i)
+        near = to.length()
+    }
+    best
+}
+
+/// One step of every find, with the find each diver is holding the key on.
+fn Dive.gather(mut d: Dive, reef: Reef, on: [Option<u64>; 2], dt: f64) {
+    for i in 0..d.haul.len() {
+        if d.haul[i].lot != Lot.Lying { continue }
+        d.haul[i].settle(reef, dt)
+        d.work_loose(i, [on[0] == .Some(i), on[1] == .Some(i)], dt)
+    }
+}
+
+/// Sinks until it rests on the floor or a boulder.
+fn Loot.settle(mut l: Loot, reef: Reef, dt: f64) {
+    if l.fall == 0.0 { return }
+    let rest = reef.surface_at(l.at.x, l.at.z, l.at.y + 0.01) + REST_HEIGHT
+    l.fall = std.f64.max(-1.2, l.fall - 3.0 * dt)
+    l.at.y += l.fall * dt
+    if l.at.y > rest { return }
+    l.at.y = rest
+    l.fall = 0.0
+    l.home = l.at
+}
+
+fn Dive.work_loose(mut d: Dive, i: u64, on: [bool; 2], dt: f64) {
+    let l = d.haul[i]
+    let pry = l.item.facts().pry
+    let room = [on[0] && d.bag(0).len() < BAG, on[1] && d.bag(1).len() < BAG]
+    if !on[0] && !on[1] && l.work <= 0.0 { l.starter = .None }
+    else if l.starter.is_none() { l.starter = if on[0] { .Some(0u64) } else if on[1] { .Some(1u64) } else { .None } }
+    if (room[0] || room[1]) && (!pry || on[0] && on[1]) {
+        l.work += dt / (if pry { PRY_TIME } else { BAG_TIME })
+    } else {
+        l.work = std.f64.max(0.0, l.work - dt * (if pry { 0.25 } else { 2.0 }))
+    }
+    if l.work >= 1.0 {
+        let by: u64 = match l.starter { .Some(s) if room[s] => s, _ => if room[0] { 0 } else { 1 } }
+        l = Loot { lot: .Bagged { by }, both: on[0] && on[1], work: 0.0, starter: .None, ..l }
+        d.events.push(Event.Bagged { by, find: i })
+    }
+    d.haul[i] = l
+}
+
+/// Sends what is in diver `i`'s bag back where it was found.
+fn Dive.give_back(mut d: Dive, i: u64) {
+    let any = false
+    for l in mut d.haul {
+        if l.lot != (Lot.Bagged { by: i }) { continue }
+        l.lot = .Lying
+        l.at = l.home
+        l.fall = -0.01
+        any = true
+    }
+    if any { d.events.push(Event.Returned { who: i }) }
+}

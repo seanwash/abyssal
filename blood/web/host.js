@@ -18,6 +18,8 @@ const sounds = [];
 const programs = [];
 const meshes = [];
 const targets = [{ fb: null }];
+/** The longest message or address the page can pass in. */
+const SCRATCH = 8192;
 const utf8 = new TextDecoder();
 let wasm;
 /** The WebSocket to the party's dive, and what to do with what it brings. */
@@ -29,6 +31,12 @@ const u8 = (p, n) => new Uint8Array(wasm.memory.buffer, p, n);
 const f32 = (p, n) => new Float32Array(wasm.memory.buffer, p, n);
 const u32 = (p, n) => new Uint32Array(wasm.memory.buffer, p, n);
 const text = (p, n) => utf8.decode(u8(p, n));
+
+/** This browser's name in party logs, made on its first dive. It never goes in the page's address. */
+const diver = () => {
+  localStorage.diver ??= crypto.randomUUID();
+  return localStorage.diver;
+};
 
 const compile = (kind, source) => {
   const s = gl.createShader(kind);
@@ -212,7 +220,7 @@ const imports = {
     it.start();
   },
   wire_call(p, n) {
-    const at = new URL(`dive/${text(p, n)}`, location.href);
+    const at = new URL(`dive/${text(p, n)}/${diver()}`, location.href);
     at.protocol = at.protocol.replace("http", "ws");
     at.search = "";
     wire = new WebSocket(at);
@@ -249,9 +257,9 @@ const start = async () => {
   wasm = instance.exports;
   wasm.__wasm_call_ctors?.();
   /** Lends the module `s` as UTF-8, in the scratch space it gave us. */
-  const scratch = wasm.blood_alloc(1024, 16);
+  const scratch = wasm.blood_alloc(SCRATCH, 16);
   const lend = (s) =>
-    new TextEncoder().encodeInto(s, u8(scratch, 1024)).written;
+    new TextEncoder().encodeInto(s, u8(scratch, SCRATCH)).written;
   const fonts = await Promise.all(
     ["plate.ttf", "plate-italic.ttf"].map(async (file) => {
       const got = await fetch(file);
@@ -273,7 +281,7 @@ const start = async () => {
     ...fonts.flat()
   );
   heard = (bytes) => {
-    u8(scratch, 1024).set(bytes);
+    u8(scratch, SCRATCH).set(bytes);
     wasm.abyssal_hear(game, scratch, bytes.length);
   };
   hungUp = () => wasm.abyssal_hung_up(game);

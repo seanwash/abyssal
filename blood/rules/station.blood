@@ -1,0 +1,96 @@
+/// The field station, the dive's town. A line hangs from a float at each end of the route and half
+/// way along it. A diver at the top of one climbs out to log what they bagged, then dives again. The
+/// last line anyone passed is where everyone goes back in.
+namespace rules
+
+/// How near a line, across the water, a diver can climb out, and how near the surface.
+const LINE_REACH: f64 = 2.6
+const CLIMB_DEPTH: f64 = 1.6
+/// A diver this near a line has passed it.
+const PASSED: f64 = 6.0
+
+pub struct Station { pub name: str, pub at: Uv }
+
+pub const STATIONS: [Station; 3] = [
+    Station { name: "San Carlos Beach", at: Uv { u: 112.0, v: -23.0 } },
+    Station { name: "McAbee Fork", at: MID_LINE },
+    Station { name: "Cannery Row exit", at: Uv { u: -114.0, v: -12.0 } },
+]
+/// Where a new party goes in, by the lingcod.
+const FIRST_LINE: u64 = 1
+
+/// How far `p` is from station `i`'s line, across the water.
+pub fn line_away(i: u64, p: P3) -> f64 {
+    let at = STATIONS[i].at.at_height(0.0)
+    hyp2(at.x - p.x, at.z - p.z)
+}
+
+/// The station whose line is nearest `p`.
+pub fn nearest_line(p: P3) -> u64 {
+    let best: u64 = 0
+    for i in 1..STATIONS.len() { if line_away(i, p) < line_away(best, p) { best = i } }
+    best
+}
+
+/// Where seat `i` goes in beside station `line`: a little way down, and off the floor.
+fn entry(reef: Reef, line: u64, i: u64) -> Body {
+    let side: f64 = if i == 0 { 0.0 } else { 2.2 }
+    let at = STATIONS[line].at
+    let p = uv(at.u + 1.0, at.v - 1.5 - side).at_height(-3.0)
+    p.y = std.f64.max(p.y, reef.ground.height_at(p.x, p.z) + 1.0)
+    Body { at: p, vel: P3.ZERO, yaw: 2.356 }
+}
+
+/// Whether a diver at `p` could climb out.
+fn at_line(p: P3) -> bool { p.y > SURFACE_Y - CLIMB_DEPTH && line_away(nearest_line(p), p) < LINE_REACH }
+
+/// Makes a line any diver is passing the one everyone goes back in at.
+fn Dive.pass_lines(mut d: Dive) {
+    for i in 0u64..2 {
+        if !d.divers[i].swimming() { continue }
+        let at = d.divers[i].body.at
+        let line = nearest_line(at)
+        if line != d.line && line_away(line, at) < PASSED {
+            d.line = line
+            d.events.push(Event.Passed { line })
+        }
+    }
+}
+
+/// Diver `i` climbs out and logs what they bagged.
+fn Dive.climb(mut d: Dive, i: u64) {
+    d.line = nearest_line(d.divers[i].body.at)
+    let finds: Vec<Find> = []
+    let trip = d.log.trips + 1
+    for l in mut d.haul {
+        if l.lot != (Lot.Bagged { by: i }) { continue }
+        let by: Vec<str> = [d.who[i].clone()]
+        if l.both { by.push(d.who[1 - i].clone()) }
+        finds.push(Find { item: l.item, by, trip })
+        l.lot = .Away
+    }
+    d.divers[i].aboard = true
+    d.divers[i].body.vel = P3.ZERO
+    d.events.push(Event.Climbed { who: i, finds: finds.len() })
+    d.log.take(move finds, i)
+}
+
+/// Diver `i` dives again, with full air.
+fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
+    d.join(reef, i)
+    d.events.push(Event.Dived { who: i })
+}
+
+/// Whether a new evening can begin: every animal is calm, and nobody is in the water.
+pub fn Dive.can_renew(d: Dive) -> bool {
+    for v in d.divers { if v.here && !v.aboard { return false } }
+    d.all_calm()
+}
+
+/// Begins a new evening, if it can: the animals are sick again, and the reef has its finds back.
+pub fn Dive.renew(mut d: Dive, reef: Reef) {
+    if !d.can_renew() { return }
+    for b in mut d.beasts { b = b.anew() }
+    d.lay_out(reef)
+    d.events.push(Event.Evening)
+}

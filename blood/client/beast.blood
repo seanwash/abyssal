@@ -66,15 +66,13 @@ pub struct Creature {
     pub health: Health
     pub form: Form
     pub voice: Voice
-    /// Whether you have finished its song once, after which only a wrong press is put into words.
-    pub learned: bool
     /// The note being heard, so each sounds once, and whether its wind-up has been.
     humming: Option<u64>
     winding: bool
 }
 
 pub fn Creature.new(b: rules.Beast) -> Creature needs { Gpu, Speaker } {
-    Creature { health: Health {}, form: Form.new(b), voice: voice_of(b), learned: false, humming: .None, winding: false }
+    Creature { health: Health {}, form: Form.new(b), voice: voice_of(b), humming: .None, winding: false }
 }
 
 /// Moves its body to `at`, where it is drawn this frame.

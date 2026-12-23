@@ -36,6 +36,20 @@ pub fn Beast.notes(b: Beast) -> Vec<Note> {
     }
 }
 
+/// Its kind's name in a party's log, which keeps whose songs each diver knows.
+fn Beast.kind(b: Beast) -> str {
+    match b.mind {
+        .Lingcod(_) => "lingcod"
+    }
+}
+
+/// What it leaves to bag once it is calm for good.
+fn Beast.leaves(b: Beast) -> Option<Item> {
+    match b.mind {
+        .Lingcod(_) => .Some(.LingcodSwab)
+    }
+}
+
 /// Whether it is too worked up to calm.
 pub fn Beast.busy(b: Beast) -> bool {
     match b.mind {

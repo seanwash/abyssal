@@ -22,11 +22,13 @@ pub const WIPE_RESET: f64 = 4.0
     pub down: bool = false
     /// How far along buddy breathing is, 0 to 1.
     pub revive: f64 = 0.0
+    /// Out of the water, at the station.
+    pub aboard: bool = false
 }
-pub fn Diver.swimming(d: Diver) -> bool { d.here && !d.down }
+pub fn Diver.swimming(d: Diver) -> bool { d.here && !d.down && !d.aboard }
 
 /// What a diver's action key would do now.
-@derive(Copy) pub enum Target { Nothing, Buddy { who: u64 }, Calm { beast: u64 } }
+@derive(Copy) pub enum Target { Nothing, Buddy { who: u64 }, Calm { beast: u64 }, Bag { find: u64 }, Climb }
 
 /// What happened in a step, for sounds, words and effects.
 @derive(Copy) pub enum Event {
@@ -40,6 +42,16 @@ pub fn Diver.swimming(d: Diver) -> bool { d.here && !d.down }
     Revived { who: u64, by: u64 },
     Wiped,
     Again,
+    /// Find `find` was bagged, or left by its animal.
+    Bagged { by: u64, find: u64 },
+    Left { find: u64 },
+    /// What diver `who` had bagged went back where it was.
+    Returned { who: u64 },
+    Climbed { who: u64, finds: u64 },
+    Dived { who: u64 },
+    /// Everyone now goes back in at station `line`.
+    Passed { line: u64 },
+    Evening,
 }
 
 pub struct Dive {
@@ -47,6 +59,13 @@ pub struct Dive {
     pub divers: [Diver; 2]
     /// Every animal in the reef, always in the order `stock` lists them.
     pub beasts: Vec<Beast>
+    /// Every find, always in the same order: the reef's, then what each animal leaves.
+    pub haul: Vec<Loot>
+    /// The station everyone goes back in at.
+    pub line: u64
+    pub log: Log
+    /// Who sits in each seat, as the log names them.
+    who: [str; 2]
     pub calming: Calming
     /// Seconds until everyone starts again, once all are down.
     pub wiped: f64
@@ -54,29 +73,46 @@ pub struct Dive {
     pub events: Vec<Event>
 }
 
-/// Where seat `i` goes in, just west of the lingcod's nest.
-fn entry(i: u64) -> Body {
-    let side: f64 = if i == 0 { 0.0 } else { 2.2 }
-    Body { at: uv(MID_LINE.u + 1.0, MID_LINE.v - 1.5 - side).at_height(-3.0), vel: P3.ZERO, yaw: 2.356 }
-}
-
-pub fn Dive.new(reef: Reef, calming: Calming) -> Dive {
-    Dive {
+/// An evening's dive for the party whose log this is.
+pub fn Dive.new(reef: Reef, calming: Calming, move log: Log) -> Dive {
+    let d = Dive {
         clock: 0.0
-        divers: [Diver { body: entry(0) }, Diver { body: entry(1) }]
+        divers: [Diver { body: entry(reef, FIRST_LINE, 0) }, Diver { body: entry(reef, FIRST_LINE, 1) }]
         beasts: stock(reef)
+        haul: []
+        line: FIRST_LINE
+        log: move log
+        who: ["", ""]
         calming
         wiped: 0.0
         events: []
     }
+    d.lay_out(reef)
+    d
 }
 
-pub fn Dive.join(mut d: Dive, i: u64) { d.divers[i] = Diver { here: true, body: entry(i) } }
+/// Puts a diver in the water in seat `i`.
+pub fn Dive.join(mut d: Dive, reef: Reef, i: u64) { d.divers[i] = Diver { here: true, body: entry(reef, d.line, i) } }
 
-/// Starts the dive over for everyone in it. A calmed animal stays calm unless `fresh`.
-pub fn Dive.restart(mut d: Dive, fresh: bool) {
-    for i in 0u64..2 { if d.divers[i].here { d.join(i) } }
-    for b in mut d.beasts { if fresh || !b.calm { b = b.fresh() } }
+/// Seats diver `who`, known by that name in the log. A party that has logged something meets at the
+/// station, where its shelf is, and a new one starts in the water.
+pub fn Dive.seat(mut d: Dive, reef: Reef, i: u64, who: str) {
+    d.who[i] = who.clone()
+    d.join(reef, i)
+    d.divers[i].aboard = d.log.trips > 0
+    for b in mut d.beasts { b.known[i] = d.log.knows(who, b.kind()) }
+}
+
+/// Diver `i` is gone, and what they had not logged goes back.
+pub fn Dive.leave(mut d: Dive, i: u64) {
+    d.give_back(i)
+    d.divers[i].here = false
+}
+
+/// Puts everyone who was in the water back in. A calmed animal stays calm.
+fn Dive.restart(mut d: Dive, reef: Reef) {
+    for i in 0u64..2 { if d.divers[i].here && !d.divers[i].aboard { d.join(reef, i) } }
+    for b in mut d.beasts { if !b.calm { b = b.anew() } }
     d.wiped = 0.0
     d.events.push(Event.Again)
 }
@@ -117,9 +153,11 @@ pub fn Dive.nearest(d: Dive, me: u64) -> Option<u64> {
     best
 }
 
-/// What the action key would do for diver `me`: a downed buddy in reach first, then the
-/// nearest sick animal: anywhere in earshot of its song, or for the ring, in a wide cone ahead.
+/// What the action key would do for diver `me`: a downed buddy in reach first, then the nearest of
+/// a sick animal, a find and the top of a station's line. A song reaches as far as earshot, and the
+/// ring only a wide cone ahead.
 pub fn Dive.target(d: Dive, me: u64) -> Target {
+    if d.divers[me].aboard { return .Nothing }
     let at = d.divers[me].body.at
     let other = 1 - me
     if d.divers[other].here && d.divers[other].down && d.divers[other].body.at.dist(at) < BUDDY_RANGE {
@@ -140,6 +178,13 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
         best = Target.Calm { beast: i }
         near = far
     }
+    if d.find_near(me) is .Some((find, far)) {
+        if far < near {
+            best = Target.Bag { find }
+            near = far
+        }
+    }
+    if at_line(at) && line_away(nearest_line(at), at) < near { best = Target.Climb }
     best
 }
 
@@ -147,6 +192,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
 /// browser's prediction of its own diver both call it, so they agree.
 pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f64) {
     d.divers[i].stroke = stroke
+    if d.divers[i].aboard { return }
     // A diver out of air hangs limp in the swell, sinking slowly.
     let felt = if d.divers[i].down { Stroke { y: -0.12 } } else { stroke }
     swim(reef, mut d.divers[i].body, felt, clock, DT)
@@ -166,16 +212,19 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
     d.events.clear()
     if d.wiped > 0.0 {
         d.wiped -= dt
-        if d.wiped <= 0.0 { d.restart(false) }
+        if d.wiped <= 0.0 { d.restart(reef) }
         return
     }
     d.clock += dt
     for i in 0u64..2 { if d.divers[i].swimming() { d.breathe(i, dt) } }
-    d.act(dt)
+    let on = d.act(reef, dt)
+    d.gather(reef, on, dt)
     for i in 0..d.beasts.len() { d.live(i, reef, dt) }
-    let here = d.divers[0].here || d.divers[1].here
-    if here && !d.divers[0].swimming() && !d.divers[1].swimming() {
+    d.pass_lines()
+    let out = d.divers[0].here && d.divers[0].down || d.divers[1].here && d.divers[1].down
+    if out && !d.divers[0].swimming() && !d.divers[1].swimming() {
         d.wiped = WIPE_RESET
+        for i in 0u64..2 { d.give_back(i) }
         d.events.push(Event.Wiped)
     }
 }
@@ -202,7 +251,9 @@ fn Dive.go_down(mut d: Dive, i: u64) -> bool {
     true
 }
 
-fn Dive.act(mut d: Dive, dt: f64) {
+/// Does what each diver's key asks. Returns the find each is holding it on.
+fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
+    let on: [Option<u64>; 2] = [.None, .None]
     for b in mut d.beasts {
         b.tended = false
         b.held_by = .None
@@ -210,9 +261,16 @@ fn Dive.act(mut d: Dive, dt: f64) {
     let reviving: [bool; 2] = [false, false]
     for i in 0u64..2 {
         let stroke = d.divers[i].stroke
+        if d.divers[i].here && d.divers[i].aboard {
+            if stroke.beat != Beat.Rest { d.go_in(reef, i) }
+            continue
+        }
         if !d.divers[i].swimming() || !stroke.act && stroke.beat == Beat.Rest { continue }
         match d.target(i) {
             .Nothing => {}
+            .Bag { find } => if stroke.act { on[i] = .Some(find) }
+            // One press climbs out, so a key still held does not dive straight back in.
+            .Climb => if stroke.beat != Beat.Rest { d.climb(i) }
             .Calm { beast } => if d.calming == Calming.Song {
                 if stroke.beat != Beat.Rest { d.answer(beast, i, stroke.beat) }
             } else if stroke.act {
@@ -235,4 +293,5 @@ fn Dive.act(mut d: Dive, dt: f64) {
     for i in 0u64..2 {
         if d.divers[i].down && !reviving[i] { d.divers[i].revive = std.f64.max(0.0, d.divers[i].revive - 0.25 * dt) }
     }
+    on
 }
