@@ -19,7 +19,7 @@ pub const PING_REACH: f64 = 15.0
 const PING_WAIT: f64 = 3.0
 /// Calm that a ping gives an animal when its diver wears the Dolphin's Melon, and the most it can bring one to.
 const MELON: f64 = 0.2
-const MELON_MOST: f64 = 0.95
+const MELON_MOST: f64 = 0.6
 /// Notes of a song that a ping brings back.
 const ECHO: u64 = 2
 /// How fast a medic nearby lets an animal be roused, as a share of the usual.

@@ -114,7 +114,7 @@ pub fn Power.facts(p: Power) -> PowerFacts {
         }
         .Dolphin => PowerFacts {
             name: "Dolphin’s Melon", slot: .Lamp, perks: [Perk { stat: .Light, amount: 10 }, Perk { stat: .Ping, amount: 20 }]
-            power: "Your sonar pings soothe every sick animal they reach. You still finish calming it by hand."
+            power: "Your sonar pings soothe every sick animal they reach, but only partway. The rest takes your song."
             note: "A dolphin’s clicks leave through its melon, the fatty forehead that helps shape them into a beam."
             lost: "your pings no longer soothe animals"
         }

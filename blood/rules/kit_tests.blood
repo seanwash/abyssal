@@ -345,7 +345,7 @@ test "gear quickens a kit, carries a ping farther, keeps a turned animal off lon
     assert near(revived[1] / revived[0], 1.25, 1.0e-9)
 }
 
-test "with the Dolphin's Melon every ping soothes an animal that is not worked up, but never calms it for good" {
+test "with the Dolphin's Melon every ping soothes an animal that is not worked up, but only partway" {
     let reef = Reef.cannery_row()
     for melon in [false, true] {
         let d = party(reef, .Sonar, .Medic)
@@ -361,6 +361,10 @@ test "with the Dolphin's Melon every ping soothes an animal that is not worked u
         assert d.beasts[0].meter == before
         d.beasts[0].mind = .Lingcod(.Guard)
         for _i in 0..12 { d.ping(0) }
-        assert !d.beasts[0].calm && d.beasts[0].meter < 0.96
+        assert near(d.beasts[0].meter, if melon { 0.6 } else { before }, 1.0e-9)
+        // Calm the divers earned past that is theirs to keep.
+        d.beasts[0].meter = 0.8
+        d.ping(0)
+        assert near(d.beasts[0].meter, 0.8, 1.0e-9)
     }
 }
