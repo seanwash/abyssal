@@ -17,7 +17,7 @@ Opening the game without a party code starts a new party and puts its code in th
 
 If a tab reloads, a laptop sleeps or the connection drops, the tab rejoins on its own and gets its diver back where it was. The server holds a dropped diver's seat for 15 minutes. Each tab or window is its own diver, so two windows on one computer make a party of two.
 
-Controls: **WASD** or the arrow keys swim, **K** rises, **J** sinks. **Space** acts on the nearest thing in front of you: hold it to calm the lingcod, buddy-breathe a downed diver or bag a find, press it to harpoon the drone or ping with sonar, climb out at the station's line or dive again. On the station's screen, **A** and **D** pick a kit. **Alt** shows the labels of every find your lamp reaches. **B** seats a bot buddy in the empty second seat, or removes it. **M** mutes the sound. A gamepad works too (left stick, X or right trigger to act).
+Controls: **WASD** or the arrow keys swim, **K** rises, **J** sinks. **Space** acts on the nearest thing in front of you: hold it to calm the lingcod, buddy-breathe a downed diver or bag a find, press it to harpoon the drone or ping with sonar, climb out at the station's line or dive again. On the station's screen, **A** and **D** pick a kit. **Alt** shows the labels of every find your lamp reaches. **B** seats a bot buddy in the empty second seat, or removes it. **C** opens the case board at the station. **M** mutes the sound. A gamepad works too (left stick, X or right trigger to act).
 
 The dive is zone 1, Cannery Row: a shore dive from San Carlos Beach north along the breakwater, then west under the kelp past McAbee Boulders and the Urchin Barren, through a gap in a granite wall (the Surge Gate) to the cannery's ruins, about 250 m in all. The Anchovy Line runs off it north-east into the bay. Each part of the route has its own water: green-gold and bright in the shallows, darker and bluer out on the Anchovy Line and past the Surge Gate, nearly black at the ruins. Its name shows top left as you swim into it. The zone is authored in `shared/zones/cannery-row.ts` as layers (ground and its reef, barren and fill, crevices, rocks, kelp groves and the lanes kept clear through them, and what lives and lies in each part), and `shared/zones/build.ts` turns that into the level the server and both browsers share. Each diver's lamp lights by 3D distance, so the floor only shows when you swim down to it. A shadow and a plumb line under each diver show its height above the ground.
 
@@ -37,7 +37,9 @@ The dive is zone 1, Cannery Row: a shore dive from San Carlos Beach north along 
 
 **The bot buddy** follows you, surfaces for its own air, buddy-breathes you and helps pry. When you near a nest it draws the guard by hovering over the eggs and slips its lunges, so you calm it twice as fast; it never calms anything itself. It harpoons the drone, or, as the medic, swims in close on the far side as the decoy; either way it slips the shock when the drone hunts the bot. As the medic it also passes you air when you run low. It bags the finds you swim past without taking, and any find near you once your bag is full.
 
-The save is one file per party code, written each time a diver logs finds: in the deployment's data directory on an Amp Box (`$AMP_DEPLOYMENT_DATA_DIRECTORY/saves`), which survives deploys and restarts, and in `./saves` otherwise (`ABYSSAL_SAVES` picks another folder). Coming back with the same party link picks up the same log.
+**The case board.** The station's card, or the board key, opens page one of the case. Logged clues wait loose in a tray. A diver pins each to the question it bears on, and the question's engraved figure draws what is pinned. Once a question has the clues it needs, its readings open: each diver marks the one they believe, and it is settled when both people mark the same one. Alone, or with the bot, your own mark settles it. A wrong reading is struck with the fact that rules it out, and the rest stay open. Field notes say what a diver saw and leave what it means to the board. The drone's question has no readings yet; it waits for later clues.
+
+The save is one file per party code, written each time a diver logs finds or the case board changes: in the deployment's data directory on an Amp Box (`$AMP_DEPLOYMENT_DATA_DIRECTORY/saves`), which survives deploys and restarts, and in `./saves` otherwise (`ABYSSAL_SAVES` picks another folder). Coming back with the same party link picks up the same log.
 
 Useful URL options:
 
@@ -93,7 +95,7 @@ BROWSER=sparticuz PACE=4 W=800 H=450 QS='&scale=0.5' npm run bots
 
 `bots/smoke.ts` checks the server alone: party rooms, input acknowledgement, a full party, and a dropped diver rejoining its own seat and position (`npx tsx bots/smoke.ts`; set `SERVER_URL` to check another server).
 
-`bots/save.ts` checks bagging, prying with the bot buddy, logging at the station and the save against the built server, run the way a Box runs it: it stops the server, starts a second read-only release on the same data directory, and checks the party's log and the reef are as they were (`npm run build && npx tsx bots/save.ts`).
+`bots/save.ts` checks bagging, prying with the bot buddy, logging at the station and the save against the built server, run the way a Box runs it: it stops the server, starts a second read-only release on the same data directory, and checks the party's log, case board and the reef are as they were (`npm run build && npx tsx bots/save.ts`).
 
 ## How it fits together
 
@@ -120,9 +122,13 @@ BROWSER=sparticuz PACE=4 W=800 H=450 QS='&scale=0.5' npm run bots
 | `shared/station.ts` | The field station: where divers climb out, and the party's log of finds, which is the save |
 | `server/save.ts` | Reads and writes each party's log as a file, replacing it in one rename |
 | `client/src/loot/` | Each find's look (`looks.ts`), and its glint and ground label (`view.ts`) |
+| `shared/board.ts` | The case board's questions, the clues each needs, its readings, and when one is settled. The server runs it; the board is part of the station log's save |
+| `client/src/board/` | The case board's page (`board.ts`) and its engraved figures (`figures.ts`) |
 | `client/src/station/` | The station's line and lantern on the reef (`line.ts`), and its screen with the shelf (`screen.ts`) |
 
 To add a find: add it to `shared/loot/items.ts`, give it a look in `client/src/loot/looks.ts`, and place it in the level's `loot` list. A creature that leaves something behind names it in its species' `drops`. Item keys are checked names (`ItemKey`), so a find without a look, or a misspelled key in the level or a `drops`, fails `npm run typecheck`.
+
+To add a clue to the case: name the find in the `needs` or `also` of a question in `shared/board.ts`. A question with an empty `readings` list takes pins but can't be answered yet.
 
 To add a creature: write its rules in `shared/creatures/<kind>.ts` and its look in `client/src/creatures/<kind>.ts`, register both by kind (the rules through `anySpecies` with a type guard that checks `c.kind`, as `isLingcod` does), and place it in the level's `creatures` list. Kinds are checked names (`Kind`, the keys of `SPECIES`), so a kind without a view, or a misspelled kind in the level, fails `npm run typecheck`. Events of its own, such as the sea lion's `seizing`, are a type beside its rules (`SeaLionEvent`) added to `CreatureEvent` in `shared/creatures/index.ts`; its view's `react` plays them and returns their news line, and the HUD's and `main.ts`'s event tables (`FightTable`) reject them. The arena, the network and the HUD need no change.
 

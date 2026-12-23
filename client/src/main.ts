@@ -12,6 +12,7 @@ import { lootReach } from "../../shared/loot/haul";
 import { ITEMS } from "../../shared/loot/items";
 import { stationReach } from "../../shared/station";
 import { buildLevel } from "../../shared/zones";
+import { CaseBoard } from "./board/board";
 import { Chart } from "./chart/chart";
 import { VIEWS } from "./creatures";
 import { DiverView } from "./diver";
@@ -207,9 +208,14 @@ const main = async () => {
   const sceneColor = scenePass.getTextureNode("output");
   pipeline.outputNode = isoOutput(sceneColor);
 
+  // Built before the HUD's menu, so an open board hears the menu key first.
+  const board = new CaseBoard({
+    pin: (item, question) => net.pin(item, question),
+    mark: (question, reading) => net.mark(question, reading),
+  });
   const hud = new Hud(level, () => net.toggleBuddy());
   const chart = new Chart(level);
-  const stationScreen = new StationScreen((kit) => net.dive(kit));
+  const stationScreen = new StationScreen((kit) => net.dive(kit), board.card);
   loader.step(`Hailing party ${PARTY}`, 0.06);
   await joining;
 
@@ -619,7 +625,7 @@ const main = async () => {
     // The action key climbs out at the line on a press, and dives again from the station.
     const act = readAct();
     if (tapped || (act && !actWas)) {
-      if (me.aboard) {
+      if (me.aboard && !board.open) {
         net.dive(stationScreen.kit);
       } else if (target?.kind === "climb") {
         net.climb();
@@ -709,7 +715,12 @@ const main = async () => {
     const [me] = divers;
     for (const m of net.stationNews.splice(0)) {
       stationScreen.news(m, divers);
+      board.news(m.log);
     }
+    for (const m of net.boardNews.splice(0)) {
+      board.changed(m);
+    }
+    board.update(divers);
     const loud: Loudness = (p) =>
       p ? near(Math.hypot(p[0] - me.x, p[1] - me.y, p[2] - me.z)) : 1;
     playFx(divers, creatures, me, loud);

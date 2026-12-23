@@ -17,6 +17,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Client } from "@colyseus/sdk";
 import type { Room } from "@colyseus/sdk";
 
+import type { BoardMessage } from "../shared/board";
 import { toWorld } from "../shared/level";
 import type { Point } from "../shared/level";
 import type { StationMessage } from "../shared/station";
@@ -124,11 +125,13 @@ const stop = async (server: ChildProcess) => {
 class Diver {
   seq = 0;
   station: StationMessage[] = [];
+  boards: BoardMessage[] = [];
   fx: { k: string; item?: string; by?: string }[] = [];
   readonly room: Room;
   private constructor(room: Room) {
     this.room = room;
     room.onMessage("station", (m: StationMessage) => this.station.push(m));
+    room.onMessage("board", (m: BoardMessage) => this.boards.push(m));
     room.onMessage("fx", (list: { k: string }[]) => this.fx.push(...list));
   }
 
@@ -306,6 +309,19 @@ check(
   "the bot follows the diver out at the line, and its empty bag leaves the log as it was"
 );
 
+// On the case board a clue only pins where it bears, and with no other person one mark settles a reading.
+a.room.send("pin", { item: "ammonite", question: "nitrate" });
+a.room.send("mark", { question: "ammonite", reading: "beds" });
+a.room.send("pin", { item: "ammonite", question: "ammonite" });
+a.room.send("mark", { question: "ammonite", reading: "beds" });
+await sleep(500);
+const board = a.boards.at(-1)?.board;
+check(
+  board?.pins.map((p) => p.item).join(",") === "ammonite" &&
+    board.settled.map((s) => s.reading).join(",") === "beds",
+  "the ammonite pins to its own question, and its readings open once it is there"
+);
+
 // The evening ends: the server stops, and the next day a new release starts.
 await a.room.leave();
 await stop(first);
@@ -328,7 +344,43 @@ check(
   back.loot("urchin-beach").state === 0,
   "specimens are back on the reef for the new dive"
 );
+check(
+  JSON.stringify(log?.board) === JSON.stringify(board),
+  "the case board is as they left it"
+);
+
+// Two people settle a reading only once both mark it.
+const buddy = await Diver.join("Robin");
+back.room.send("mark", { question: "ammonite", reading: "hauled" });
+await sleep(300);
+const waiting = buddy.boards.at(-1);
+check(
+  waiting?.board.settled.length === 1 && waiting.marks.length === 1,
+  "one diver's mark waits for the other's"
+);
+buddy.room.send("mark", { question: "ammonite", reading: "hauled" });
+await sleep(300);
+const agreed = back.boards.at(-1)?.board.settled.at(-1);
+check(
+  agreed?.reading === "hauled" && agreed.by.join(" & ") === "Sean & Robin",
+  "the reading is settled by both once they agree"
+);
+await buddy.room.leave();
 await back.room.leave();
+
+// A save without a case board opens with an empty one and keeps its finds.
+const boardless = `PLAIN${Date.now() % 1000}`;
+writeFileSync(
+  path.join(data, "saves", `${boardless}.json`),
+  JSON.stringify({ ...log, party: boardless, board: undefined })
+);
+const plain = await Diver.join("Sean", boardless);
+check(
+  plain.station[0]?.log.finds.length === 2 &&
+    plain.boards[0]?.board.pins.length === 0,
+  "a save without a case board keeps its finds and starts an empty board"
+);
+await plain.room.leave();
 
 // A save that cannot be read is set aside rather than overwritten.
 const broken = `BROKEN${Date.now() % 1000}`;

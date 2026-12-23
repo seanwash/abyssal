@@ -3,6 +3,8 @@ import type { Client } from "@colyseus/core";
 
 import { AIR_MAX, Arena } from "../shared/arena";
 import type { ArenaDiver } from "../shared/arena";
+import { bearsOn, canMark, looseClues, question } from "../shared/board";
+import type { BoardMessage, Mark } from "../shared/board";
 import { DT, MAX_DIVERS, TICK_RATE } from "../shared/constants";
 import { SPECIES } from "../shared/creatures";
 import { BOT_KITS, isKit, KIT_ORDER, leftOver } from "../shared/kits";
@@ -81,6 +83,8 @@ export class DiveRoom extends Room {
   private saving = false;
   private seats = new Map<string, Seat>();
   private away = new Map<string, AwaySeat>();
+  /** Marks on the case board's readings, by each diver's own id, until the party agrees on one. */
+  private marks: Mark[] = [];
 
   onCreate(options: JoinOptions = {}) {
     this.state = new DiveState();
@@ -151,6 +155,20 @@ export class DiveRoom extends Room {
         this.dive(client.sessionId, seat);
       }
     });
+    this.onMessage("pin", (client: Client, raw: unknown) => {
+      const seat = this.seats.get(client.sessionId);
+      const r = raw as { item?: unknown; question?: unknown } | undefined;
+      if (seat?.aboard) {
+        this.pin(client.sessionId, String(r?.item), String(r?.question));
+      }
+    });
+    this.onMessage("mark", (client: Client, raw: unknown) => {
+      const seat = this.seats.get(client.sessionId);
+      const r = raw as { question?: unknown; reading?: unknown } | undefined;
+      if (seat?.aboard) {
+        this.mark(seat.diver, String(r?.question), String(r?.reading));
+      }
+    });
     this.onMessage("buddy", () => {
       if (this.state.divers.has(BOT_ID)) {
         this.removeDiver(BOT_ID);
@@ -212,6 +230,8 @@ export class DiveRoom extends Room {
       );
     }
     client.send("station", { log: this.log } satisfies StationMessage);
+    // Everyone gets the board, since a diver who came back has a new id on its marks.
+    this.sendBoard();
   }
 
   onLeave(client: Client) {
@@ -389,6 +409,77 @@ export class DiveRoom extends Room {
     console.log(
       `[dive ${this.roomId}] ${name} climbed out and logged ${fresh.length} find(s)${msg.savedAt ? ", saved" : ""}`
     );
+  }
+
+  /** Pins a loose clue to the question it bears on, and saves the board. */
+  private pin(id: string, item: string, questionId: string) {
+    const q = question(questionId);
+    if (!q || !bearsOn(item, q) || !looseClues(this.log).includes(item)) {
+      return;
+    }
+    const by = this.state.divers.get(id)?.name ?? "";
+    this.log.board.pins.push({ item, by, at: Date.now() });
+    this.saveBoard();
+  }
+
+  /**
+   * Marks the reading a diver believes, in place of their last mark on that question. Once every
+   * person in the party has marked the same one, it is settled and saved. The bot has no opinion.
+   */
+  private mark(diver: string, questionId: string, reading: string) {
+    const q = question(questionId);
+    if (!q || !canMark(this.log.board, q, reading)) {
+      return;
+    }
+    this.marks = this.marks.filter(
+      (m) => m.question !== q.id || m.diver !== diver
+    );
+    this.marks.push({ question: q.id, reading, diver });
+    const people = [...this.seats].filter(([, s]) => s.diver !== BOT_ID);
+    const agreed = people.every(([, s]) =>
+      this.marks.some(
+        (m) =>
+          m.question === q.id && m.reading === reading && m.diver === s.diver
+      )
+    );
+    if (!agreed) {
+      this.sendBoard();
+      return;
+    }
+    this.marks = this.marks.filter((m) => m.question !== q.id);
+    this.log.board.settled.push({
+      question: q.id,
+      reading,
+      by: people.map(([id]) => this.state.divers.get(id)?.name ?? ""),
+      at: Date.now(),
+    });
+    this.saveBoard();
+  }
+
+  private saveBoard() {
+    let error: string | undefined;
+    if (this.saving) {
+      try {
+        writeLog(this.log);
+      } catch (error_) {
+        error = `Could not save: ${(error_ as Error).message}`;
+        console.error(`[dive ${this.roomId}] ${error}`);
+      }
+    } else {
+      error = "No party code, so this board is not saved.";
+    }
+    this.sendBoard(error);
+  }
+
+  /** Sends everyone the board, with each mark under its diver's current id in the synced state. */
+  private sendBoard(error?: string) {
+    const marks = [...this.seats].flatMap(([id, seat]) =>
+      this.marks
+        .filter((m) => m.diver === seat.diver)
+        .map((m) => ({ ...m, diver: id }))
+    );
+    const msg: BoardMessage = { board: this.log.board, marks, error };
+    this.broadcast("board", msg);
   }
 
   /**

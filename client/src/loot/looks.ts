@@ -178,7 +178,8 @@ const LOOKS: Record<ItemKey, (glow: Glow) => THREE.Object3D> = {
     }
     return g;
   },
-  "bloom-sample": (glow) => vial(0xb8_62_2a, glow),
+  // A diatom bloom turns the water brown; rust-red tides are other algae.
+  "bloom-sample": (glow) => vial(0x8e_56_10, glow),
   // Mucus swabs from calmed animals, cloudy in their vials.
   // Clear water at the barren, greener and murkier along the Anchovy Line as the nitrate climbs.
   "nitrate-barren": (glow) => vial(0x7a_b4_c4, glow),

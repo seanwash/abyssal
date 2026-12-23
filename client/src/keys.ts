@@ -21,6 +21,7 @@ export const KEYS = {
   act: { name: "Space", codes: ["Space"] },
   labels: { name: "Alt", codes: [], key: "Alt" },
   chart: { name: "Tab", codes: ["Tab"] },
+  board: { name: "C", codes: ["KeyC"] },
   buddy: { name: "B", codes: ["KeyB"] },
   mute: { name: "M", codes: ["KeyM"] },
   numbers: { name: "`", codes: ["Backquote"] },

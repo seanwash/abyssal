@@ -1,4 +1,6 @@
 import type { Reachable } from "./arena";
+import { newBoard, parseBoard } from "./board";
+import type { Board } from "./board";
 import { SURFACE_Y } from "./constants";
 import type { Level } from "./level";
 import { unique } from "./loot/haul";
@@ -53,6 +55,8 @@ export interface StationLog {
   /** Times a diver has climbed out at the station. */
   trips: number;
   finds: Find[];
+  /** What the party has pinned and worked out on the case board. */
+  board: Board;
 }
 
 /** What the station's screen shows: the party's log, and after a climb-out the finds it just logged and whether they were saved. */
@@ -72,6 +76,7 @@ export const newLog = (party: string, now = Date.now()): StationLog => ({
   updated: now,
   trips: 0,
   finds: [],
+  board: newBoard(),
 });
 
 /** Records one climb-out with what the diver's bag held, and returns the new finds. */
@@ -118,6 +123,7 @@ export const parseLog = (raw: unknown): StationLog | null => {
     updated: Number(r.updated) || Date.now(),
     trips: Number(r.trips) || 0,
     finds,
+    board: parseBoard(r.board),
   };
 };
 

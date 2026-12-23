@@ -11,6 +11,7 @@ const CONTROLS = [
   [KEYS.act.name, "act on what the caption names"],
   [KEYS.chart.name, "chart of the zone"],
   [KEYS.labels.name, "hold to name every find in your light"],
+  [KEYS.board.name, "case board, at the station"],
   [KEYS.buddy.name, "bring or send home a bot buddy"],
   [KEYS.mute.name, "sound on or off"],
   [KEYS.numbers.name, "developer numbers"],

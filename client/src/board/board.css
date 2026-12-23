@@ -1,0 +1,452 @@
+/* The case board: a page of the atlas over the station's screen, under the menu. */
+.board {
+  --pin: #9a3b22;
+  --toxin: #7b3fa8;
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(2, 11, 16, 0.72);
+  font-family: "Cormorant Garamond", "Iowan Old Style", Georgia, serif;
+  color: var(--ink);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.12s ease-out,
+    visibility 0.12s;
+}
+/* Visible at once when it opens, since a hidden button cannot take the focus. */
+.board.show {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.12s ease-out;
+}
+.board-plate {
+  width: min(1180px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 16px 26px 16px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  box-shadow:
+    inset 0 0 0 4px var(--paper),
+    inset 0 0 0 5px var(--rule),
+    0 18px 60px rgba(0, 0, 0, 0.6);
+}
+.board button {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 1px solid var(--rule);
+  cursor: pointer;
+}
+.board button:focus {
+  outline: none;
+}
+.board button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.board-close b,
+.board-card b {
+  padding: 0 4px;
+  border: 1px solid var(--rule);
+  font-size: 0.86em;
+  font-weight: 600;
+}
+.board-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+.board-title {
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1;
+  margin-top: 2px;
+}
+.board button.board-close {
+  padding: 3px 12px;
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.board button.board-close:hover {
+  background: rgba(154, 59, 34, 0.1);
+}
+
+/* Clues are slips of paper: loose ones lie in the tray, pinned ones hang on their question. */
+.board-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 30px;
+  align-items: center;
+}
+.board-empty {
+  font-size: 16px;
+  font-style: italic;
+  color: var(--ink-soft);
+}
+.board button.board-slip {
+  position: relative;
+  padding: 2px 10px 3px 12px;
+  background: #f6f0df;
+  box-shadow: 0 1px 3px rgba(42, 36, 24, 0.25);
+}
+.board-slip::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--cat);
+}
+.board-slip i {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.board-slip span {
+  display: block;
+  font-size: 13px;
+  line-height: 1.15;
+  color: var(--ink-soft);
+}
+.board-slip.loose {
+  transition: transform 0.12s ease-out;
+}
+.board-slip.loose:hover {
+  transform: translateY(-2px);
+}
+.board-slip.held {
+  transform: translateY(-3px) rotate(-1.5deg);
+  box-shadow: 0 6px 12px rgba(42, 36, 24, 0.35);
+}
+.board-note {
+  min-height: 25px;
+  margin: 6px 0 8px;
+  font-size: 17px;
+  font-style: italic;
+  line-height: 1.25;
+}
+.board-note.off {
+  color: var(--accent);
+}
+
+.board-page {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.board-q {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px 10px;
+  border: 1px solid var(--rule);
+  box-shadow:
+    inset 0 0 0 2px var(--paper),
+    inset 0 0 0 3px rgba(143, 127, 92, 0.5);
+}
+.board-q h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.board-fig {
+  display: block;
+  width: 100%;
+  margin: 6px 0 4px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.board-fig text {
+  fill: var(--ink-soft);
+  stroke: none;
+  font-size: 13.5px;
+  font-style: italic;
+  text-anchor: middle;
+}
+.board-fig .start {
+  text-anchor: start;
+}
+.board-fig .end {
+  text-anchor: end;
+}
+.board-fig .value {
+  fill: var(--ink);
+  font-size: 17px;
+  font-style: normal;
+  font-weight: 600;
+  font-variant-numeric: lining-nums;
+}
+.board-fig .fine {
+  stroke-width: 0.6;
+}
+.board-fig .faint {
+  stroke: var(--rule);
+}
+.board-fig .dash {
+  stroke-dasharray: 3 3;
+}
+.board-fig .faint-text {
+  fill: var(--rule);
+  font-size: 16px;
+}
+.board-fig .bead {
+  fill: var(--cat-sample);
+}
+.board-fig .toxin {
+  fill: rgba(123, 63, 168, 0.28);
+}
+.board-fig .wash {
+  fill: rgba(143, 127, 92, 0.3);
+}
+.board-fig .gold {
+  fill: rgba(201, 162, 74, 0.55);
+}
+.board-fig .ink {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.board-fig text.late {
+  fill: var(--accent);
+}
+
+.board-pins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 6px;
+  margin: 4px 0 6px;
+}
+.board button.board-slip.pinned {
+  padding: 1px 9px 2px 18px;
+  cursor: default;
+}
+.board-slip.pinned span {
+  display: none;
+}
+.board-slip.pinned i {
+  font-size: 15px;
+}
+.board-slip.pinned::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #e0714f, var(--pin) 65%);
+  box-shadow: 1px 2px 2px rgba(42, 36, 24, 0.45);
+}
+.board-gap {
+  width: 74px;
+  height: 22px;
+  border: 1px dashed var(--rule);
+}
+.board-ask,
+.board-by {
+  margin: auto 0 0;
+  font-size: 15px;
+  font-style: italic;
+  color: var(--ink-soft);
+}
+.board button.board-reading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 29px;
+  margin-bottom: 5px;
+  padding: 3px 10px;
+  font-size: 17px;
+  line-height: 1.1;
+}
+.board button.board-reading:hover {
+  background: rgba(154, 59, 34, 0.1);
+}
+.board-reading span:first-child {
+  margin-right: auto;
+}
+.board-seal {
+  flex: none;
+  padding: 1px 7px 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  background: color-mix(in srgb, var(--suit) 82%, #000);
+  border-radius: 9px;
+}
+.board-struck {
+  margin-bottom: 5px;
+  padding: 0 10px;
+  font-size: 15px;
+  line-height: 1.15;
+}
+.board-struck s {
+  color: var(--ink-soft);
+}
+.board-struck span {
+  display: block;
+  font-style: italic;
+  color: var(--accent);
+}
+.board-close-text {
+  margin: 2px 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* The machine's question has no figure, so it lies along the foot beside the page's summary. */
+.board-q[data-q="machine"] {
+  grid-column: 1 / 3;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 2px 12px;
+  padding-block: 8px;
+}
+.board-q[data-q="machine"] .board-pins {
+  margin: 0;
+}
+.board-q[data-q="machine"] .board-ask {
+  margin: 0;
+}
+.board-sum {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  line-height: 1.15;
+}
+.board-sum p {
+  margin: 0;
+  font-style: italic;
+}
+.board-sum.done p {
+  font-weight: 600;
+}
+.board-stamp {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border: 2px solid var(--accent);
+  transform: rotate(-3deg);
+}
+
+/* While a clue is held, each question is one place to put it. */
+.board button.board-drop {
+  position: absolute;
+  inset: 3px;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 8px;
+  border: 2px dashed var(--accent);
+  background: linear-gradient(transparent 55%, rgba(236, 228, 206, 0.95));
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.board-q[data-q="machine"] .board-drop {
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 16px;
+  background: linear-gradient(90deg, transparent 55%, var(--paper) 80%);
+}
+.board.holding button.board-drop {
+  display: flex;
+}
+.board button.board-drop:is(:hover, :focus) {
+  background-color: rgba(154, 59, 34, 0.12);
+}
+
+/* What just changed inks itself in. */
+.board-slip.new {
+  animation: board-pin 0.22s ease-out;
+}
+.board-q.new .draw {
+  stroke-dasharray: 260;
+  animation: board-draw 0.9s ease-in-out both;
+}
+.board-q.new .late,
+.board-q.new .board-close-text {
+  animation: board-late 0.4s 0.7s ease-out both;
+}
+@keyframes board-pin {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(1.12);
+  }
+}
+@keyframes board-draw {
+  from {
+    stroke-dashoffset: 260;
+  }
+}
+@keyframes board-late {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The card on the station's plate, in the corner across from its title. */
+.board-card {
+  float: right;
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0 0 16px;
+  padding: 6px 14px 8px;
+  font: inherit;
+  text-align: right;
+  color: var(--ink);
+  background: #f6f0df;
+  border: 1px solid var(--rule);
+  box-shadow: 0 2px 5px rgba(42, 36, 24, 0.3);
+  cursor: pointer;
+}
+.board-card:hover {
+  border-color: var(--accent);
+}
+.board-card .t {
+  font-size: 20px;
+  font-weight: 600;
+}
+.board-card .w {
+  font-size: 15px;
+  font-style: italic;
+  color: var(--ink-soft);
+}
+.board-card.wants .w {
+  color: var(--accent);
+}
+@media (max-width: 900px) {
+  .board-page {
+    grid-template-columns: 1fr;
+  }
+  .board-q[data-q="machine"] {
+    grid-column: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board *,
+  .board *::before {
+    animation: none;
+    transition: none;
+  }
+}

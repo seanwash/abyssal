@@ -2,6 +2,7 @@ import { Client } from "@colyseus/sdk";
 import type { Room } from "@colyseus/sdk";
 
 import type { Fx } from "../../shared/arena";
+import type { BoardMessage } from "../../shared/board";
 import { DT, TICK_RATE } from "../../shared/constants";
 import type { Level } from "../../shared/level";
 import { stepDiver } from "../../shared/physics";
@@ -233,6 +234,8 @@ export class Net {
   /** The party's station log, and station messages since the caller last drained them. */
   station: StationMessage | null = null;
   stationNews: StationMessage[] = [];
+  /** Case board messages since the caller last drained them. */
+  boardNews: BoardMessage[] = [];
   phase = 0;
   phaseTime = 0;
   clock = 0;
@@ -355,6 +358,9 @@ export class Net {
       this.station = m;
       this.stationNews.push(m);
     });
+    room.onMessage("board", (m: BoardMessage) => {
+      this.boardNews.push(m);
+    });
     room.onLeave((code) => {
       if (this.room !== room) {
         return;
@@ -388,6 +394,16 @@ export class Net {
   /** Leaves the station and goes back in the water, with `kit` if this diver has none yet. */
   dive(kit: string) {
     this.room?.send("dive", { kit });
+  }
+
+  /** Pins a loose clue to a question on the case board. */
+  pin(item: string, question: string) {
+    this.room?.send("pin", { item, question });
+  }
+
+  /** Marks the reading of a question this diver believes. */
+  mark(question: string, reading: string) {
+    this.room?.send("mark", { question, reading });
   }
 
   /** One fixed step of local input: predicted immediately, sent to the server for authority. */

@@ -16,7 +16,7 @@ export interface Item {
   latin: string;
   common: string;
   category: Category;
-  /** A short field note for the station's shelf. */
+  /** A short field note for the station's shelf and the case board: what a diver saw, never what it means, which the board leaves to them. */
   note: string;
   /** Prying it free takes both divers holding the action key at once. */
   pry?: boolean;
@@ -70,13 +70,13 @@ const items = {
     latin: "Pseudo-nitzschia australis",
     common: "Water sample, bloom diatoms",
     category: "sample",
-    note: "Rust-coloured water from the floor of the Hollow. These diatoms can make domoic acid.",
+    note: "Murky brown water from beside the last anchovy drift, thick with diatoms. This kind can make domoic acid.",
   },
   "nitrate-barren": {
     latin: "Nitrate, 4 µmol/L",
     common: "Water sample, Urchin Barren",
     category: "sample",
-    note: "Ordinary water for the season. Whatever is wrong with the bay, it isn't coming off the barren.",
+    note: "Taken over the grazed rock. An ordinary reading for the season.",
   },
   "nitrate-anchovy-1": {
     latin: "Nitrate, 12 µmol/L",
@@ -88,19 +88,19 @@ const items = {
     latin: "Nitrate, 21 µmol/L",
     common: "Water sample, second anchovy drift",
     category: "sample",
-    note: "Higher again, farther out along the line, and the water no colder. Upwelling alone does not do that.",
+    note: "Taken under the second drift, farther out along the line. The water is no colder here than in the kelp.",
   },
   "nitrate-anchovy-3": {
     latin: "Nitrate, 34 µmol/L",
     common: "Water sample, third anchovy drift",
     category: "sample",
-    note: "The highest yet, at the last drift before the dark. The readings climb toward Moss Landing.",
+    note: "Taken under the last drift before the dark, the farthest out toward Moss Landing.",
   },
   "lingcod-swab": {
     latin: "Ophiodon elongatus, mucus",
     common: "Swab from the calmed lingcod",
     category: "sample",
-    note: "Taken once it settled. A lab can test it for domoic acid, the bloom toxin that sends sea lions into seizures.",
+    note: "Taken once it settled. No wound and no parasite, and anchovy scales between its teeth.",
   },
   "cabezon-swab": {
     latin: "Scorpaenichthys marmoratus, mucus",
@@ -112,7 +112,7 @@ const items = {
     latin: "Zalophus californianus, serum",
     common: "Swab from the seizing sea lion",
     category: "sample",
-    note: "Seizures, a head weaving side to side, foam at the mouth: textbook domoic acid poisoning, the bloom toxin.",
+    note: "Well fed and unhurt, yet seizing, its head weaving side to side. Its serum holds domoic acid, which attacks the nerves.",
   },
   "capitola-shells": {
     latin: "Mollusca, Purisima Fm.",
@@ -133,7 +133,7 @@ const items = {
     latin: "Ammonoidea",
     common: "Ammonite, out of place",
     category: "evidence",
-    note: "Ammonites died out with the dinosaurs, long before any of the bay's fossil beds formed. This one came in with rock dumped from somewhere else.",
+    note: "Ammonites died out with the dinosaurs, 66 million years ago. This one's ribs are sharp, and the pale rock around it doesn't match McAbee's granite.",
     pry: true,
     rare: true,
   },

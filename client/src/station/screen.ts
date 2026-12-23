@@ -79,7 +79,8 @@ export class StationScreen {
   private kitKey = "";
   private open = false;
 
-  constructor(onDive: (kit: KitKey) => void) {
+  /** `boardCard` opens the case board, and sits across from the title. */
+  constructor(onDive: (kit: KitKey) => void, boardCard: HTMLElement) {
     this.root.className = "station";
     this.root.innerHTML = `
       <div class="station-plate">
@@ -125,6 +126,7 @@ export class StationScreen {
         this.step(1);
       }
     });
+    part(this.root, ".station-plate").prepend(boardCard);
     document.body.append(this.root);
   }
 
