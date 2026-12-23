@@ -427,18 +427,39 @@ fn Hud.gauge(mut h: Hud, x: f32, y: f32, share: f32, ink: Ink) {
     h.frame(x - 34.0, y - 4.0, 68.0, 7.0, PAPER.fade(0.6))
 }
 
+/// The dark plate of a name written at height `y`, reaching `half` each side of `x`.
+fn name_box(x: f32, half: f32, y: f32) -> Bounds { Bounds { left: x - half, top: y - 16.0, right: x + half, foot: y + 6.0 } }
+
+/// The first height from `from`, going down the plate or up it, where a name covers nothing in `placed`.
+fn free_name(placed: [Bounds], x: f32, half: f32, from: f32, down: bool) -> f32 {
+    let y = from
+    // Moving off one can bring it onto another.
+    for _pass in 0..placed.len() {
+        for p in placed {
+            let b = name_box(x, half, y)
+            if b.right <= p.left || b.left >= p.right || b.foot <= p.top || b.top >= p.foot { continue }
+            y = if down { p.foot + 18.0 } else { p.top - 8.0 }
+        }
+    }
+    y
+}
+
 /// A find's name over it, in its rank's colour on a dark plate. The caption names the one the key
 /// reaches, so that one has only a bar while it is worked loose, and nothing covers the diver.
-/// `placed` holds the labels already set, each a middle, a foot and half a width: one that would
-/// cover another goes above it, as an animal's swab and its gear fall together.
-fn Hud.label(mut h: Hud, l: rules.Loot, cam: Camera, aimed: bool, mut placed: Vec<(f32, f32, f32)>) {
-    let (x, y) = h.over(to_v3(l.at).add(v3(0.0, 0.42, 0.0)), cam)
+/// `placed` holds what a name keeps off: the animals in view, and the names already written.
+fn Hud.label(mut h: Hud, l: rules.Loot, cam: Camera, aimed: bool, mut placed: Vec<Bounds>) {
     let tag = tag_of(l.thing)
     if l.work > 0.0 { h.meter(to_v3(l.at).add(v3(0.0, -0.45, 0.0)), cam, l.work.to_f32(), tag.ink) }
     if aimed { return }
     let half = h.run(tag.title, 0.0, 0.0, Set { size: 17.0, face: Face.Italic }, false) / 2.0
-    for _pass in 0..placed.len() { for p in placed { if (p.0 - x).abs() < p.2 + half + 20.0 && (p.1 - y).abs() < 24.0 { y = p.1 - 24.0 } } }
-    placed.push((x, y, half))
+    let (x, over) = h.over(to_v3(l.at).add(v3(0.0, 0.42, 0.0)), cam)
+    let (_, find) = h.over(to_v3(l.at), cam)
+    // Over the find if nothing is there, or else under it and its bar. Taking the nearer side instead
+    // would swap it to and fro as an animal turns. The caption has the foot of the plate.
+    let up = free_name(placed, x, half + 9.0, over, false)
+    let down = free_name(placed, x, half + 9.0, find * 2.0 - over + 32.0, true)
+    let y = if up == over || down > h.h - 160.0 { up } else { down }
+    placed.push(name_box(x, half + 9.0, y))
     h.fill(x - half - 9.0, y - 16.0, half * 2.0 + 18.0, 22.0, Ink { a: 0.62, ..NIGHT })
     let _ = h.middle(tag.title, x, y, Set { size: 17.0, face: Face.Italic, ink: tag.ink })
 }
@@ -551,7 +572,12 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     }
     h.ledger(me, r.me, "You", d.bag(r.me), row, clock)
 
-    let placed: Vec<(f32, f32, f32)> = []
+    let placed: Vec<Bounds> = []
+    for i in 0..d.beasts.len() {
+        let b = d.beasts[i]
+        // Room for its fins, spread. A name that moved for an animal still in hiding would give it away.
+        if !b.hidden() { placed.push(h.bounds(r.beasts[i], b.body.yaw, b.nature().hull.r.to_f32() + 0.10, 0.58, r.camera)) }
+    }
     for i in r.named { h.label(d.haul[i], r.camera, r.aimed == .Some(i), mut placed) }
     h.way_out(d, r.me, r.camera)
 
