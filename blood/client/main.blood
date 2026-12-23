@@ -62,6 +62,10 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu } {
     let start = dive.divers[0].body
     let view = View.open()
     view.quality = pinned ?? 1.0
+    let bubbles = Bubbles.new()
+    // Bubbles in view from the first frame, so that everything has been drawn once before the page
+    // shows the dive: a graphics card finishes building a shader only when it is first drawn.
+    bubbles.burst(to_v3(start.at))
     std.hot.box_new<Game>(Game {
         mood: Mood.of(areas[rules.area_at(areas, start.at.x, start.at.z)].water)
         fish: Fish.new(dive.ling)
@@ -70,7 +74,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu } {
         me: 0
         pinned: pinned.is_some()
         plankton: Plankton.new()
-        bubbles: Bubbles.new()
+        bubbles
         flesh: Mesh.new()
         hud: Hud.open(roman, italic)
         keys: Keys {}
@@ -174,13 +178,15 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu } {
         let d = g.dive.divers[i]
         if !d.here { continue }
         let vel = to_v3(bodies[i].vel)
-        g.poses[i].step(bodies[i], d.down, dt)
+        let drive = rules.hyp3(d.stroke.x, d.stroke.y * 0.7, d.stroke.z).to_f32()
+        let acting = d.stroke.act && !(g.dive.target(i) is rules.Target.Nothing)
+        g.poses[i].step(bodies[i], std.f32.min(drive, 1.0), acting, d.down, dt)
         let frame = g.poses[i].frame(bodies[i])
-        g.flesh.diver(frame, g.poses[i], vel.length(), i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
+        g.flesh.diver(frame, g.poses[i], i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
         movers.push(Mover { at: to_v3(bodies[i].at), vel, r: 0.45 })
-        if !d.down { g.bubbles.breathe(i, frame.out(v3(0.0, -0.06, 0.80)), vel, vel.length() / 3.6, dt) }
+        if !d.down { g.bubbles.breathe(i, frame.out(MOUTH), vel, g.poses[i].effort, dt) }
         lamps[i] = Lamp {
-            at: frame.out(v3(0.0, 0.22, 0.80))
+            at: frame.out(LAMP)
             aim: frame.turn(v3(0.0, -0.30, 1.0)).normalize_or_zero()
             strength: if d.down { 2.0 } else { 9.0 }
         }

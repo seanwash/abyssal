@@ -1,5 +1,5 @@
 /// Breath: each diver exhales a burst of bubbles that wobble up through the swell, swelling as the
-/// water over them lightens.
+/// water over them lightens. The stream leans back over the tank as the diver swims out from under it.
 namespace client
 
 @derive(Copy) struct Bubble { at: math.Vec3, r: f32, phase: f32, vel: math.Vec3 }
@@ -25,7 +25,7 @@ fn Bubbles.puff(mut b: Bubbles, at: math.Vec3, vel: math.Vec3, big: f32) {
     let from = at.add(v3(b.some(0.05), b.some(0.04), b.some(0.05)))
     let phase = b.some(3.1)
     let kick = v3(b.some(0.25), 0.1, b.some(0.25))
-    b.all.push(Bubble { at: from, r: (0.012 + k * k * 0.045) * big, phase, vel: vel.scale(0.6).add(kick) })
+    b.all.push(Bubble { at: from, r: (0.012 + k * k * 0.052) * big, phase, vel: vel.scale(0.6).add(kick) })
 }
 
 /// A burst from a shock, such as a bite.
@@ -37,11 +37,11 @@ pub fn Bubbles.breathe(mut b: Bubbles, i: u64, mouth: math.Vec3, vel: math.Vec3,
     let l = b.lungs[i]
     l.next -= dt * (1.0 + work * 0.8)
     let began = l.next <= 0.0
-    if began { l = Lung { next: 4.2, left: 1.1 } }
+    if began { l = Lung { next: 4.2, left: 1.4 } }
     if l.left > 0.0 {
-        let before = (l.left * 20.0).to_u32()
+        let before = (l.left * 34.0).to_u32()
         l.left -= dt
-        for _k in (std.f32.max(l.left, 0.0) * 20.0).to_u32()..before { b.puff(mouth, vel, 1.0) }
+        for _k in (std.f32.max(l.left, 0.0) * 34.0).to_u32()..before { b.puff(mouth, vel, 1.0) }
     }
     b.lungs[i] = l
     began

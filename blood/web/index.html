@@ -12,6 +12,23 @@
         overflow: hidden;
         background: #020b10;
       }
+      /* Until the first frame, the plate's name in its own letters. */
+      @font-face {
+        font-family: Plate;
+        src: url("plate.ttf");
+      }
+      #name {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        color: #ece4ce;
+        font: 64px Plate;
+        transition: opacity 0.8s;
+      }
+      .diving #name {
+        opacity: 0;
+      }
       canvas {
         position: fixed;
         inset: 0;
@@ -31,6 +48,7 @@
   </head>
   <body>
     <canvas id="view"></canvas>
+    <div id="name">Abyssal</div>
     <div id="fault" role="alert"></div>
     <script type="module" src="host.js"></script>
   </body>

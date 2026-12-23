@@ -24,10 +24,28 @@ const compile = (kind, source) => {
   const s = gl.createShader(kind);
   gl.shaderSource(s, source);
   gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-    throw new Error(gl.getShaderInfoLog(s));
-  }
   return s;
+};
+
+/**
+ * Readies a program on its first use. Asking after a program waits for it, so every program is
+ * handed over first and the browser builds them side by side.
+ */
+const ready = (id) => {
+  const it = programs[id];
+  if (!it.g) {
+    const { p } = it;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      const logs = gl.getAttachedShaders(p).map((s) => gl.getShaderInfoLog(s));
+      throw new Error([gl.getProgramInfoLog(p), ...logs].join("\n"));
+    }
+    gl.useProgram(p);
+    for (let i = 0; i < 4; i += 1) {
+      gl.uniform1i(gl.getUniformLocation(p, `t${i}`), i);
+    }
+    it.g = gl.getUniformLocation(p, "G");
+  }
+  return it;
 };
 
 /** Points the bound buffer's floats at attributes `first`, `first + 1`, … of the given sizes. */
@@ -64,18 +82,12 @@ const imports = {
     gl.attachShader(p, compile(gl.VERTEX_SHADER, text(vp, vn)));
     gl.attachShader(p, compile(gl.FRAGMENT_SHADER, text(fp, fn)));
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(p));
-    }
-    gl.useProgram(p);
-    for (let i = 0; i < 4; i += 1) {
-      gl.uniform1i(gl.getUniformLocation(p, `t${i}`), i);
-    }
-    return programs.push({ p, g: gl.getUniformLocation(p, "G") }) - 1;
+    return programs.push({ p }) - 1;
   },
   gpu_use(id, p, n) {
-    gl.useProgram(programs[id].p);
-    gl.uniform4fv(programs[id].g, f32(p, n));
+    const it = ready(id);
+    gl.useProgram(it.p);
+    gl.uniform4fv(it.g, f32(p, n));
   },
   gpu_mesh(lp, ln) {
     const vao = gl.createVertexArray();
@@ -221,21 +233,25 @@ const start = async () => {
       canvas.width = w;
       canvas.height = h;
     }
+    const seconds = Math.max(now - last, 0) / 1000;
+    wasm.abyssal_frame(game, seconds, w, h, devicePixelRatio);
+    last = now;
+  };
+  // The first frame draws one of everything. Reading a pixel waits until the card has done it.
+  frame(last);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  document.body.className = "diving";
+  performance.mark("dive");
+  last = performance.now();
+  const loop = (now) => {
     try {
-      wasm.abyssal_frame(
-        game,
-        (now - last) / 1000,
-        canvas.width,
-        canvas.height,
-        devicePixelRatio
-      );
+      frame(now);
     } catch (error) {
       fail(error);
     }
-    last = now;
-    requestAnimationFrame(frame);
+    requestAnimationFrame(loop);
   };
-  requestAnimationFrame(frame);
+  requestAnimationFrame(loop);
 };
 
 try {
