@@ -3,7 +3,7 @@
 namespace rules
 
 /// Bumped when messages change, so an old page is told to reload instead of misreading.
-pub const WIRE: u8 = 14
+pub const WIRE: u8 = 15
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
@@ -44,6 +44,7 @@ pub fn Choice.write(c: Choice) -> Vec<u8> {
         .Mark { question, answer } => [2, question.tag(), answer]
         .Wear { piece } => [10, (piece / 256).to_u64(), (piece % 256).to_u64()]
         .GiveAway { piece } => [11, (piece / 256).to_u64(), (piece % 256).to_u64()]
+        .Kit { kit } => [3, kit.tag(), 0]
     }
     [WIRE, row[0].to_u8(), row[1].to_u8(), row[2].to_u8()]
 }
@@ -57,6 +58,7 @@ pub fn Choice.read(b: [u8]) -> Option<Choice> {
         2 => .Some(.Mark { question: Question.at(b[2].to_u64())?, answer: b[3].to_u64() })
         10 => .Some(.Wear { piece: b[2].to_u16() * 256 + b[3].to_u16() })
         11 => .Some(.GiveAway { piece: b[2].to_u16() * 256 + b[3].to_u16() })
+        3 => .Some(.Kit { kit: Kit.at(b[2].to_u64())? })
         _ => .None
     }
 }
@@ -96,6 +98,10 @@ fn Pen.event(mut p: Pen, e: Event) {
         .Passed { line } => [15, 0, line, 0]
         .Evening => [16, 0, 0, 0]
         .Refused { who, why } => [17, who, why.tag(), 0]
+        .Turned { beast, by } => [18, by, beast, 0]
+        .Pinged { by } => [19, by, 0, 0]
+        .Echoed { beast, by } => [20, by, beast, 0]
+        .Shared { who, by } => [21, who, by, 0]
     }
     for x in row { p.byte(x.to_u8()) }
 }
@@ -168,11 +174,13 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
     p.num(d.wiped)
     for i in 0u64..2 {
         let v = d.divers[i]
-        p.byte((if v.here { 1u8 } else { 0 }) + (if v.down { 2u8 } else { 0 }) + (if v.stroke.act { 4u8 } else { 0 }) + (if v.aboard { 8u8 } else { 0 }))
+        p.byte((if v.here { 1u8 } else { 0 }) + (if v.down { 2u8 } else { 0 }) + (if v.stroke.act { 4u8 } else { 0 }) + (if v.aboard { 8u8 } else { 0 }) + (if v.kept { 16u8 } else { 0 }) + (if v.giving { 32u8 } else { 0 }))
         p.body(v.body)
         p.p3(P3 { x: v.stroke.x, y: v.stroke.y, z: v.stroke.z })
         p.num(v.air)
         p.num(v.revive)
+        p.byte(match v.kit { .Some(kit) => kit.tag().to_u8(), .None => NO_ONE })
+        p.num(v.reload)
         v.build.write(mut p)
         p.num(v.bask)
     }
@@ -225,9 +233,10 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
         let body = read_body(mut r)?
         let s = read_p3(mut r)?
         d.divers[i] = Diver {
-            here: flags & 1 != 0, down: flags & 2 != 0, aboard: flags & 8 != 0, body
+            here: flags & 1 != 0, down: flags & 2 != 0, aboard: flags & 8 != 0, kept: flags & 16 != 0, giving: flags & 32 != 0, body
             stroke: Stroke { x: s.x, y: s.y, z: s.z, act: flags & 4 != 0 }
             air: read_num(mut r)?, revive: read_num(mut r)?
+            kit: Kit.at(r.u8()?.to_u64()), reload: read_num(mut r)?
             build: read_build(mut r)?, bask: read_num(mut r)?
         }
     }
@@ -257,6 +266,10 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 15 { Event.Passed { line: beast } }
             else if kind == 16 { Event.Evening }
             else if kind == 17 { Event.Refused { who, why: Refusal.at(beast)? } }
+            else if kind == 18 { Event.Turned { beast, by: who } }
+            else if kind == 19 { Event.Pinged { by: who } }
+            else if kind == 20 { Event.Echoed { beast, by: who } }
+            else if kind == 21 { Event.Shared { who, by: beast } }
             else { Event.Again })
     }
     let shelf = if r.u8()? == 1 { Option<Shelf>.Some(read_shelf(mut r)?) } else { Option<Shelf>.None }

@@ -163,8 +163,9 @@ fn Party.leave(mut p: Party, seat: u64) {
 /// One step: each diver moves by the inputs they have sent, then the fight goes on.
 fn Party.step(mut p: Party, reef: rules.Reef) {
     for i in 0u64..2 {
-        // A diver whose browser is late keeps still, and a note already played is not played twice.
-        p.dive.divers[i].stroke = rules.Stroke {}
+        // A diver whose browser is late keeps still, and a note already played is not played twice. A
+        // key that was down stays down, so its next input does not look like a new press.
+        p.dive.divers[i].stroke = rules.Stroke { act: p.seated[i] && p.dive.divers[i].stroke.act }
         if !p.seated[i] { continue }
         let n: u64 = std.num.min(p.waiting[i].len(), if p.waiting[i].len() > 4 { 2 } else { 1 })
         for k in 0..n {

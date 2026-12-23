@@ -160,6 +160,7 @@ fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, bag: [rules.Thing],
         r: ((suit >> 16) & 255).to_f32() / 255.0, g: ((suit >> 8) & 255).to_f32() / 255.0, b: (suit & 255).to_f32() / 255.0, a: 1.0
     })
     h.left(name, 68.0, y, Set { size: 16.0, ink: SOFT })
+    h.carried(d, y)
     if d.down {
         h.left("out of air", 134.0, y, Set { size: 16.0, face: Face.Italic, ink: ALARM })
         return
@@ -193,7 +194,7 @@ pub struct Near { pub beast: u64, pub words: Words, pub learned: bool }
 fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
     let b = d.beasts[near.beast]
     if d.target(me) is rules.Target.Calm {
-        if b.busy() { return (near.words.busy.clone(), true) }
+        if b.busy() { return (kit_act(d, me) ?? near.words.busy.clone(), true) }
         if near.learned { return ("Play its song back with [Space]", false) }
         return (if b.notes()[b.song.answered].beat == rules.Beat.Long { "Hold [Space] until the bar fills" } else { "Tap [Space] for the dot" }, false)
     }
@@ -274,6 +275,7 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
             act: if beside { "Hold [Space] to buddy-breathe" } else { "Swim to your buddy and hold [Space] to buddy-breathe" }
         }
     }
+    if d.target(me) is rules.Target.Share { .. } { return share_caption(d, me) ?? Caption {} }
     if d.target(me) is rules.Target.Bag { find } { return bag_caption(d, me, find) }
     if d.target(me) is rules.Target.Climb { return line_caption(d, me) ?? Caption {} }
     if near is .Some(n) {
@@ -286,6 +288,7 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
     }
     if diver.air < 25.0 { return Caption { act: "Air is low: rise to the surface to refill.", alarm: true } }
     if line_caption(d, me) is .Some(c) { return c }
+    if share_caption(d, me) is .Some(c) { return c }
     if d.find_past_reach(me) is .Some(find) {
         let to = d.haul[find].at.less(diver.body.at)
         let act = if to.y < -0.8 { "Sink [J] to reach it" } else if to.y > 0.8 { "Rise [K] to reach it" }
@@ -390,7 +393,7 @@ fn Hud.song(mut h: Hud, animal: Bounds, divers: [Bounds], notes: [rules.Note], s
     let y = h.place_song(s.beast, animal, divers, x, wide, dt)
     let seen: f32 = if s.busy { 0.35 } else { 1.0 }
     h.shape(x - 60.0, y - 60.0, wide + 120.0, 102.0, Shape.Shade, Ink { a: 0.85 * seen, ..NIGHT })
-    if meter > 0.0 { h.gauge(x + wide / 2.0, y + 26.0, meter, CALM) }
+    if meter > 0.0 { h.gauge(x + wide / 2.0, y + 26.0, meter, if s.tended { AID } else { CALM }) }
     for i in 0..notes.len() {
         let w = note_width(notes[i])
         let done = i < s.answered
@@ -491,8 +494,8 @@ const SUNG: Ink = Ink { r: 1.0, g: 0.78, b: 0.30, a: 1.0 }
 const WAITING: Ink = Ink { r: 0.66, g: 0.86, b: 1.0, a: 1.0 }
 fn note_width(n: rules.Note) -> f32 { if n.beat == rules.Beat.Long { 72.0 } else { NOTE } }
 
-/// Where a song stands: notes given back, the one being sung, and how far your press has grown into a hold.
-@derive(Copy) pub struct Singing { pub beast: u64, pub answered: u64, pub pulse: Option<(u64, f64)>, pub growing: f32, pub busy: bool, pub learned: bool }
+/// Where a song stands: notes given back, the one being sung, and how far your press has grown into a hold. `tended` is whether a medic keeps its calm.
+@derive(Copy) pub struct Singing { pub beast: u64, pub answered: u64, pub pulse: Option<(u64, f64)>, pub growing: f32, pub busy: bool, pub learned: bool, pub tended: bool }
 
 /// Everything the plate shows this frame.
 pub struct Reading {
@@ -586,7 +589,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
         let b = d.beasts[i]
         // The song carries its animal's meter with it.
         if r.song is .Some(s) { if s.beast == i { continue } }
-        if !b.calm && b.meter > 0.0 { h.meter(r.beasts[i].add(v3(0.0, 0.9, 0.0)), r.camera, b.meter.to_f32(), CALM) }
+        if !b.calm && b.meter > 0.0 { h.meter(r.beasts[i].add(v3(0.0, 0.9, 0.0)), r.camera, b.meter.to_f32(), if d.tended(b) { AID } else { CALM }) }
     }
     if r.song is .Some(s) {
         let b = d.beasts[s.beast]

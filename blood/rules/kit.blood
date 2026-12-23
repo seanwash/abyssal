@@ -1,0 +1,162 @@
+/// Kits: each diver carries one, picked at a station and kept until their dive ends at the exit. Two
+/// divers never carry the same. Space stays the only key: a kit takes a press of it when an animal is
+/// too worked up to hear a note, and the sonar also when there is nothing else in reach.
+///
+/// - The harpoon crosses an animal's nose as it winds up, and it turns away.
+/// - The sonar names finds far off, and brings back the start of a sick animal's song.
+/// - The field medic keeps an animal's calm from slipping, shares air, and revives sooner.
+namespace rules
+
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Kit { Harpoon, Sonar, Medic }
+
+/// Seconds the harpoon takes to reel in after turning an animal, so the next strike has to be dodged.
+pub const REEL: f64 = 6.0
+/// Seconds an animal turned aside keeps off.
+const TURNED: f64 = 2.6
+/// How fast it shies from the bolt, in metres a second.
+const SHY: f64 = 6.5
+pub const PING_REACH: f64 = 15.0
+const PING_WAIT: f64 = 3.0
+/// Calm that a ping gives an animal when its diver wears the Dolphin's Melon, and the most it can bring one to.
+const MELON: f64 = 0.2
+const MELON_MOST: f64 = 0.6
+/// Notes of a song that a ping brings back.
+const ECHO: u64 = 2
+/// How fast a medic nearby lets an animal be roused, as a share of the usual.
+const STEADIES: f64 = 0.5
+/// How far a medic reaches a buddy, and how much faster they revive one.
+const MEDIC_REACH: f64 = 3.4
+const MEDIC_SPEED: f64 = 2.0
+/// A medic shares with a buddy who has less air than this, and this much less than the medic.
+const SHARE_BELOW: f64 = 60.0
+const SHARE_GAP: f64 = 10.0
+/// Below this, sharing comes before playing to an animal or bagging a find.
+const SHARE_FIRST: f64 = 25.0
+/// Air shared each second, and what the medic keeps back.
+const SHARE_RATE: f64 = 18.0
+const SHARE_KEEP: f64 = 25.0
+
+pub fn Diver.carries(v: Diver, kit: Kit) -> bool { v.kit == .Some(kit) }
+
+fn Diver.buddy_reach(v: Diver) -> f64 { v.reach(if v.carries(.Medic) { MEDIC_REACH } else { BUDDY_RANGE }) }
+fn Diver.revive_speed(v: Diver) -> f64 { (if v.carries(.Medic) { MEDIC_SPEED } else { 1.0 }) * (1.0 + v.build.share(.Medic)) }
+
+/// Whether diver `me`'s buddy carries `kit`.
+pub fn Dive.buddy_carries(d: Dive, me: u64, kit: Kit) -> bool { d.divers[1 - me].here && d.divers[1 - me].carries(kit) }
+
+/// Makes sure diver `i` has a kit their buddy does not. `back` says they were in this seat before, so
+/// they keep the one they had if it is still free.
+pub fn Dive.hand_kit(mut d: Dive, i: u64, back: bool) {
+    if back && d.divers[i].kit is .Some(had) { if !d.buddy_carries(i, had) { return } }
+    for kit in Kit.values() {
+        if d.buddy_carries(i, kit) { continue }
+        d.divers[i].kit = .Some(kit)
+        d.divers[i].kept = false
+        return
+    }
+}
+
+/// Diver `i`, at the station, asks for `kit`. Returns why not, if they may not have it.
+fn Dive.take_kit(mut d: Dive, i: u64, kit: Kit) -> Option<Refusal> {
+    if d.divers[i].kept { return .Some(.KitKept) }
+    if d.buddy_carries(i, kit) { return .Some(.KitTaken) }
+    d.divers[i].kit = .Some(kit)
+    .None
+}
+
+/// Whether the key went down this step. A tap can start and end within one.
+fn Diver.pressed(mut v: Diver) -> bool {
+    let fresh = !v.held && (v.stroke.act || v.stroke.beat == Beat.Short)
+    v.held = v.stroke.act
+    fresh
+}
+
+/// Whether diver `me`'s kit would take a press of the key now.
+pub fn Dive.kit_answers(d: Dive, me: u64) -> bool {
+    let v = d.divers[me]
+    if v.reload > 0.0 { return false }
+    match d.target(me) {
+        // The harpoon is for a strike. An animal that never goes after anyone is busy only because it is sick.
+        .Calm { beast } => d.beasts[beast].busy() && (v.carries(.Sonar) || v.carries(.Harpoon) && d.beasts[beast].nature().notice > 0.0)
+        .Nothing => v.swimming() && v.carries(.Sonar)
+        _ => false
+    }
+}
+
+/// Diver `i` presses the key for their kit, which `kit_answers` says is ready.
+fn Dive.use_kit(mut d: Dive, i: u64) {
+    if d.divers[i].carries(.Sonar) { d.ping(i) }
+    else if d.target(i) is .Calm { beast } { d.turn_aside(beast, i) }
+}
+
+/// Fires diver `by`'s harpoon, which then takes `reel` seconds to be ready again. Returns whether they
+/// had one ready. What it hits is the caller's to say: an animal is only turned aside.
+fn Dive.fire(mut d: Dive, by: u64, reel: f64) -> bool {
+    if !d.divers[by].carries(.Harpoon) || d.divers[by].reload > 0.0 { return false }
+    d.divers[by].reload = reel / (1.0 + d.divers[by].build.share(.Reload))
+    true
+}
+
+/// A blunt bolt crosses animal `i`'s nose, and it shies away and breaks off. It keeps its place in the song.
+fn Dive.turn_aside(mut d: Dive, i: u64, by: u64) {
+    if !d.fire(by, REEL) { return }
+    d.beasts[i].back_off(TURNED * (1.0 + d.divers[by].build.share(.Harpoon)))
+    let away = d.beasts[i].body.at.less(d.divers[by].body.at)
+    d.beasts[i].body.vel = P3 { x: away.x, y: away.y * 0.3, z: away.z }.unit().times(SHY)
+    d.events.push(Event.Turned { beast: i, by })
+}
+
+/// A sonar ping from diver `by`. It finds what lies hidden, and each sick animal in reach sends back the
+/// first notes of its song, as if `by` had played them. The finds it names are the browser's to show.
+fn Dive.ping(mut d: Dive, by: u64) {
+    let gear = d.divers[by].build
+    let reach = PING_REACH * (1.0 + gear.share(.Ping))
+    d.divers[by].reload = PING_WAIT / (1.0 + gear.share(.Reload))
+    d.events.push(Event.Pinged { by })
+    let at = d.divers[by].body.at
+    for i in 0..d.beasts.len() {
+        let b = d.beasts[i]
+        if b.calm || b.body.at.dist(at) > reach { continue }
+        b.find()
+        if gear.has(.Dolphin) && !b.busy() { b.meter = std.f64.max(b.meter, std.f64.min(MELON_MOST, b.meter + MELON)) }
+        let known = std.num.min(ECHO, b.notes().len() - 1)
+        if b.song.answered >= known {
+            d.beasts[i] = b
+            continue
+        }
+        // The song's last note is still the diver's to play, so an echo never calms an animal for good.
+        b.meter = std.f64.max(b.meter, std.f64.min(0.99, b.meter + (known - b.song.answered).to_f64() * RIGHT * b.share(by)))
+        b.song.answered = known
+        b.song.listening = LISTENS
+        d.beasts[i] = b
+        d.events.push(Event.Echoed { beast: i, by })
+    }
+}
+
+/// Whether a medic is near enough to animal `b` to keep its calm from slipping.
+pub fn Dive.tended(d: Dive, b: Beast) -> bool {
+    for i in 0u64..2 { if d.divers[i].swimming() && d.divers[i].carries(.Medic) && d.heard_by(i, b) { return true } }
+    false
+}
+
+/// Whether diver `me` is a medic beside a buddy who needs some of their air. Sharing that has begun goes
+/// on until they have as much as each other.
+fn Dive.can_share(d: Dive, me: u64) -> bool {
+    let v = d.divers[me]
+    let other = d.divers[1 - me]
+    if !v.carries(.Medic) || !other.swimming() || v.body.at.dist(other.body.at) >= v.buddy_reach() || v.air <= SHARE_KEEP { return false }
+    if v.giving { v.air > other.air } else { other.air < SHARE_BELOW && v.air > other.air + SHARE_GAP }
+}
+
+/// Whether sharing takes diver `me`'s key before anything else does. Once begun it lasts until the
+/// key is let go, so a held key never slips from sharing to something else.
+fn Dive.shares_first(d: Dive, me: u64) -> bool { d.can_share(me) && (d.divers[me].giving || d.divers[1 - me].air < SHARE_FIRST) }
+
+/// Diver `by` shares air with diver `who` for a step.
+fn Dive.share_air(mut d: Dive, who: u64, by: u64, dt: f64) {
+    if !d.divers[by].giving { d.events.push(Event.Shared { who, by }) }
+    d.divers[by].giving = true
+    let give = std.f64.min(SHARE_RATE * (1.0 + d.divers[by].build.share(.Medic)) * dt, d.divers[by].air - SHARE_KEEP)
+    d.divers[by].air -= give
+    d.divers[who].air += give
+}

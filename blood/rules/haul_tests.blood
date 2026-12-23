@@ -284,3 +284,18 @@ test "a log that is empty, cut short or something else is refused" {
     assert Log.read("{}\n").is_none()
     assert Log.read(whole).is_some()
 }
+
+test "a diver at the station can dive again at once after their buddy runs out of air, and the buddy is back too" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.climb_out(reef, 0)
+    d.divers[1].body.at = uv(-14.0, 15.0).at_height(-5.0)
+    d.divers[1].air = 0.0
+    d.hold_key(reef, [false, false], 0.5)
+    assert d.wiped > 1.0
+    d.divers[0].stroke = Stroke { beat: Beat.Short }
+    d.fight(reef, DT)
+    assert d.wiped <= 0.0
+    assert d.divers[0].swimming() && d.divers[1].swimming()
+    assert d.divers[1].air > 90.0
+}

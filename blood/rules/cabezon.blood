@@ -88,6 +88,9 @@ pub fn Cabezon.holding(c: Cabezon) -> f64 {
 /// Whether he has picked the spot he will strike.
 pub fn Cabezon.committed(c: Cabezon) -> bool { c.charge() >= SET }
 
+/// Found where he lies, he guards his eggs from there and does not strike at once.
+fn Cabezon.found(c: Cabezon) -> Cabezon { if c.hidden() { Cabezon { doing: .Perch, ..c } } else { c } }
+
 /// Slips away to his next perch, unless nobody has found him yet.
 fn Cabezon.broken_off(c: Cabezon) -> Cabezon {
     if c.hidden() { return c }
@@ -121,9 +124,11 @@ fn Dive.stir(d: Dive, l: Beast, c: Cabezon, dt: f64) -> f64 {
         stir += (PRESENCE + KICKING * speed * speed) * dt
     }
     if stir == 0.0 { return -0.25 * dt }
+    let steady = d.tended(l)
+    if steady { stir *= STEADIES }
     if l.song.answered > c.heard { return stir - SOOTHES }
     // A note just played that took the song no further was a wrong one.
-    if l.song.listening > LISTENS - dt * 1.5 && l.song.answered == c.heard { stir + JARS } else { stir }
+    if !steady && l.song.listening > LISTENS - dt * 1.5 && l.song.answered == c.heard { stir + JARS } else { stir }
 }
 
 /// Where diver `i` will be in `soon` seconds if they keep on as they are. One coming at him is met

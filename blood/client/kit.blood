@@ -1,0 +1,342 @@
+/// How each kit looks, sounds and is spoken of: the station's kit page, the tool on a diver, and what
+/// is seen when a kit is used. Its rules are in `rules/kit.blood`.
+namespace client
+
+const SONAR: Ink = Ink { r: 0.52, g: 0.91, b: 0.85, a: 1.0 }
+const AID: Ink = Ink { r: 0.45, g: 0.80, b: 0.55, a: 1.0 }
+const BRASS: Ink = Ink { r: 0.93, g: 0.74, b: 0.42, a: 1.0 }
+
+/// What the kit page says of a kit, and what the plate says when its diver goes in.
+struct Pitch { name: str, gist: str, lines: Vec<str>, brief: str }
+
+fn pitch(kit: rules.Kit) -> Pitch {
+    match kit {
+        .Harpoon => Pitch {
+            name: "Harpoon", gist: "Turns a strike aside"
+            lines: ["When an animal winds up to strike, press [Space]. A blunt bolt crosses its nose and it turns away.", "It never hurts an animal. Then it reels in for six seconds, so slip the next strike yourself."]
+            brief: "Harpoon: when an animal winds up to strike, press [Space] to turn it aside."
+        }
+        .Sonar => Pitch {
+            name: "Sonar", gist: "Hears what is out there"
+            lines: ["Press [Space] in open water, or when an animal winds up, to ping. Finds nearby show their names.", "A sick animal’s song comes back to you with its first two notes already played."]
+            brief: "Sonar: press [Space] in open water to ping for finds and sick animals."
+        }
+        .Medic => Pitch {
+            name: "Field medic", gist: "Keeps everyone going"
+            lines: ["Near you, a sick animal’s calm never slips, and a wrong note costs nothing.", "Hold [Space] by a buddy short of air to share yours. You revive twice as fast, from further off."]
+            brief: "Field medic: near you, an animal’s calm never slips. Hold [Space] to share air."
+        }
+    }
+}
+
+fn kit_ink(kit: rules.Kit) -> Ink { match kit { .Harpoon => BRASS, .Sonar => SONAR, .Medic => AID } }
+
+fn kit_name(v: rules.Diver) -> str { match v.kit { .Some(kit) => pitch(kit).name, .None => "" } }
+
+/// What the plate tells a diver about their kit as they go in.
+fn Hud.brief(mut h: Hud, v: rules.Diver) { if v.kit is .Some(kit) { h.tell(pitch(kit).brief, PAPER, 7.0) } }
+
+/// What a press does while an animal is too worked up to hear a note, when the diver's kit is ready.
+fn kit_act(d: rules.Dive, me: u64) -> Option<str> {
+    if !d.kit_answers(me) { return .None }
+    .Some(if d.divers[me].carries(.Harpoon) { "Press [Space] now to turn it aside" } else { "Press [Space] to ping it" })
+}
+
+/// What a medic can do for a buddy short of air.
+fn share_caption(d: rules.Dive, me: u64) -> Option<Caption> {
+    let other = d.divers[1 - me]
+    let beside = d.target(me) is .Share { .. }
+    if !beside && !(d.divers[me].carries(.Medic) && other.swimming() && other.air < 40.0 && d.divers[me].air > 50.0) { return .None }
+    .Some(Caption { kick: "SHORT OF AIR", title: "Your buddy", act: if beside { "Hold [Space] to share your air" } else { "Swim to your buddy to share your air" } })
+}
+
+/// A diver's kit over their name in the ledger, with a rule that fills as it gets ready again.
+fn Hud.carried(mut h: Hud, v: rules.Diver, y: f32) {
+    let .Some(kit) = v.kit else { return }
+    let ink = kit_ink(kit)
+    let wait = (v.reload / rules.REEL).to_f32()
+    let end = h.left(pitch(kit).name, 68.0, y - 17.0, Set { size: 13.0, face: Face.Italic, ink: if wait > 0.0 { ink.fade(0.55) } else { ink } })
+    if wait > 0.0 { h.fill(68.0, y - 14.0, (end - 68.0) * (1.0 - std.f32.min(wait, 1.0)), 1.5, ink) }
+}
+
+/// Draws a line of dots so close that it reads as one stroke of a pen, thinning from `wide` to `thin`.
+fn Hud.pen(mut h: Hud, points: [(f32, f32)], wide: f32, thin: f32, ink: Ink) {
+    for i in 1..points.len() {
+        let (ax, ay) = points[i - 1]
+        let (bx, by) = points[i]
+        let far = rules.hyp2((bx - ax).to_f64(), (by - ay).to_f64()).to_f32()
+        let n = (far / std.f32.max(std.f32.min(wide, thin) * 0.4, 0.5)).ceil().to_u32() + 1
+        for k in 0..n {
+            let t = k.to_f32() / n.to_f32()
+            let whole = ((i - 1).to_f32() + t) / (points.len() - 1).to_f32()
+            let w = wide + (thin - wide) * whole
+            h.shape(ax + (bx - ax) * t - w / 2.0, ay + (by - ay) * t - w / 2.0, w, w, Shape.Pill, ink)
+        }
+    }
+}
+
+/// Points along part of a circle, from `a` to `b` radians clockwise from the right.
+fn arc(x: f32, y: f32, r: f32, a: f32, b: f32) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    for i in 0..=24 {
+        let (s, c) = std.f32.sin_cos(a + (b - a) * i.to_f32() / 24.0)
+        out.push((x + c * r, y + s * r))
+    }
+    out
+}
+
+/// A kit's figure, drawn like the engravings in a book of plates, about `x, y`.
+fn Hud.kit_figure(mut h: Hud, kit: rules.Kit, x: f32, y: f32, ink: Ink, clock: f32) {
+    match kit {
+        .Harpoon => {
+            // A pole gun, its bolt padded at the tip, with the line looping back to the reel.
+            h.pen([(x - 104.0, y + 34.0), (x + 62.0, y - 21.0)], 9.0, 6.0, ink)
+            h.pen([(x - 96.0, y + 27.0), (x + 100.0, y - 38.0)], 2.5, 2.5, PAPER)
+            h.pen(arc(x + 104.0, y - 39.0, 5.0, 0.0, 6.3), 9.0, 9.0, PAPER)
+            h.pen([(x - 62.0, y + 21.0), (x - 50.0, y + 50.0)], 9.0, 7.0, ink)
+            h.pen(arc(x - 33.0, y + 24.0, 11.0, 0.0, 6.3), 2.0, 2.0, ink)
+            h.pen(arc(x - 33.0, y + 24.0, 15.0, 0.0, 6.3), 2.5, 2.5, ink)
+            let slack: Vec<(f32, f32)> = []
+            for i in 0..=20 {
+                let k = i.to_f32() / 20.0
+                slack.push((x - 20.0 + k * 118.0, y + 28.0 - k * 60.0 + std.f32.sin(k * 3.1416) * (30.0 + 3.0 * std.f32.sin(clock * 1.4))))
+            }
+            h.pen(slack, 1.5, 1.5, PAPER.fade(0.8))
+        }
+        .Sonar => {
+            // A hand set, and its ping going out.
+            h.pen([(x - 74.0, y + 46.0), (x - 74.0, y + 14.0)], 11.0, 9.0, ink)
+            h.pen(arc(x - 74.0, y - 8.0, 21.0, 0.0, 6.3), 4.0, 4.0, ink)
+            h.pen(arc(x - 74.0, y - 8.0, 13.0, 0.0, 6.3), 1.5, 1.5, ink)
+            h.shape(x - 79.0, y - 13.0, 10.0, 10.0, Shape.Pill, PAPER)
+            for i in 0..4 {
+                let k = clock * 0.45 + i.to_f32() * 0.25
+                k -= k.floor()
+                h.pen(arc(x - 74.0, y - 8.0, 32.0 + k * 118.0, -0.62, 0.62), 3.0, 3.0, ink.fade((1.0 - k) * std.f32.min(k * 8.0, 1.0)))
+            }
+        }
+        .Medic => {
+            // A second regulator on its long hose, coiled about the first-aid cross.
+            let hose: Vec<(f32, f32)> = []
+            for i in 0..=60 {
+                let k = i.to_f32() / 60.0
+                let r = 50.0 + k * 8.0
+                let (s, c) = std.f32.sin_cos(2.3 + k * 5.6)
+                hose.push((x - 10.0 + c * r * 1.15, y + s * r * 0.92))
+            }
+            h.pen(hose, 5.0, 5.0, BRASS)
+            let (ex, ey) = hose[60]
+            h.pen([(ex, ey), (ex + 22.0, ey + 7.0)], 7.0, 7.0, PAPER.fade(0.9))
+            h.pen(arc(ex + 38.0, ey + 9.0, 12.0, 0.0, 6.3), 7.0, 7.0, BRASS)
+            h.pen(arc(ex + 38.0, ey + 9.0, 5.0, 0.0, 6.3), 3.0, 3.0, PAPER)
+            h.fill(x - 34.0, y - 8.0, 48.0, 16.0, ink)
+            h.fill(x - 18.0, y - 24.0, 16.0, 48.0, ink)
+        }
+    }
+}
+
+/// The station's kit page: the three kits side by side, yours lit and your buddy's dimmed.
+fn Hud.kit_page(mut h: Hud, d: rules.Dive, me: u64, open: f32, x: f32) {
+    let v = d.divers[me]
+    let foot = h.h - 38.0
+    let _ = h.middle(if v.kept { "YOUR KIT FOR THIS DIVE" } else { "PICK YOUR KIT" }, h.w / 2.0, 172.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
+    let wide: f32 = 326.0
+    let top: f32 = 190.0
+    let tall = std.f32.min(foot - 46.0 - top, 430.0)
+    let kits = rules.Kit.values()
+    for i in 0..kits.len() {
+        let kit = kits[i]
+        let left = x + i.to_f32() * (wide + 16.0)
+        let mid = left + wide / 2.0
+        let ink = kit_ink(kit)
+        let yours = v.carries(kit)
+        let theirs = d.buddy_carries(me, kit)
+        let seen: f32 = if yours { 1.0 } else if theirs || v.kept { 0.42 } else { 0.78 }
+        h.fill(left, top, wide, tall, if yours { ink.fade(0.10) } else { PAPER.fade(0.03) })
+        h.frame(left, top, wide, tall, if yours { ink } else { RULE })
+        if yours { h.frame(left + 4.0, top + 4.0, wide - 8.0, tall - 8.0, ink.fade(0.45)) }
+        h.kit_figure(kit, mid, top + 98.0, ink.fade(seen), if yours { open } else { 0.8 })
+        let said = pitch(kit)
+        let _ = h.middle(said.name, mid, top + 206.0, Set { size: 29.0, ink: PAPER.fade(seen) })
+        let _ = h.middle(said.gist, mid, top + 229.0, Set { size: 17.0, face: Face.Italic, ink: ink.fade(seen) })
+        let y = top + 262.0
+        for line in said.lines {
+            y = h.wrapped(line, left + 24.0, y, wide - 48.0, 20.0, Set { size: 16.0, ink: PAPER.fade(seen * 0.88) }) + 28.0
+        }
+        let tag = if yours { "YOU CARRY THIS" } else if theirs { "YOUR BUDDY HAS THIS" } else { "" }
+        let _ = h.middle(tag, mid, top + tall - 14.0, Set { size: 10.5, ink: if yours { ink } else { SOFT }, track: 2.2 })
+    }
+    let words = if v.kept { "You keep it until you climb out at ${rules.STATIONS[rules.STATIONS.len() - 1].name}    [Space] Dive" } else { "[A] [D] Choose    [Space] Dive" }
+    let _ = h.middle(words, h.w / 2.0, foot, Set { size: 20.0 })
+}
+
+/// The kit page's keys: A and D take the next kit your buddy does not carry.
+fn Desk.press_kit(k: Desk, d: rules.Dive, me: u64, code: str) -> Press {
+    let right = code == "KeyD" || code == "ArrowRight"
+    if !right && code != "KeyA" && code != "ArrowLeft" { return .Unused }
+    let kits = rules.Kit.values()
+    let at: u64 = match d.divers[me].kit { .Some(kit) => kit.tag(), .None => 0 }
+    for _i in 0..kits.len() {
+        at = (at + (if right { 1 } else { kits.len() - 1 })) % kits.len()
+        if !d.buddy_carries(me, kits[at]) { break }
+    }
+    .Chose { choice: .Kit { kit: kits[at] } }
+}
+
+/// A ping spreading from where it was sent, `more` times as far and long as the usual, and a bolt crossing to what it was fired at.
+@derive(Copy) struct Wave { at: math.Vec3, more: f32, age: f32 }
+@derive(Copy) struct Shot { to: math.Vec3, age: f32 }
+
+/// Seconds a ping takes to cross its reach, and that it goes on naming finds.
+const SPREAD_TIME: f32 = 1.3
+const NAMED: f32 = 10.0
+/// Seconds a bolt is out.
+const SHOT_TIME: f32 = 0.55
+
+/// What each diver's kit is doing on screen, and the kits' sounds.
+pub struct Gadgets {
+    waves: [Option<Wave>; 2]
+    shots: [Option<Shot>; 2]
+    sent: u32
+    fired: u32
+    shared: u32
+}
+
+pub fn Gadgets.open() -> Gadgets needs { Speaker } {
+    let ping = Tape.new(1.5)
+    ping.tone(0.0, 0.5, 1480.0, 1420.0, 0.22, 0.05, 0.0, Swell { attack: 0.004, hold: 0.03, fade: 11.0 })
+    ping.tone(0.38, 0.7, 1470.0, 1410.0, 0.07, 0.0, 0.0, Swell { attack: 0.012, hold: 0.03, fade: 7.0 })
+    ping.tone(0.78, 0.7, 1460.0, 1400.0, 0.025, 0.0, 0.0, Swell { attack: 0.02, hold: 0.03, fade: 6.0 })
+    let shot = Tape.new(0.7)
+    shot.tone(0.0, 0.16, 210.0, 70.0, 0.50, 0.5, 0.0, Swell { attack: 0.002, fade: 22.0 })
+    shot.hiss(0.0, 0.22, 0.05, 0.55, 0.9, 0.5)
+    // The line singing out, and its ratchet coming back.
+    shot.tone(0.02, 0.3, 620.0, 980.0, 0.05, 0.3, 0.02, Swell { attack: 0.01, fade: 9.0 })
+    for i in 0..6 { shot.hiss(0.3 + i.to_f64() * 0.055, 0.02, 0.3, 0.9, 0.35, 1.0) }
+    let shared = Tape.new(1.2)
+    shared.hiss(0.0, 0.7, 0.08, 0.5, 0.5, 0.7)
+    shared.tone(0.15, 1.0, note(12.0), note(12.0), 0.10, 0.2, 0.0, Swell { attack: 0.05, hold: 0.1, fade: 4.0 })
+    shared.tone(0.30, 0.9, note(19.0), note(19.0), 0.10, 0.2, 0.0, Swell { attack: 0.05, hold: 0.1, fade: 4.0 })
+    Gadgets { waves: [.None, .None], shots: [.None, .None], sent: Speaker.load(ping.s, false), fired: Speaker.load(shot.s, false), shared: Speaker.load(shared.s, false) }
+}
+
+/// Diver `by`, who is `v`, pinged from where they are.
+fn Gadgets.ping(mut g: Gadgets, by: u64, v: rules.Diver, loud: f32) needs { Speaker } {
+    g.waves[by] = .Some(Wave { at: to_v3(v.body.at), more: (1.0 + v.build.share(.Ping)).to_f32(), age: 0.0 })
+    Speaker.play(g.sent, loud, 1.0, 0.0)
+}
+
+/// Diver `by` fired at `to`, whatever is there.
+fn Gadgets.fire(mut g: Gadgets, by: u64, to: math.Vec3, loud: f32) needs { Speaker } {
+    g.shots[by] = .Some(Shot { to, age: 0.0 })
+    Speaker.play(g.fired, loud, 1.0, 0.0)
+}
+
+fn Gadgets.step(mut g: Gadgets, dt: f32) {
+    for i in 0u64..2 {
+        if g.waves[i] is .Some(w) { g.waves[i] = if w.age + dt > NAMED * w.more { .None } else { .Some(Wave { age: w.age + dt, ..w }) } }
+        if g.shots[i] is .Some(s) { g.shots[i] = if s.age + dt > SHOT_TIME { .None } else { .Some(Shot { age: s.age + dt, ..s }) } }
+    }
+}
+
+fn Wave.radius(w: Wave) -> f32 {
+    let k = 1.0 - std.f32.min(w.age / SPREAD_TIME, 1.0)
+    rules.PING_REACH.to_f32() * w.more * (1.0 - k * k)
+}
+
+/// Whether a ping has reached `at` and still names what is there.
+fn Gadgets.names(g: Gadgets, at: math.Vec3) -> bool {
+    for w in g.waves { if w is .Some(wave) { if wave.at.sub(at).length() < wave.radius() { return true } } }
+    false
+}
+
+/// Lights the plankton a ping is passing through.
+fn Plankton.ring(mut p: Plankton, g: Gadgets) {
+    for w in g.waves {
+        let .Some(wave) = w else { continue }
+        if wave.age > SPREAD_TIME { continue }
+        let r = wave.radius()
+        let bright = 1.0 - wave.age / SPREAD_TIME * 0.6
+        for s in mut p.specks { if (s.at.sub(wave.at).length() - r).abs() < 0.55 { s.glow = std.f32.max(s.glow, bright) } }
+    }
+}
+
+/// What kits put in the water: a ping's ring, a bolt on its line, and a hose between two divers.
+/// `frames` is how each diver lies.
+fn Mesh.gadgets(mut m: Mesh, g: Gadgets, d: rules.Dive, frames: [Frame; 2], clock: f32) {
+    for i in 0u64..2 {
+        if g.waves[i] is .Some(w) {
+            if w.age < SPREAD_TIME {
+                let k = 1.0 - w.age / SPREAD_TIME
+                let ribs: Vec<Rib> = []
+                for n in 0..=72 {
+                    let (s, c) = std.f32.sin_cos(n.to_f32() / 72.0 * 6.2831853)
+                    ribs.push(rib(w.at.add(v3(s * w.radius(), 0.0, c * w.radius())), 0.012 + 0.035 * k, 0.012 + 0.035 * k))
+                }
+                m.tube(ribs, math.Vec3.Y, Skin { color: rgb(0x86e8d8), glow: v3(0.35, 1.9, 1.6).scale(k * 1.6) })
+            }
+        }
+        if g.shots[i] is .Some(s) {
+            // Out in a blink, then back along its line.
+            let k = if s.age < 0.07 { s.age / 0.07 } else { std.f32.clamp((SHOT_TIME - s.age) / 0.36, 0.0, 1.0) }
+            let from = frames[i].out(MUZZLE)
+            let tip = from.lerp(s.to, k)
+            let way = s.to.sub(from).normalize_or_zero()
+            m.tube([rib(from, 0.012, 0.012), rib(tip, 0.012, 0.012)], math.Vec3.Y, Skin { color: rgb(0xf4e6c0), glow: v3(0.9, 0.75, 0.45) })
+            m.tube([rib(tip.sub(way.scale(0.42)), 0.02, 0.02), rib(tip, 0.02, 0.02)], math.Vec3.Y, Skin { color: rgb(0xc9c3b0), glow: v3(1.2, 0.95, 0.5) })
+            m.lump(Frame { at: tip, ..frames[i] }, math.Vec3.ZERO, v3(0.06, 0.06, 0.06), Skin { color: rgb(0xd8683a), glow: v3(1.6, 0.7, 0.3) })
+        }
+        if d.divers[i].giving {
+            // The long hose, sagging, with a breath of light running down it.
+            let from = frames[i].out(v3(-0.10, 0.24, 0.36))
+            let to = frames[1 - i].out(MOUTH)
+            let ribs: Vec<Rib> = []
+            for n in 0..=14 {
+                let k = n.to_f32() / 14.0
+                let bulge = std.f32.pow(std.f32.max(std.f32.sin((k - clock * 1.1) * 6.2831853), 0.0), 6.0) * 0.022
+                ribs.push(rib(from.lerp(to, k).add(v3(0.0, -std.f32.sin(k * 3.1415927) * 0.26, 0.0)), 0.026 + bulge, 0.026 + bulge))
+            }
+            m.tube(ribs, math.Vec3.Y, Skin { color: rgb(0xe8b830), glow: v3(0.75, 0.52, 0.10) })
+            m.lump(Frame { at: to, ..frames[1 - i] }, v3(0.0, 0.0, 0.05), v3(0.07, 0.06, 0.05), Skin { color: rgb(0xe8b830), glow: v3(0.9, 0.6, 0.12) })
+        }
+    }
+}
+
+/// Where a harpoon's bolt leaves from.
+const MUZZLE: math.Vec3 = math.Vec3 { x: -0.26, y: 0.10, z: 0.92 }
+
+/// The tool a diver carries. A harpoon's bolt is missing and a sonar's lens is dark until each is ready again.
+fn Mesh.tool(mut m: Mesh, f: Frame, v: rules.Diver) {
+    let .Some(kit) = v.kit else { return }
+    let ready = v.reload <= 0.0
+    match kit {
+        .Harpoon => {
+            let brass = Skin { color: rgb(0xc89a4a), glow: rgb(0xc89a4a).scale(0.12) }
+            m.tube([
+                rib(f.out(v3(-0.27, 0.06, -0.24)), 0.030, 0.045), rib(f.out(v3(-0.27, 0.07, 0.10)), 0.032, 0.036), rib(f.out(v3(-0.26, 0.08, 0.72)), 0.024, 0.024),
+            ], f.up, brass)
+            m.lump(f, v3(-0.27, -0.03, -0.12), v3(0.026, 0.085, 0.035), brass)
+            m.lump(f, v3(-0.32, 0.05, 0.14), v3(0.028, 0.065, 0.065), Skin.plain(0x3a3a38))
+            if ready {
+                m.tube([rib(f.out(v3(-0.26, 0.12, 0.10)), 0.013, 0.013), rib(f.out(MUZZLE), 0.013, 0.013)], f.up, Skin { color: rgb(0xe6e0cc), glow: v3(0.16, 0.15, 0.12) })
+                m.lump(f, MUZZLE, v3(0.045, 0.045, 0.05), Skin { color: rgb(0xd8683a), glow: v3(0.55, 0.2, 0.08) })
+            }
+        }
+        .Sonar => {
+            let lens = if ready { v3(0.25, 1.5, 1.25) } else { v3(0.02, 0.12, 0.10) }
+            m.lump(f, v3(-0.24, 0.10, 0.30), v3(0.085, 0.085, 0.15), Skin { color: rgb(0x2c4a4c), glow: math.Vec3.ZERO })
+            m.lump(f, v3(-0.24, 0.10, 0.43), v3(0.070, 0.070, 0.05), Skin { color: rgb(0x86e8d8), glow: lens })
+        }
+        .Medic => {
+            let bag = Skin { color: rgb(0x2f8a58), glow: rgb(0x2f8a58).scale(0.16) }
+            let white = Skin { color: rgb(0xf4f0e4), glow: v3(0.55, 0.55, 0.5) }
+            m.lump(f, v3(-0.25, 0.08, -0.12), v3(0.10, 0.13, 0.19), bag)
+            m.tube([rib(f.out(v3(-0.33, 0.13, -0.21)), 0.028, 0.02), rib(f.out(v3(-0.33, 0.13, -0.03)), 0.028, 0.02)], f.up, white)
+            m.tube([rib(f.out(v3(-0.35, 0.05, -0.12)), 0.028, 0.02), rib(f.out(v3(-0.26, 0.215, -0.12)), 0.028, 0.02)], f.ahead, white)
+            // The spare regulator, clipped at the chest on its yellow hose.
+            m.tube([
+                rib(f.out(v3(-0.06, 0.27, 0.38)), 0.018, 0.018), rib(f.out(v3(-0.22, 0.22, 0.34)), 0.018, 0.018), rib(f.out(v3(-0.29, 0.08, 0.22)), 0.018, 0.018), rib(f.out(v3(-0.25, 0.02, 0.10)), 0.018, 0.018),
+            ], f.up, Skin { color: rgb(0xe8b830), glow: v3(0.30, 0.20, 0.04) })
+        }
+    }
+}
