@@ -190,7 +190,7 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
     h.right(tabs, x + 1010.0, 125.0, Set { size: 16.0, face: Face.Italic })
     match k.page {
         .Shelf => h.shelf_page(d, s, k, x)
-        .Locker => h.locker_page(s, k.gear, x, !d.divers[1 - me].here)
+        .Locker => h.locker_page(s, k.gear, x)
     }
 
     let foot = h.h - 38.0

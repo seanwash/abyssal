@@ -258,8 +258,7 @@ fn Hud.families(mut h: Hud, s: rules.Shelf, x: f32, top: f32) {
 }
 
 /// The locker's page: what you wear, every piece the party has, and what the chosen one would do.
-/// `alone` is with no buddy to give a piece away to.
-pub fn Hud.locker_page(mut h: Hud, s: rules.Shelf, b: Browse, x: f32, alone: bool) {
+pub fn Hud.locker_page(mut h: Hud, s: rules.Shelf, b: Browse, x: f32) {
     let foot = h.h - 38.0
     let all = in_order(s.gear)
     let at = b.at(all)
@@ -306,7 +305,7 @@ pub fn Hud.locker_page(mut h: Hud, s: rules.Shelf, b: Browse, x: f32, alone: boo
         return
     }
     // The hold fills behind its own words, well away from Wear.
-    let part = if b.parting.is_some() { "[X] Going for good" } else if alone { "Hold [X] to scrap" } else { "Hold [X] to give away" }
+    let part = if b.parting.is_some() { "[X] Going for good" } else { "Hold [X] to scrap" }
     h.right(act, h.w / 2.0 - 50.0, foot, Set { size: 20.0 })
     let left = h.w / 2.0 + 50.0
     if b.parting is .Some(held) {
