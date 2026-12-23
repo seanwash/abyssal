@@ -1,0 +1,289 @@
+/// What each kit does for a diver, and who may carry it.
+namespace rules
+
+/// A party in the water, diver 0 with `kit` and diver 1 with `other`, both far from anything.
+fn party(reef: Reef, kit: Kit, other: Kit) -> Dive {
+    let d = evening(reef)
+    d.divers[0].kit = .Some(kit)
+    d.divers[1].kit = .Some(other)
+    for i in 0u64..2 { d.divers[i].body.at = uv(-34.0 + i.to_f64() * 20.0, 15.0).at_height(-3.0) }
+    d
+}
+
+/// One step with diver `i`'s key down or up, and the note that ends on it.
+fn Dive.key(mut d: Dive, reef: Reef, i: u64, act: bool, beat: Beat) {
+    d.divers[i].stroke = Stroke { act, beat }
+    d.fight(reef, DT)
+}
+
+/// Diver `i` taps the key once. Returns everything that happened meanwhile.
+fn Dive.tap_key(mut d: Dive, reef: Reef, i: u64) -> Vec<Event> {
+    let all: Vec<Event> = []
+    d.key(reef, i, true, .Rest)
+    for e in d.events { all.push(e) }
+    d.key(reef, i, false, .Short)
+    for e in d.events { all.push(e) }
+    d.key(reef, i, false, .Rest)
+    all
+}
+
+/// Puts diver 0 two metres from the lingcod, which is winding up to strike them.
+fn Dive.provoke(mut d: Dive) {
+    let at = d.beasts[0].body.at.plus(P3 { x: 2.0, y: 0.3, z: 0.0 })
+    d.divers[0].body.at = at
+    d.beasts[0].prey = .Some(0u64)
+    d.beasts[0].mind = .Lingcod(.Coil { left: 0.4, aim: at })
+}
+
+/// Whether diver `i` is bitten within `seconds`, staying where they are.
+fn Dive.bitten(mut d: Dive, reef: Reef, i: u64, seconds: f64) -> bool {
+    d.divers[i].stroke = Stroke {}
+    for _k in 0..(seconds / DT).to_u64() {
+        d.fight(reef, DT)
+        for e in d.events { if e is .Bite { who } { if who == i { return true } } }
+    }
+    false
+}
+
+test "two divers never carry the same kit, and each keeps theirs from diving in until the exit" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    assert d.divers[0].kit != d.divers[1].kit
+    for i in 0u64..2 { d.climb_out(reef, i) }
+    d.choose(reef, 0, .Kit { kit: .Medic })
+    assert d.divers[0].carries(.Medic)
+    d.choose(reef, 1, .Kit { kit: .Medic })
+    assert d.events[d.events.len() - 1] is Event.Refused { who: 1, why: .KitTaken }
+    assert !d.divers[1].carries(.Medic)
+    d.key(reef, 0, false, .Short)
+    assert d.divers[0].swimming()
+    d.climb_out(reef, 0)
+    d.choose(reef, 0, .Kit { kit: .Harpoon })
+    assert d.events[d.events.len() - 1] is Event.Refused { who: 0, why: .KitKept }
+    assert d.divers[0].carries(.Medic)
+    d.key(reef, 0, false, .Short)
+    d.divers[0].body.at = STATIONS[2].at.at_height(-1.0)
+    d.key(reef, 0, false, .Short)
+    assert d.divers[0].aboard
+    d.choose(reef, 0, .Kit { kit: .Harpoon })
+    assert d.divers[0].carries(.Harpoon)
+}
+
+test "a diver who starts again after running out of air has the same kit" {
+    let reef = Reef.cannery_row()
+    let d = party(reef, .Medic, .Sonar)
+    for i in 0u64..2 { d.divers[i].air = 0.0 }
+    d.hold_key(reef, [false, false], WIPE_RESET + 0.5)
+    assert d.divers[0].swimming() && d.divers[0].carries(.Medic)
+    assert d.divers[1].carries(.Sonar)
+}
+
+test "a diver who comes back has their kit, unless their buddy took it meanwhile" {
+    let reef = Reef.cannery_row()
+    let d = party(reef, .Medic, .Sonar)
+    d.leave(0)
+    d.seat(reef, 0, A)
+    assert d.divers[0].carries(.Medic)
+    d.leave(0)
+    d.divers[1].kit = .Some(.Medic)
+    d.seat(reef, 0, A)
+    assert !d.divers[0].carries(.Medic)
+}
+
+test "the harpoon turns a strike aside, then has to reel in" {
+    let reef = Reef.cannery_row()
+    let d = party(reef, .Harpoon, .Medic)
+    d.provoke()
+    assert d.bitten(reef, 0, 1.0)
+    d.provoke()
+    let events = d.tap_key(reef, 0)
+    assert events[0] is Event.Turned { beast: 0, by: 0 }
+    assert d.beasts[0].song.answered == 0
+    assert !d.bitten(reef, 0, 1.0)
+    d.provoke()
+    for e in d.tap_key(reef, 0) { assert !(e is .Turned { .. }) }
+    assert d.bitten(reef, 0, 1.0)
+}
+
+test "a press the harpoon took is not also a note" {
+    let reef = Reef.cannery_row()
+    let d = party(reef, .Harpoon, .Medic)
+    d.provoke()
+    for e in d.tap_key(reef, 0) { assert !(e is .Played { .. }) }
+    d.divers[0].body.at = d.beasts[0].body.at.plus(P3 { x: 2.0, y: 0.3, z: 0.0 })
+    let played = false
+    for e in d.tap_key(reef, 0) { if e is .Played { right, .. } { played = right } }
+    assert played
+}
+
+test "a key held down pings once, and again only when pressed again" {
+    let reef = Reef.cannery_row()
+    let d = party(reef, .Sonar, .Medic)
+    let pings: u64 = 0
+    for k in 0..150 {
+        d.key(reef, 0, true, if k == 9 { .Long } else { .Rest })
+        for e in d.events { if e is .Pinged { .. } { pings += 1 } }
+    }
+    assert pings == 1
+    d.key(reef, 0, false, .Rest)
+    for e in d.tap_key(reef, 0) { if e is .Pinged { .. } { pings += 1 } }
+    assert pings == 2
+}
+
+test "a ping brings back the first two notes of a song in its reach, once a song" {
+    let reef = Reef.cannery_row()
+    let d = party(reef, .Sonar, .Medic)
+    d.tap_key(reef, 0)
+    assert d.beasts[0].song.answered == 0
+    d.divers[0].reload = 0.0
+    d.divers[0].body.at = d.beasts[0].body.at.plus(P3 { x: 12.0, y: 2.0, z: 0.0 })
+    d.tap_key(reef, 0)
+    assert d.beasts[0].song.answered == 2
+    let calm = d.beasts[0].meter
+    assert calm > 0.05
+    d.divers[0].reload = 0.0
+    d.tap_key(reef, 0)
+    assert d.beasts[0].song.answered == 2
+    assert d.beasts[0].meter <= calm
+}
+
+test "an animal's calm slips and a wrong note costs some, except near a medic" {
+    let reef = Reef.cannery_row()
+    for medic in [false, true] {
+        let d = party(reef, if medic { .Medic } else { .Harpoon }, .Sonar)
+        d.beasts[0].meter = 0.5
+        d.divers[0].body.at = d.beasts[0].body.at.plus(P3 { x: 5.0, y: 1.0, z: 0.0 })
+        // The lingcod's first note is a tap.
+        d.key(reef, 0, false, .Long)
+        assert d.events[0] is Event.Played { right: false, .. }
+        assert (d.beasts[0].meter == 0.5) == medic
+        d.beasts[0].song.listening = 0.0
+        d.beasts[0].meter = 0.5
+        d.key(reef, 0, false, .Rest)
+        assert (d.beasts[0].meter == 0.5) == medic
+    }
+}
+
+test "a medic shares air without running short, and keeps sharing until the key is let go" {
+    let reef = Reef.cannery_row()
+    let d = party(reef, .Medic, .Harpoon)
+    // Beside the lingcod, so the key could also play to it.
+    let near = d.beasts[0].body.at.plus(P3 { x: 5.0, y: 1.0, z: 0.0 })
+    d.divers[0].body.at = near
+    d.divers[1].body.at = near.plus(P3 { x: 1.0, y: 0.0, z: 1.0 })
+    d.divers[1].air = 50.0
+    assert d.target(0) is Target.Calm { .. }
+    d.divers[1].air = 20.0
+    let both = d.divers[0].air + d.divers[1].air
+    d.divers[0].stroke = Stroke { act: true }
+    for _k in 0..45 {
+        d.fight(reef, DT)
+        d.beasts[0].mind = .Lingcod(.Guard)
+        d.beasts[0].cooldown = 1.0
+    }
+    assert d.divers[1].air > 40.0
+    assert d.divers[0].air + d.divers[1].air < both
+    d.divers[0].air = 34.0
+    d.divers[1].air = 5.0
+    for _k in 0..60 { d.fight(reef, DT) }
+    assert d.divers[0].air > SHARE_KEEP - 3.0
+    assert !d.divers[1].down
+    d.divers[0].stroke = Stroke {}
+    d.fight(reef, DT)
+    assert !d.divers[0].giving
+}
+
+test "a medic who holds the key on begins to share once, and stops when both have the same" {
+    let reef = Reef.cannery_row()
+    let d = party(reef, .Medic, .Harpoon)
+    d.divers[1].body.at = d.divers[0].body.at.plus(P3 { x: 1.0, y: 0.0, z: 1.0 })
+    d.divers[1].air = 40.0
+    d.divers[0].stroke = Stroke { act: true }
+    let began: u64 = 0
+    for _k in 0..180 {
+        d.fight(reef, DT)
+        for e in d.events { if e is .Shared { who: 1, by: 0 } { began += 1 } }
+    }
+    assert began == 1
+    assert (d.divers[0].air - d.divers[1].air).abs() < 1.0
+    assert !d.divers[0].giving
+}
+
+test "a medic revives in half the time, from further away" {
+    let reef = Reef.cannery_row()
+    for medic in [false, true] {
+        let d = party(reef, if medic { .Medic } else { .Harpoon }, .Sonar)
+        d.divers[1].body.at = d.divers[0].body.at.plus(P3 { x: if medic { 3.0 } else { 1.5 }, y: 0.0, z: 0.0 })
+        d.divers[1].air = 0.0
+        d.hold_key(reef, [true, false], 1.6)
+        assert d.divers[1].swimming() == medic
+        d.hold_key(reef, [true, false], 1.2)
+        assert d.divers[1].swimming()
+    }
+}
+
+test "taking a seat and picking a kit give the server nothing to save" {
+    let reef = Reef.cannery_row()
+    let d = Dive.new(reef, Log.new())
+    let version = d.log.version
+    d.seat(reef, 0, A)
+    d.divers[0].aboard = true
+    d.choose(reef, 0, .Kit { kit: .Medic })
+    assert d.divers[0].carries(.Medic)
+    assert d.log.version == version
+}
+
+test "a kit's choice and what a diver carries survive the wire" {
+    let reef = Reef.cannery_row()
+    for kit in Kit.values() {
+        assert (Choice.read((Choice.Kit { kit }).write()) ?? .Evening) is .Kit { kit: got } && got == kit
+    }
+    let bad: Vec<u8> = [WIRE, 3, 9, 0]
+    assert Choice.read(bad).is_none()
+    let d = party(reef, .Medic, .Sonar)
+    d.divers[0].kept = true
+    d.divers[1].reload = 2.5
+    let seen = evening(reef)
+    assert seen.read(d.write(1, 7, false)).is_some()
+    assert seen.divers[0].carries(.Medic) && seen.divers[0].kept
+    assert seen.divers[1].carries(.Sonar) && !seen.divers[1].kept && seen.divers[1].reload == 2.5
+}
+
+test "a ping finds the hidden cabezon before a diver is near enough to be struck" {
+    let reef = Reef.cannery_row()
+    let d = by_the_cabezon(reef, 6.0)
+    d.divers[0].kit = .Some(.Sonar)
+    let _ = d.tap_key(reef, 0)
+    assert !d.beasts[CAB].hidden()
+    assert !d.beasts[CAB].busy()
+    assert d.beasts[CAB].song.answered == 2
+    assert d.cross(reef, 0.0, 3.0) == 0
+}
+
+test "the harpoon turns the cabezon's strike even as it bursts from hiding" {
+    let reef = Reef.cannery_row()
+    for armed in [false, true] {
+        let d = by_the_cabezon(reef, 1.4)
+        d.divers[0].kit = if armed { .Some(.Harpoon) } else { .None }
+        while !d.beasts[CAB].busy() { let _ = d.cross(reef, 0.0, DT) }
+        let bites: u64 = 0
+        for e in d.tap_key(reef, 0) { if e is .Bite { .. } { bites += 1 } }
+        bites += d.cross(reef, 0.0, 1.5)
+        assert (bites == 0) == armed
+    }
+}
+
+test "near a medic the cabezon is slower to rouse, and a wrong note does not jar it" {
+    let reef = Reef.cannery_row()
+    let flush: [f64; 2] = [0.0, 0.0]
+    for i in 0u64..2 {
+        let d = by_the_cabezon(reef, 3.2)
+        d.divers[0].kit = if i == 1 { .Some(.Medic) } else { .Some(.Harpoon) }
+        d.beasts[CAB].mind = .Cabezon(Cabezon { doing: .Perch })
+        // His song opens with a hold.
+        d.key(reef, 0, false, .Short)
+        if d.beasts[CAB].mind is .Cabezon(c) { flush[i] = c.flush }
+    }
+    assert flush[0] > JARS
+    assert flush[1] > 0.0 && flush[1] < 0.03
+}

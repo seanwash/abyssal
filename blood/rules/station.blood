@@ -70,6 +70,7 @@ fn Dive.climb(mut d: Dive, i: u64) {
         l.lot = .Away
     }
     d.divers[i].aboard = true
+    if d.line == STATIONS.len() - 1 { d.divers[i].kept = false }
     d.divers[i].body.vel = P3.ZERO
     d.events.push(Event.Climbed { who: i, finds: finds.len() })
     d.log.take(move finds, i)
@@ -78,6 +79,7 @@ fn Dive.climb(mut d: Dive, i: u64) {
 /// Diver `i` dives again, with full air.
 fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
     d.join(reef, i)
+    d.divers[i].kept = true
     d.events.push(Event.Dived { who: i })
 }
 
@@ -86,15 +88,20 @@ fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
 @derive(Copy) pub enum Choice {
     /// Begin a new evening.
     Evening,
+    /// Carry this kit.
+    Kit { kit: Kit },
 }
 
 /// Why the station would not do it.
-@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Refusal { InWater, StillSick }
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Refusal { InWater, StillSick, KitKept, KitTaken }
 
 /// Does what the diver in seat `who` chose, or says why not. Only a diver at the station can choose.
 pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
     if !d.divers[who].here || !d.divers[who].aboard { return }
-    let refused = match choice { .Evening => d.renew(reef) }
+    let refused = match choice {
+        .Evening => d.renew(reef)
+        .Kit { kit } => d.take_kit(who, kit)
+    }
     if refused is .Some(why) { d.events.push(Event.Refused { who, why }) }
 }
 
@@ -108,6 +115,7 @@ pub fn Dive.evening_waits(d: Dive) -> Option<Refusal> {
 fn Dive.renew(mut d: Dive, reef: Reef) -> Option<Refusal> {
     if d.evening_waits() is .Some(why) { return .Some(why) }
     for b in mut d.beasts { b = b.anew() }
+    for i in 0u64..2 { d.divers[i].kept = false }
     d.lay_out(reef)
     d.events.push(Event.Evening)
     .None
