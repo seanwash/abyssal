@@ -33,7 +33,7 @@ struct Game {
     /// How much the last bite still shows, 1 to 0.
     hurt: f32
     muted: bool
-    slow: f32
+    pace: Pace
     pinned: bool
 }
 
@@ -102,7 +102,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker 
         focus: to_v3(start.at)
         hurt: 0.0
         muted: false
-        slow: 0.0
+        pace: Pace.new()
     })
 }
 
@@ -167,7 +167,7 @@ pub fn frame(game: u64, seconds: f32, w: u32, h: u32, dot: f32) needs { Gpu, Spe
     let dt = std.f32.clamp(seconds, 0.0, 0.1)
     g.simulate(dt)
     g.draw(dt, w, h, dot)
-    g.tune_quality(seconds)
+    if !g.pinned { g.view.quality = g.pace.follow(seconds, g.view.quality) }
 }
 
 fn Game.tell_calming(mut g: Game) {
@@ -480,15 +480,5 @@ fn Game.score(g: Game, i: u64) -> Singing {
         growing: g.taps.growing()
         busy: b.busy()
         learned: b.known[g.me]
-    }
-}
-
-/// Draws fewer pixels when frames keep taking longer than a 60 Hz screen allows.
-fn Game.tune_quality(mut g: Game, seconds: f32) {
-    if g.pinned { return }
-    if seconds > 0.021 && seconds < 1.0 { g.slow += seconds } else { g.slow = std.f32.max(g.slow - seconds * 2.0, 0.0) }
-    if g.slow > 1.0 && g.view.quality > 0.36 {
-        g.view.quality = std.f32.max(g.view.quality * 0.8, 0.35)
-        g.slow = 0.0
     }
 }

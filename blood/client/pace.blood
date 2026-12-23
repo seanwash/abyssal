@@ -1,0 +1,63 @@
+/// How sharply the dive is drawn, following how fast frames come.
+namespace client
+
+/// The least share of the screen's rows worth drawing.
+const LEAST: f32 = 0.35
+/// Seconds of frames averaged at a time.
+const WINDOW: f32 = 0.5
+
+@derive(Copy) pub struct Pace {
+    /// The frame length to keep to: 60 a second, or the screen's own when that is slower.
+    due: f32
+    spent: f32
+    frames: f32
+    /// The last average was late too. One late average alone may be a hitch or the change of quality.
+    late: bool
+    /// The quality and frame length before the drops now being tried, and how many those are.
+    sharp: f32
+    long: f32
+    tries: u32
+}
+
+pub fn Pace.new() -> Pace { Pace { due: 0.016667, spent: 0.0, frames: 0.0, late: false, sharp: 1.0, long: 0.0, tries: 0 } }
+
+/// The quality to draw at next, after a frame that took `seconds` at `quality`. It drops by as much
+/// as frames are late. When two drops do not shorten them, drawing is not what holds them up, as on
+/// a 50 Hz screen or a browser saving power, so the quality goes back and that length becomes due.
+pub fn Pace.follow(mut p: Pace, seconds: f32, quality: f32) -> f32 {
+    // A pause this long is the page being hidden.
+    if seconds > 0.25 {
+        p.spent = 0.0
+        p.frames = 0.0
+        p.late = false
+        return quality
+    }
+    p.spent += seconds
+    p.frames += 1.0
+    if p.spent < WINDOW { return quality }
+    let long = p.spent / p.frames
+    p.spent = 0.0
+    p.frames = 0.0
+    if long < p.due * 1.05 {
+        p.late = false
+        p.tries = 0
+        return quality
+    }
+    p.late = !p.late
+    if p.late { return quality }
+    let least = quality <= LEAST
+    if p.tries > 0 && long > p.long * 0.9 {
+        if p.tries > 1 || least {
+            p.tries = 0
+            p.due = std.f32.max(p.long, long)
+            return p.sharp
+        }
+    } else {
+        p.sharp = quality
+        p.long = long
+        p.tries = 0
+    }
+    if least { return quality }
+    p.tries += 1
+    std.f32.max(quality * std.f32.clamp(std.f32.sqrt(p.due * 0.87 / long), 0.7, 0.92), LEAST)
+}
