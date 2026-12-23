@@ -1,0 +1,395 @@
+/// The drone's body, sounds and words. It is a riveted brass hull between two ducted rotors, with a red
+/// lens and two curved plates that close over its nose. Shut plates are dark, tarnished bronze. Open
+/// ones swing wide of works that shine amber, so a glance tells when it can be hurt. Before a shock the water round it
+/// shows how far the shock will reach, and a second ring runs out to meet that one as the charge fills.
+/// Its rules are in `rules/drone.blood`.
+namespace client
+
+const VOLTS: math.Vec3 = math.Vec3 { x: 0.55, y: 1.7, z: 2.6 }
+const EMBER: math.Vec3 = math.Vec3 { x: 2.6, y: 1.25, z: 0.35 }
+/// Metres its sounds carry.
+const HUMS: f64 = 16.0
+/// Seconds a shock is seen.
+const SHOCK_TIME: f32 = 0.42
+/// Seconds its works burn as it is wrecked.
+const WRECK_TIME: f32 = 0.7
+
+/// A spark or a scrap of brass on its way down.
+@derive(Copy) struct Fleck { at: math.Vec3, vel: math.Vec3, left: f32, hot: math.Vec3 }
+
+pub struct Machine {
+    body: Frame
+    clock: f32
+    spin: f32
+    /// How far its plates are open, how charged it is, how freshly hit and how dead, each 0 to 1.
+    gape: f32
+    charge: f32
+    hit: f32
+    dead: f32
+    /// Seconds since its last shock, and where that was.
+    since: f32
+    burst: math.Vec3
+    /// Seconds since it was wrecked.
+    wreck: f32
+    flecks: Vec<Fleck>
+    rng: rules.Rng
+    /// How far along its charge was when last heard, below 0 for none, and whether it was after someone.
+    wound: f64
+    roused: bool
+    whine: u32
+    crack: u32
+    clang: u32
+    glance: u32
+    give: u32
+    die: u32
+    spot: u32
+}
+
+pub fn Machine.open(d: rules.Drone) -> Machine needs { Speaker } {
+    let whine = Tape.new(1.2)
+    whine.tone(0.0, 1.15, 150.0, 940.0, 0.16, 0.8, 0.012, Swell { attack: 0.5, hold: 1.1, fade: 30.0 })
+    whine.tone(0.0, 1.15, 153.0, 957.0, 0.12, 0.8, 0.012, Swell { attack: 0.5, hold: 1.1, fade: 30.0 })
+    for i in 0..9 { whine.hiss(0.25 + i.to_f64() * 0.1, 0.03, 0.3, 0.95, 0.12 + i.to_f64() * 0.03, 1.0) }
+    let crack = Tape.new(0.8)
+    crack.hiss(0.0, 0.10, 0.02, 0.95, 1.1, 0.3)
+    crack.tone(0.0, 0.6, 210.0, 48.0, 0.42, 1.6, 0.06, Swell { attack: 0.002, hold: 0.05, fade: 7.0 })
+    for i in 0..7 { crack.hiss(0.08 + i.to_f64() * 0.06, 0.035, 0.3, 0.95, 0.55 - i.to_f64() * 0.06, 1.0) }
+    let clang = Tape.new(0.6)
+    clang.tone(0.0, 0.10, 190.0, 80.0, 0.42, 0.6, 0.0, Swell { attack: 0.002, fade: 24.0 })
+    // Struck brass: partials that are not in tune with each other.
+    for (hz, gain) in [(523.0f64, 0.15f64), (1311.0, 0.09), (2127.0, 0.05)] { clang.tone(0.0, 0.6, hz, hz * 0.995, gain, 0.0, 0.0, Swell { attack: 0.002, fade: 9.0 }) }
+    let glance = Tape.new(0.35)
+    for (hz, gain) in [(2090.0f64, 0.13f64), (3370.0, 0.07)] { glance.tone(0.0, 0.32, hz, hz * 0.97, gain, 0.0, 0.0, Swell { attack: 0.002, fade: 17.0 }) }
+    glance.hiss(0.0, 0.03, 0.4, 0.95, 0.5, 0.6)
+    let give = Tape.new(1.1)
+    give.tone(0.0, 0.9, 300.0, 88.0, 0.26, 1.5, 0.05, Swell { attack: 0.005, hold: 0.1, fade: 4.5 })
+    give.hiss(0.0, 0.5, 0.03, 0.6, 0.8, 0.5)
+    give.tone(0.05, 0.9, 411.0, 405.0, 0.12, 0.0, 0.0, Swell { attack: 0.002, fade: 5.0 })
+    let die = Tape.new(2.4)
+    die.tone(0.0, 2.2, 330.0, 32.0, 0.24, 1.4, 0.05, Swell { attack: 0.01, hold: 0.7, fade: 2.2 })
+    die.hiss(0.0, 1.2, 0.01, 0.30, 1.0, 0.4)
+    die.tone(0.9, 1.2, 70.0, 38.0, 0.36, 0.5, 0.0, Swell { attack: 0.01, fade: 4.0 })
+    let spot = Tape.new(0.5)
+    spot.tone(0.0, 0.10, 740.0, 740.0, 0.12, 0.7, 0.0, Swell { attack: 0.004, hold: 0.07, fade: 40.0 })
+    spot.tone(0.14, 0.22, 988.0, 988.0, 0.12, 0.7, 0.0, Swell { attack: 0.004, hold: 0.12, fade: 24.0 })
+    Machine {
+        body: Frame.new(to_v3(d.body.at), 0.0, 0.0, 0.0), clock: 0.0, spin: 0.0, gape: 0.0, charge: 0.0, hit: 0.0, dead: 0.0, since: 9.0, burst: math.Vec3.ZERO, wreck: 9.0
+        flecks: [], rng: rules.Rng.new(41), wound: -1.0, roused: false
+        whine: Speaker.load(whine.s, false), crack: Speaker.load(crack.s, false), clang: Speaker.load(clang.s, false), glance: Speaker.load(glance.s, false)
+        give: Speaker.load(give.s, false), die: Speaker.load(die.s, false), spot: Speaker.load(spot.s, false)
+    }
+}
+
+/// Sounds its charge as it begins. Returns whether it has just noticed someone.
+fn Machine.sing(mut k: Machine, d: rules.Drone, loud: f32, side: f32) -> bool needs { Speaker } {
+    if d.doing is .Charge { ready, rate, .. } {
+        if k.wound < 0.0 || ready < k.wound { Speaker.play(k.whine, loud, (rate * 1.15).to_f32(), side) }
+        k.wound = ready
+    } else {
+        k.wound = -1.0
+    }
+    let roused = d.prey.is_some()
+    let noticed = roused && !k.roused && d.doing is .Hunt { .. }
+    // It keeps its temper while it cools or reels, so only going back to its patrol lets it notice again.
+    if roused || d.doing is .Patrol || d.wrecked() { k.roused = roused }
+    if noticed { Speaker.play(k.spot, loud, 1.0, side) }
+    noticed
+}
+
+fn Machine.some(mut k: Machine) -> f32 { k.rng.next().to_f32() * 2.0 - 1.0 }
+
+/// Throws `n` flecks from `at`.
+fn Machine.scatter(mut k: Machine, at: math.Vec3, n: u32, speed: f32, hot: math.Vec3) {
+    for _i in 0..n {
+        let way = v3(k.some(), k.some() + 0.3, k.some()).normalize_or_zero()
+        let pace = speed * (0.3 + k.rng.next().to_f32() * 0.7)
+        k.flecks.push(Fleck { at, vel: way.scale(pace), left: 0.35 + k.rng.next().to_f32() * 0.5, hot })
+    }
+}
+
+/// Moves its body to `at`, where it is drawn this frame, and bubbles from each section it has lost.
+fn Machine.step(mut k: Machine, d: rules.Drone, body: rules.Body, mut bubbles: Bubbles, dt: f32) {
+    k.clock += dt
+    k.since += dt
+    k.wreck += dt
+    let charge = d.charge().to_f32()
+    k.charge = if charge > 0.0 { charge } else { k.charge * std.f32.exp(-9.0 * dt) }
+    k.gape = near_to(k.gape, if d.gapes() { 1.0 } else { 0.0 }, 13.0, dt)
+    k.hit *= std.f32.exp(-9.0 * dt)
+    k.dead = near_to(k.dead, if d.wrecked() { 1.0 } else { 0.0 }, 2.5, dt)
+    let turning: f32 = if d.wrecked() { 0.0 } else if d.doing is .Cool { .. } { 5.0 } else { 17.0 + charge * 16.0 }
+    k.spin += turning * dt
+    let shake = charge * charge * 0.035 + k.hit * 0.05
+    let at = to_v3(body.at).add(v3(k.some() * shake, k.some() * shake + std.f32.sin(k.clock * 2.3) * 0.04 * (1.0 - k.dead), k.some() * shake))
+    k.body = Frame.new(at, body.yaw.to_f32(), d.pitch.to_f32(), std.f32.sin(k.clock * 1.7) * 0.05 + k.dead * 0.8 + std.f32.sin(k.clock * 46.0) * k.hit * 0.16)
+    let lost = (rules.SECTIONS.to_f64() - d.hull.ceil()).to_f32()
+    if k.rng.next().to_f32() < lost * 5.0 * dt * (1.0 - k.dead * 0.8) { bubbles.puff(k.body.out(v3(0.0, 0.3, -0.2)), math.Vec3.ZERO, 0.9) }
+    for f in mut k.flecks {
+        f.vel = f.vel.scale(std.f32.exp(-3.2 * dt)).add(v3(0.0, -0.9 * dt, 0.0))
+        f.at = f.at.add(f.vel.scale(dt))
+        f.left -= dt
+    }
+    k.flecks.retain { f => f.left > 0.0 }
+}
+
+/// A ring lying flat in the water.
+fn Mesh.hoop(mut m: Mesh, at: math.Vec3, r: f32, thick: f32, skin: Skin) {
+    let ribs: Vec<Rib> = []
+    for n in 0..=60 {
+        let (s, c) = std.f32.sin_cos(n.to_f32() / 60.0 * 6.2831853)
+        ribs.push(rib(at.add(v3(s * r, 0.0, c * r)), thick, thick))
+    }
+    m.tube(ribs, math.Vec3.Y, skin)
+}
+
+/// A jagged line of light from `a` to `b`, new every frame.
+fn Mesh.bolt(mut m: Mesh, mut rng: rules.Rng, a: math.Vec3, b: math.Vec3, thick: f32, bright: f32) {
+    let wild = b.sub(a).length() * 0.13
+    let ribs: Vec<Rib> = []
+    for i in 0..=6 {
+        let t = i.to_f32() / 6.0
+        let off = if i == 0 { 0.0 } else { wild }
+        let kink = v3((rng.next().to_f32() - 0.5) * off, (rng.next().to_f32() - 0.5) * off, (rng.next().to_f32() - 0.5) * off).scale(2.0)
+        ribs.push(rib(a.lerp(b, t).add(kink), thick * (1.0 - t * 0.7), thick * (1.0 - t * 0.7)))
+    }
+    m.tube(ribs, v3(0.3, 0.9, 0.2), Skin { color: rgb(0xd8f6ff), glow: VOLTS.scale(bright) })
+}
+
+/// Adds its body, its charge and whatever it has thrown off to the frame's flesh.
+fn Mesh.machine(mut m: Mesh, mut k: Machine, d: rules.Drone) {
+    let f = k.body
+    let live = 1.0 - k.dead
+    let flash = v3(1.6, 1.3, 0.8).scale(k.hit).add(VOLTS.scale(k.charge * k.charge * 0.55 * live))
+    let brass = Skin { color: rgb(0xb88f42).lerp(rgb(0x3e3426), k.dead), glow: rgb(0xb88f42).scale(0.10 * live).add(flash), mottle: 0.45 }
+    let iron = Skin { color: rgb(0x34383a), glow: flash.scale(0.6), mottle: 0.3 }
+
+    m.tube([
+        rib(f.out(v3(0.0, 0.0, -0.78)), 0.03, 0.03), rib(f.out(v3(0.0, 0.0, -0.70)), 0.10, 0.10), rib(f.out(v3(0.0, 0.0, -0.46)), 0.25, 0.25),
+        rib(f.out(v3(0.0, 0.0, -0.30)), 0.31, 0.31), rib(f.out(v3(0.0, 0.0, 0.22)), 0.31, 0.31), rib(f.out(v3(0.0, 0.0, 0.34)), 0.27, 0.27), rib(f.out(v3(0.0, 0.0, 0.38)), 0.10, 0.10),
+    ], f.up, brass)
+    for z in [-0.32f32, -0.06, 0.20] {
+        m.tube([rib(f.out(v3(0.0, 0.0, z - 0.035)), 0.31, 0.31), rib(f.out(v3(0.0, 0.0, z - 0.03)), 0.335, 0.335), rib(f.out(v3(0.0, 0.0, z + 0.03)), 0.335, 0.335), rib(f.out(v3(0.0, 0.0, z + 0.035)), 0.31, 0.31)], f.up, iron)
+        for i in 0..5 {
+            let (s, c) = std.f32.sin_cos((i.to_f32() - 2.0) * 0.62)
+            m.lump(f, v3(s * 0.335, c * 0.335, z), v3(0.022, 0.022, 0.022), brass)
+        }
+    }
+    // A lamp on its back for each section of the hull still whole.
+    for i in 0..rules.SECTIONS {
+        let whole = d.hull.ceil() > i.to_f64()
+        let lit = if whole { v3(1.5, 0.85, 0.25) } else { math.Vec3.ZERO }
+        m.lump(f, v3(0.0, 0.33, 0.07 - i.to_f32() * 0.26), v3(0.05, 0.045, 0.05), Skin { color: rgb(if whole { 0xffc860 } else { 0x15110c }), glow: lit })
+    }
+
+    // The works behind its plates, dark red until they are open.
+    let beat = 0.8 + std.f32.sin(k.clock * 11.0) * 0.2
+    let works = EMBER.scale((k.gape * 2.2 * beat + 0.12) * live)
+    let core = 0.21 + 0.08 * k.gape * live
+    m.lump(f, v3(0.0, 0.0, 0.40), v3(core, core, 0.17), Skin { color: rgb(0x8a3c14), glow: works })
+    for i in 0..3 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 2.0944 + k.clock * 2.0 * live)
+        m.lump(f, v3(s * core * 0.65, c * core * 0.65, 0.51), v3(0.06, 0.06, 0.05), Skin { color: rgb(0xffb050), glow: works.scale(1.2) })
+    }
+    let alert: f32 = if d.wrecked() { 0.0 } else if d.roused() { 2.2 + std.f32.sin(k.clock * 14.0) * 0.6 } else { 1.0 }
+    m.lump(f, v3(0.0, 0.02, 0.68), v3(0.075, 0.075, 0.05), Skin { color: rgb(0xff4a28), glow: v3(2.4, 0.35, 0.16).scale(alert) })
+    m.tube([rib(f.out(v3(0.0, 0.02, 0.45)), 0.05, 0.05), rib(f.out(v3(0.0, 0.02, 0.66)), 0.085, 0.085)], f.up, iron)
+
+    // Each plate curves from its hinge round to the nose, and swings out and back about the hinge.
+    let plate = Skin { color: rgb(0x4e4636).lerp(rgb(0xd0a552), k.gape * live), glow: rgb(0xd0a552).scale(0.02 + 0.2 * k.gape * live).add(flash), mottle: 0.5 }
+    let swing = k.gape * 1.75 + k.dead * 0.7
+    let (ss, sc) = std.f32.sin_cos(swing)
+    for side in [-1.0f32, 1.0] {
+        let ribs: Vec<Rib> = []
+        for i in 0..8 {
+            let a = 1.45 - i.to_f32() / 7.0 * 1.30
+            // From the hinge at its outer edge.
+            let x = std.f32.sin(a) * 0.52 - 0.50
+            let z = std.f32.cos(a) * 0.58
+            let tall = 0.20 + 0.20 * std.f32.sin((i.to_f32() + 1.0) / 9.0 * 3.1415927)
+            ribs.push(rib(f.out(v3(side * (0.50 + x * sc + z * ss), 0.0, 0.16 + z * sc - x * ss)), 0.028, tall))
+        }
+        m.tube(ribs, f.up, plate)
+        m.lump(f, v3(side * 0.46, 0.0, 0.16), v3(0.05, 0.20, 0.05), iron)
+        m.tube([rib(f.out(v3(side * 0.28, 0.0, 0.12)), 0.04, 0.05), rib(f.out(v3(side * 0.46, 0.0, 0.16)), 0.03, 0.04)], f.up, iron)
+
+        // A ducted rotor out to each side.
+        let hub = v3(side * 0.62, 0.0, -0.22)
+        m.tube([rib(f.out(v3(side * 0.28, 0.0, -0.20)), 0.05, 0.03), rib(f.out(hub), 0.04, 0.025)], f.up, iron)
+        let duct: Vec<Rib> = []
+        for i in 0..=18 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() / 18.0 * 6.2831853)
+            duct.push(rib(f.out(hub.add(v3(s * 0.24, c * 0.24, 0.0))), 0.030, 0.075))
+        }
+        m.tube(duct, f.ahead, brass)
+        for i in 0..3 {
+            let (s, c) = std.f32.sin_cos(k.spin * side + i.to_f32() * 2.0944)
+            m.tube([rib(f.out(hub), 0.03, 0.012), rib(f.out(hub.add(v3(s * 0.12, c * 0.12, 0.0))), 0.055, 0.010), rib(f.out(hub.add(v3(s * 0.21, c * 0.21, 0.0))), 0.035, 0.006)], f.ahead, iron)
+        }
+    }
+    // Its cables, which a wreck lets hang.
+    for side in [-1.0f32, 1.0] {
+        let end = f.out(v3(side * 0.10, -0.25, -0.75)).add(v3(0.0, -0.35 - k.dead * 0.25, 0.0))
+        m.tube([rib(f.out(v3(side * 0.08, -0.26, -0.1)), 0.02, 0.02), rib(f.out(v3(side * 0.13, -0.36, -0.42)), 0.02, 0.02), rib(end, 0.016, 0.016)], f.side, Skin.plain(0x16181a))
+    }
+    m.volts(mut k, d)
+    for x in k.flecks {
+        let size = 0.022 * std.f32.min(x.left * 4.0, 1.0)
+        let way = x.vel.scale(0.035)
+        m.tube([rib(x.at.sub(way), 0.001, 0.001), rib(x.at, size, size), rib(x.at.add(way.scale(0.4)).add(v3(0.0, 0.004, 0.0)), 0.001, 0.001)], math.Vec3.Y, Skin { color: rgb(0xffe0a0), glow: x.hot })
+    }
+}
+
+/// Its charge gathering, and the shock going out.
+fn Mesh.volts(mut m: Mesh, mut k: Machine, d: rules.Drone) {
+    let reach = rules.SHOCK_REACH.to_f32()
+    if d.doing is .Charge { ready, .. } {
+        let c = ready.to_f32()
+        // How far it will reach is plain from the start.
+        m.hoop(k.body.at, reach, 0.022, Skin { color: rgb(0x9fe8ff), glow: VOLTS.scale(0.5 + c * 0.8) })
+        m.hoop(k.body.at, std.f32.max(reach * c, 0.05), 0.016 + 0.03 * c, Skin { color: rgb(0xd8f6ff), glow: VOLTS.scale(0.6 + c * 1.6) })
+        for _i in 0..3 + (c * 6.0).to_u32() {
+            let way = v3(k.some(), k.some() * 0.7, k.some()).normalize_or_zero()
+            let from = k.body.at.add(way.scale(0.35))
+            m.bolt(mut k.rng, from, from.add(way.scale(0.25 + c * 0.85)), 0.012 + c * 0.012, 0.8 + c)
+        }
+    }
+    // Its works burst when it is wrecked: one warm ring, unlike any shock.
+    if k.wreck < WRECK_TIME {
+        let fade = 1.0 - k.wreck / WRECK_TIME
+        m.hoop(k.body.at, 0.4 + 2.8 * (1.0 - fade * fade), 0.07 * fade + 0.004, Skin { color: rgb(0xffd9a0), glow: EMBER.scale(1.6 * fade) })
+    }
+    if k.since < SHOCK_TIME {
+        let fade = 1.0 - k.since / SHOCK_TIME
+        let out = reach * (1.0 - fade * fade * fade * 0.12)
+        m.hoop(k.burst, out, 0.05 * fade + 0.01, Skin { color: rgb(0xe8fbff), glow: VOLTS.scale(2.4 * fade) })
+        for i in 0..16 {
+            let turn = (i.to_f32() + k.some() * 0.3) / 16.0 * 6.2831853
+            let (s, c) = std.f32.sin_cos(turn)
+            let way = v3(s, k.some() * 0.6, c).normalize_or_zero()
+            m.bolt(mut k.rng, k.burst.add(way.scale(0.3)), k.burst.add(way.scale(out)), 0.035 * fade + 0.006, 2.2 * fade)
+        }
+    }
+}
+
+/// Lights the plankton a shock runs through.
+fn Plankton.jolt(mut p: Plankton, k: Machine) {
+    if k.since > SHOCK_TIME { return }
+    for s in mut p.specks { if s.at.sub(k.burst).length() < rules.SHOCK_REACH.to_f32() { s.glow = std.f32.max(s.glow, 1.0 - k.since / SHOCK_TIME * 0.5) } }
+}
+
+/// Where diver `by`'s blow lands on it.
+fn Game.on_drone(g: Game, by: u64) -> math.Vec3 {
+    let at = to_v3(g.dive.drone.body.at)
+    at.add(to_v3(g.dive.divers[by].body.at).sub(at).normalize_or_zero().scale(0.5))
+}
+
+/// Shows and sounds diver `by`'s blow, whatever came of it. Returns where it landed and how loud it is.
+fn Game.blow(mut g: Game, by: u64) -> (math.Vec3, f32) needs { Speaker } {
+    let at = g.on_drone(by)
+    let loud: f32 = if by == g.me { 1.0 } else { 0.5 }
+    g.poses[by].glow = 1.0
+    if g.dive.divers[by].carries(.Harpoon) { g.gadgets.fire(by, at, loud) }
+    (at, loud)
+}
+
+/// What happened to the drone, in words and effects.
+fn Game.hear_drone(mut g: Game, e: rules.Event) needs { Speaker } {
+    match e {
+        .Struck { by } => {
+            let (at, loud) = g.blow(by)
+            Speaker.play(g.machine.clang, loud, 1.0, 0.0)
+            g.machine.hit = 1.0
+            g.machine.scatter(at, 16, 4.0, EMBER)
+        }
+        .Glanced { by } => {
+            let (at, loud) = g.blow(by)
+            Speaker.play(g.machine.glance, loud, 1.0, 0.0)
+            g.machine.scatter(at, 5, 2.4, v3(1.2, 1.2, 1.1))
+            if by == g.me { g.hud.tell("It glances off the plating.", PAPER, 1.6) }
+        }
+        .Cracked { by } => {
+            let (at, loud) = g.blow(by)
+            Speaker.play(g.machine.clang, loud, 0.8, 0.0)
+            Speaker.play(g.machine.give, 1.0, 1.0, 0.0)
+            g.machine.hit = 1.6
+            g.machine.scatter(at, 40, 6.0, EMBER)
+            g.bubbles.burst(at)
+            g.hud.tell(if g.dive.drone.hull > 1.5 { "A seam in its hull gives way." } else { "Another seam goes. It has one left." }, PAPER, 3.0)
+        }
+        .Wrecked { by } => {
+            let (at, loud) = g.blow(by)
+            Speaker.play(g.machine.clang, loud, 0.7, 0.0)
+            Speaker.play(g.machine.die, 1.0, 1.0, 0.0)
+            g.machine.hit = 2.2
+            g.machine.wreck = 0.0
+            g.machine.scatter(to_v3(g.dive.drone.body.at), 80, 8.0, EMBER)
+            for _i in 0..3 { g.bubbles.burst(to_v3(g.dive.drone.body.at)) }
+            g.hud.tell(if by == g.me { "You wrecked the drone." } else { "Your buddy wrecked the drone." }, PAPER, 5.0)
+        }
+        .Shocked => {
+            let (loud, side) = g.heard(g.dive.drone.body.at, HUMS)
+            Speaker.play(g.machine.crack, loud, 1.0, side)
+            g.machine.since = 0.0
+            g.machine.burst = to_v3(g.dive.drone.body.at)
+        }
+        .Opened { by } => {
+            Speaker.play(g.machine.glance, 0.6, 0.6, 0.0)
+            g.machine.scatter(to_v3(g.dive.drone.body.at), 12, 2.5, v3(0.4, 1.9, 1.6))
+            g.hud.tell(if by == g.me { "Your ping throws its plating open." } else { "Your buddy’s ping throws its plating open." }, PAPER, 2.5)
+        }
+        _ => {}
+    }
+}
+
+/// How near a diver has to be for the plate to speak of it.
+const SPOKEN: f64 = 9.0
+
+/// What the plate says of the drone to diver `me`. Nothing far from it, or when they need air more.
+fn drone_caption(d: rules.Dive, me: u64) -> Option<Caption> {
+    let v = d.divers[me]
+    let m = d.drone
+    let to = m.body.at.less(v.body.at)
+    let far = to.length()
+    let charging = m.doing is .Charge { .. }
+    if far > SPOKEN || m.wrecked() && far > 3.5 || v.air < 25.0 && !charging { return .None }
+    if m.wrecked() { return .Some(Caption { kick: "WRECKED", title: "Survey drone", act: "Its lens is dark." }) }
+    let mine = m.prey == .Some(me)
+    let reach = d.target(me) is .Drone
+    let act = if charging { if far < rules.SHOCK_REACH + 0.5 { "It’s charging: swim clear of the ring" } else { "It’s charging: stay outside the ring" } }
+        else if m.doing is .Reel { .. } { "It has shut tight. Watch for its next charge" }
+        else if d.gets_through(me) {
+            if reach { if v.carries(.Harpoon) { "Press [Space] to fire" } else if v.carries(.Medic) { "Press [Space] to cut its cables" } else { "Press [Space] to strike it" } }
+            else if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < 2.5 { if to.y < 0.0 { "Sink [J] to its depth to hit it" } else { "Rise [K] to its depth to hit it" } }
+            else if m.open_to(v.body.at) { "It’s open: swim in and hit it" }
+            else { "Your bolts go through its plating: swim in and fire" }
+        }
+        else if d.would_open(me) && v.reload <= 0.0 { "Press [Space] to ping its plating open" }
+        else if mine { "Its plating faces you: draw out its shock, then hit it as it cools" }
+        else { "Its plating is in the way: come at it from the side" }
+    .Some(Caption { kick: "MACHINE", title: "Survey drone", act: act.clone(), alarm: charging && far < rules.SHOCK_REACH + 0.5 })
+}
+
+/// What is left of its hull, over it, in its three sections.
+fn Hud.hull(mut h: Hud, d: rules.Drone, at: math.Vec3, cam: Camera) {
+    if d.wrecked() || d.doing is .Patrol && d.hull >= rules.SECTIONS.to_f64() { return }
+    let (x, y) = h.over(at.add(v3(0.0, 1.0, 0.0)), cam)
+    let ink = if d.gapes() { SUNG } else { BRASS.fade(0.7) }
+    for i in 0..rules.SECTIONS {
+        let left = x - 49.0 + i.to_f32() * 33.0
+        h.fill(left, y - 4.0, 31.0, 7.0, NIGHT)
+        h.fill(left + 1.0, y - 3.0, 29.0 * std.f64.clamp(d.hull - i.to_f64(), 0.0, 1.0).to_f32(), 5.0, ink)
+        h.frame(left, y - 4.0, 31.0, 7.0, PAPER.fade(0.6))
+    }
+}
+
+/// The housing off a wreck: a brass drum split along one side, its lens dead, a plate riveted on it.
+fn Mesh.housing(mut m: Mesh, f: Frame, lit: f32) {
+    let brass = Skin { mottle: 0.5, ..shiny(0xa07a38, 0xffd070, lit) }
+    let iron = shiny(0x34383a, 0xffd070, lit * 0.4)
+    m.tube([
+        rib(f.out(v3(-0.26, 0.15, 0.0)), 0.08, 0.08), rib(f.out(v3(-0.24, 0.15, 0.0)), 0.16, 0.16), rib(f.out(v3(0.20, 0.15, 0.0)), 0.16, 0.16), rib(f.out(v3(0.24, 0.15, 0.0)), 0.11, 0.11),
+    ], f.up, brass)
+    for x in [-0.17f32, 0.13] { m.tube([rib(f.out(v3(x - 0.02, 0.15, 0.0)), 0.178, 0.178), rib(f.out(v3(x + 0.02, 0.15, 0.0)), 0.178, 0.178)], f.up, iron) }
+    m.lump(f, v3(0.25, 0.15, 0.0), v3(0.04, 0.085, 0.085), shiny(0x5a1810, 0xff6040, lit * 0.5))
+    m.lump(f, v3(-0.02, 0.28, 0.07), v3(0.085, 0.022, 0.055), shiny(0xe0c078, 0xffe0a0, lit))
+}

@@ -68,9 +68,16 @@ fn ammonite_clue() -> Facts {
     }
 }
 
+fn housing_clue() -> Facts {
+    Facts {
+        latin: "Machina exploratrix", name: "Survey drone housing", rank: .Evidence
+        note: "A brass sampling housing off the wrecked drone, stamped with a maker’s mark someone filed half away."
+    }
+}
+
 /// The page's questions, in the order they stand on it. To add one, give it a line here and its
 /// puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
-@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite }
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite, Machine }
 
 pub struct Answer {
     /// What saves call it.
@@ -84,8 +91,10 @@ pub struct Puzzle {
     pub ask: str
     /// The clues that bear on it. All of them have to be pinned before its answers open.
     pub needs: Vec<Item>
+    /// A question with none is for a later page. It is asked only once a clue to it is logged, and the
+    /// page can end without it.
     pub answers: Vec<Answer>
-    /// What the page says once it is answered.
+    /// What the page says once it is answered, or once its clues are pinned if this page has no answer.
     pub close: str
 }
 
@@ -123,6 +132,12 @@ pub fn Question.puzzle(q: Question) -> Puzzle {
                 wrong("surf", "Down the coast, rolled along by storm surf", "Surf would have worn it smooth. Its ribs are sharp."),
             ]
             close: "No fossil bed around the bay is old enough to hold it, and the pale rock isn’t McAbee’s. Somebody hauled it in and dumped it."
+        }
+        .Machine => Puzzle {
+            ask: "Whose machine was it?"
+            needs: [.DroneHousing]
+            answers: []
+            close: "The maker’s mark is filed half away. It will take more than this."
         }
     }
 }
@@ -220,10 +235,20 @@ pub fn Case.marked(c: Case, q: Question, yours: bool) -> Option<u64> {
     .None
 }
 
-/// Whether every question on the page is answered.
+/// Whether this page has answers to a question.
+pub fn Question.answerable(q: Question) -> bool { q.puzzle().answers.len() > 0 }
+
+/// Whether every question on the page is answered, but for those left to a later one.
 pub fn Case.closed(c: Case) -> bool {
-    for q in Question.values() { if c.solved(q).is_none() { return false } }
+    for q in Question.values() { if q.answerable() && c.solved(q).is_none() { return false } }
     true
+}
+
+/// Whether the page asks this yet.
+pub fn Shelf.asks(s: Shelf, q: Question) -> bool {
+    if q.answerable() { return true }
+    for e in s.entries { if q.puzzle().needs.contains(e.item) { return true } }
+    false
 }
 
 /// The logged clues not pinned yet.

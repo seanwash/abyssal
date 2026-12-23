@@ -37,8 +37,6 @@ fn Stat.facts(s: Stat) -> StatFacts {
     }
 }
 
-/// Whether nothing reads it yet: plating is something only a drone has. It is not found until then.
-fn Power.waits(p: Power) -> bool { p is .Oystercatcher }
 /// Whether only calming its own animal gives it, and never chance.
 fn Power.given(p: Power) -> bool { p is .Octopus }
 
@@ -213,7 +211,7 @@ fn roll(mut rng: Rng, luck: f64, fine: bool, owned: [bool; 9]) -> Piece {
         let left: Vec<Power> = []
         let all: Vec<Power> = []
         for p in Power.values() {
-            if p.waits() || p.given() { continue }
+            if p.given() { continue }
             all.push(p)
             if !owned[p.tag()] { left.push(p) }
         }
@@ -377,12 +375,13 @@ const FREED: f64 = 1.2
 /// Whether this is one of the tide's places in the haul.
 fn Loot.of_tide(l: Loot) -> bool { l.thing is .Gear { .. } && l.from.is_none() }
 
-/// Keeps a place in the haul for each piece the tide has out, then one for each animal's. `left` is
+/// Keeps a place in the haul for each piece the tide has out, then one for each animal's and the drone's. `left` is
 /// what the tide had out before.
 fn Dive.lay_gear(mut d: Dive, left: [Loot]) {
     let none = Loot { thing: .Gear { piece: Piece {} }, lot: .Away, at: P3.ZERO, home: P3.ZERO }
     for i in 0..TIDE_PIECES { d.haul.push(if i < left.len() { left[i] } else { none }) }
     for i in 0..d.beasts.len() { if d.beasts[i].leaves().is_some() { d.haul.push(Loot { from: .Some(i), ..none }) } }
+    d.haul.push(Loot { from: .Some(d.beasts.len()), ..none })
 }
 
 /// The better finds of the luckier diver.
