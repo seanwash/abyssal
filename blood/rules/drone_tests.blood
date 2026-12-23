@@ -296,6 +296,49 @@ test "a browser sees the same drone the server does" {
     }
 }
 
+test "what a wreck leaves never comes to rest inside a boulder" {
+    let reef = Reef.cannery_row()
+    let d = alone_by_the_drone(reef, .Medic)
+    let beside: u64 = 0
+    // Wrecked just off each boulder's side, by a diver on the far side of it from the rock and on either hand.
+    for rock in reef.boulders {
+        for n in 0..8 {
+            let (s, c) = std.f64.sin_cos(n.to_f64() * 0.785398)
+            let from = rock.at.plus(P3 { x: s, y: 0.0, z: c }.times(rock.radius() + 0.6))
+            if from.y < reef.ground.height_at(from.x, from.z) + 0.5 || !reef.clear(from, from.plus(P3 { x: 0.0, y: 0.1, z: 0.0 })) { continue }
+            for hand in [P3 { x: s, y: 0.0, z: c }, P3 { x: c, y: 0.0, z: -s }, P3 { x: -c, y: 0.0, z: s }] {
+                d.drone.body.at = from
+                d.divers[0].body.at = from.plus(hand.times(1.5))
+                for l in mut d.haul { if l.from == .Some(d.beasts.len()) { l.lot = .Away } }
+                d.leave_salvage(reef, 0)
+                for l in mut d.haul {
+                    if l.from != .Some(d.beasts.len()) { continue }
+                    assert l.lot == Lot.Lying
+                    for _i in 0..600 { l.settle(reef, DT) }
+                    let off = l.at.less(rock.at)
+                    assert hyp3(off.x / rock.radius(), off.y / rock.half_height(), off.z / rock.radius()) > 1.0
+                    beside += 1
+                }
+            }
+        }
+    }
+    assert beside > 100
+}
+
+test "what a wreck leaves still lies there after both divers run out of air" {
+    let reef = Reef.cannery_row()
+    let d = by_the_drone(reef, .Harpoon, .Medic)
+    d.wreck_drone(reef)
+    d.hold_key(reef, [false, false], 6.0)
+    let k = d.beside(0, .DroneHousing)
+    d.hold_key(reef, [true, false], 0.6)
+    assert d.haul[k].lot == Lot.Bagged { by: 0 }
+    for i in 0u64..2 { d.divers[i].air = 0.0 }
+    d.hold_key(reef, [false, false], WIPE_RESET + 0.5)
+    assert d.divers[0].swimming() && d.salvage().is_some()
+    assert d.beside(0, .DroneHousing) == k
+}
+
 test "gear that carries a ping farther opens the plating from farther off, and for longer" {
     let reef = Reef.cannery_row()
     let d = alone_by_the_drone(reef, .Sonar)
