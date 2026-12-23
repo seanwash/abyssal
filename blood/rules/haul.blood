@@ -44,9 +44,17 @@ fn Dive.lay_out(mut d: Dive, reef: Reef) {
     }
 }
 
-/// Animal `i`, calm for good, leaves what it leaves where it is.
+/// How far from the middle of an animal ashore its find lies: at the edge of its rock.
+const ROCK_EDGE: f64 = 1.25
+
+/// Animal `i`, calm for good, leaves what it leaves where it is. One ashore lies facing the water, and
+/// leaves it at the edge ahead, since no diver can reach the top of its rock.
 fn Dive.leave_find(mut d: Dive, i: u64) {
     let at = d.beasts[i].body.at
+    if d.beasts[i].nature().ashore {
+        let yaw = d.beasts[i].body.yaw
+        at = at.plus(P3 { x: std.f64.sin(yaw), y: 0.0, z: std.f64.cos(yaw) }.times(ROCK_EDGE))
+    }
     for k in 0..d.haul.len() {
         let l = d.haul[k]
         if l.from != .Some(i) || l.lot != Lot.Away || d.log.done_with(l.item) { continue }
