@@ -1,8 +1,8 @@
-/// Plankton: thousands of specks adrift in the swell. Whatever swims past drags them along in its
+/// Plankton and the litter it sinks among: thousands of specks adrift in the swell. Whatever swims past drags them along in its
 /// wake, and stirred plankton glows, so every diver and animal writes its path in cold light.
 namespace client
 
-const SPECKS: u64 = 5000
+const SPECKS: u64 = 7000
 const BOX: math.Vec3 = math.Vec3 { x: 26.0, y: 12.0, z: 26.0 }
 
 @derive(Copy) struct Speck { at: math.Vec3, vel: math.Vec3, size: f32, glow: f32 }
@@ -14,8 +14,11 @@ pub fn Plankton.new() -> Plankton needs { Gpu } {
     let specks: Vec<Speck> = []
     for _i in 0..SPECKS {
         let at = v3((rng.next() * 26.0).to_f32(), (rng.next() * 12.0).to_f32(), (rng.next() * 26.0).to_f32())
-        let big = rng.next() * rng.next()
-        specks.push(Speck { at, vel: math.Vec3.ZERO, size: (0.010 + big * 0.022).to_f32(), glow: 0.0 })
+        // Mostly dust, some flakes, and now and then a shred as long as a finger.
+        let big = rng.next()
+        big = big * big * big
+        big = big * big * big
+        specks.push(Speck { at, vel: math.Vec3.ZERO, size: (0.007 + rng.next() * 0.008 + big * 0.055).to_f32(), glow: 0.0 })
     }
     let mesh = Gpu.mesh([2u8])
     let corners: [f32; 8] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0]
@@ -29,7 +32,9 @@ fn wrap(x: f32, mid: f32, size: f32) -> f32 { x - ((x - mid) / size + 0.5).floor
 pub fn Plankton.step(mut p: Plankton, focus: math.Vec3, movers: [Mover], clock: f64, dt: f32) {
     let settle = 1.0 - std.f32.exp(-0.9 * dt)
     let fade = std.f32.exp(-0.75 * dt)
-    let water = to_v3(rules.swell(rules.P3 { x: focus.x.to_f64(), y: focus.y.to_f64(), z: focus.z.to_f64() }, clock))
+    let swell = to_v3(rules.swell(rules.P3 { x: focus.x.to_f64(), y: focus.y.to_f64(), z: focus.z.to_f64() }, clock))
+    // All of it is slowly falling.
+    let water = v3(swell.x, swell.y - 0.025, swell.z)
     p.data.clear()
     for s in mut p.specks {
         s.at = v3(wrap(s.at.x, focus.x, BOX.x), wrap(s.at.y, focus.y, BOX.y), wrap(s.at.z, focus.z, BOX.z))

@@ -19,41 +19,35 @@ uniform vec4 G[21];
 #define BEAST G[20].xyz
 #define SUN G[13].x
 #define SIZE G[13].yz
+#define BED G[9].w
 vec4 project(vec3 p) {
   vec4 q = vec4(p, 1.0);
   if (G[19].x > 0.5) return vec4(dot(G[4], q), dot(G[5], q), dot(G[6], q), dot(G[7], q));
   return vec4(dot(G[0], q), dot(G[1], q), dot(G[2], q), 1.0);
 }
+"#
+
+/// Smooth noise, read from a picture of random dots instead of worked out at every pixel. Sliding the
+/// picture a whole number of dots for each step in z makes it as good as solid.
+pub const NOISE: str = r#"
+uniform sampler2D t1;
 float hash(ivec3 p) {
   uint h = uint(p.x) * 374761393u ^ uint(p.y) * 668265263u ^ uint(p.z) * 2246822519u;
   h = (h ^ (h >> 13)) * 1274126177u;
   return float((h ^ (h >> 16)) & 0xffffffu) / 16777215.0;
 }
 float noise(vec3 p) {
-  ivec3 i = ivec3(floor(p)); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  ivec2 e = ivec2(0, 1);
-  return mix(mix(mix(hash(i), hash(i + e.yxx), f.x), mix(hash(i + e.xyx), hash(i + e.yyx), f.x), f.y),
-             mix(mix(hash(i + e.xxy), hash(i + e.yxy), f.x), mix(hash(i + e.xyy), hash(i + e.yyy), f.x), f.y), f.z);
+  vec3 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
+  vec2 a = i.xy + i.z * vec2(37.0, 17.0), b = a + vec2(37.0, 17.0);
+  a = mod(a, 256.0) + f.xy + 0.5; b = mod(b, 256.0) + f.xy + 0.5;
+  return mix(texture(t1, a / 257.0).r, texture(t1, b / 257.0).r, f.z);
 }
 float fbm(vec3 p) { return noise(p) * 0.55 + noise(p * 2.1) * 0.29 + noise(p * 4.3) * 0.16; }
 "#
 
-/// Light under water: daylight through moving ripples, each diver's glow, and headlamps that throw
-/// real shadows and lose their red with distance.
-pub const LIGHT: str = r#"
+/// The headlamp, and how water takes its light: red first.
+pub const TORCH: str = r#"
 uniform sampler2DShadow t0;
-out vec4 color;
-float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
-float ripples(vec3 p) {
-  vec2 q = p.xz * 0.62 + p.y * 0.18; float t = TIME * 0.45, c = 1.0; vec2 i = q;
-  for (int n = 0; n < 4; n++) {
-    float s = t * (1.0 - 0.35 / float(n + 1));
-    i = q + vec2(cos(s - i.x) + sin(s + i.y), sin(s - i.y) + cos(s + i.x));
-    c += 1.0 / length(vec2(q.x / (sin(i.x + s) / 0.055), q.y / (cos(i.y + s) / 0.055)) + 1e-4) * 0.02;
-  }
-  float net = abs(sin(i.x) * cos(i.y));
-  return pow(1.0 - net, 7.0) * 1.7;
-}
 float shadow(vec3 p) {
   vec4 q = vec4(p, 1.0);
   vec4 l = vec4(dot(G[4], q), dot(G[5], q), dot(G[6], q), dot(G[7], q));
@@ -67,17 +61,43 @@ vec3 beam(vec3 p, vec4 lamp, vec4 aim, out vec3 to) {
   vec3 d = lamp.xyz - p; float l = length(d); to = d / l;
   float c = dot(-to, aim.xyz);
   float cone = smoothstep(0.86, 0.97, c) * 0.8 + smoothstep(0.96, 0.995, c) * 0.6;
-  return vec3(1.0, 0.93, 0.78) * exp(-l * vec3(0.17, 0.06, 0.075)) * cone * lamp.w / (1.0 + 0.09 * l * l);
+  return vec3(1.0, 0.93, 0.78) * exp(-l * vec3(0.19, 0.07, 0.095)) * cone * lamp.w / (1.0 + 0.09 * l * l);
 }
+"#
+
+/// Light under water: daylight broken by the canopy, each diver's glow, headlamps that throw real
+/// shadows, and the murk that all of it is seen through.
+pub const LIGHT: str = r#"
+out vec4 color;
+float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
+/// Daylight finding the gaps in the canopy, which the swell rocks: 0 in shade, 1 under a gap.
+float gaps(vec3 p) {
+  vec2 q = p.xz + p.y * vec2(0.42, 0.16);
+  q += vec2(sin(TIME * 0.72 + q.x * 0.055), cos(TIME * 0.47 + q.y * 0.07)) * 0.45;
+  return smoothstep(0.38, 0.76, noise(vec3(q * 0.40, TIME * 0.05)) * 0.64 + noise(vec3(q * 1.45, TIME * 0.13)) * 0.36);
+}
+/// The bright net the swell throws. Murk smears it away within a few metres of the surface.
+float ripples(vec3 p) {
+  vec2 q = p.xz * 0.95 + p.y * 0.18, i = q; float t = TIME * 0.45;
+  for (int n = 0; n < 3; n++) {
+    float s = t * (1.0 - 0.35 / float(n + 1));
+    i = q + vec2(cos(s - i.x) + sin(s + i.y), sin(s - i.y) + cos(s + i.x));
+  }
+  return pow(1.0 - abs(sin(i.x) * cos(i.y)), 4.0);
+}
+/// Daylight left at height y: the sea keeps green, and takes red first.
+vec3 daylight(float y) { return SUN * exp(min(y, 0.0) * vec3(0.150, 0.068, 0.080)); }
 vec3 light(vec3 p, vec3 n, vec3 base, float thin, float gloss) {
-  float day = SUN * exp(min(p.y, 0.0) * 0.085);
-  vec3 c = base * (mix(vec3(0.010, 0.030, 0.034), vec3(0.12, 0.20, 0.155), n.y * 0.5 + 0.5) * day + 0.004);
-  if (n.y > 0.0 && thin < 0.5) c += base * vec3(0.55, 0.80, 0.52) * ripples(p) * n.y * day * 0.42;
-  c += base * thin * vec3(0.9, 0.75, 0.32) * day * 0.13;
+  vec3 day = daylight(p.y);
+  float open = gaps(p);
+  vec3 c = base * (mix(vec3(0.014, 0.030, 0.032), vec3(0.17, 0.21, 0.155), n.y * 0.5 + 0.5) * day * (0.55 + 0.65 * open) + 0.004);
+  float net = exp(p.y * 0.30);
+  if (n.y > 0.0 && thin < 0.5) c += base * day * vec3(0.62, 0.72, 0.46) * n.y * open * (0.34 + (net > 0.06 ? ripples(p) * net * 1.5 : 0.0));
+  c += base * thin * vec3(1.15, 0.95, 0.38) * day * (0.05 + 0.34 * open);
   for (int i = 0; i < 2; i++) {
     vec4 who = G[10 + i];
     vec3 d = who.xyz + vec3(0, 0.5, 0) - p; float l = length(d);
-    c += base * vec3(0.40, 0.80, 0.70) * (max(dot(n, d / l), 0.0) * 0.8 + 0.2) * 0.75 / (1.0 + l * l * 0.22) * (i == 0 ? 1.0 : who.w);
+    c += base * vec3(0.44, 0.74, 0.62) * (max(dot(n, d / l), 0.0) * 0.8 + 0.2) * 0.55 / (1.0 + l * l * 0.22) * (i == 0 ? 1.0 : who.w);
   }
   vec3 to; vec3 b = beam(p, G[8], G[9], to);
   if (b.r + b.g > 0.001) {
@@ -89,16 +109,31 @@ vec3 light(vec3 p, vec3 n, vec3 base, float thin, float gloss) {
   c += b * base * mix(max(dot(n, to), 0.0), 0.7, thin);
   return c;
 }
-vec3 murk(vec3 c, vec3 p) {
-  vec3 a = p - DIVER, b = p - G[11].xyz; a.y *= 1.5; b.y *= 1.5;
+/// How much of p the water hides, 0 to 1. It drifts in clouds, and silt hangs thick over the floor.
+float thick(vec3 p) {
+  vec3 a = p - DIVER, b = p - G[11].xyz;
   float d = min(length(a), G[11].w > 0.0 ? length(b) : 1e4);
-  float k = smoothstep(REACH * 0.4, REACH * 2.4, d) * DARK;
-  return mix(c, WATER * (0.32 + 0.22 * SUN * exp(p.y * 0.12)), k);
+  float cloud = noise(p * vec3(0.23, 0.40, 0.23) + vec3(TIME * 0.05, 0.0, TIME * 0.03));
+  float way = (d * 0.72 + max(-dot(a, BACK), 0.0) * 0.55) * (0.62 + 0.76 * cloud);
+  way += smoothstep(1.5, 7.0, d) * exp(-abs(p.y - BED) * 0.9) * cloud * 3.4;
+  // Whatever stands this side of the diver has less water before it.
+  way /= 1.0 + max(dot(a, BACK), 0.0) * 0.2;
+  float k = (1.0 - exp(-pow(way / (REACH * 1.45), 1.7))) * DARK;
+  return k * mix(0.35, 1.0, smoothstep(0.7, 2.4, length(p - BEAST)));
 }
+/// The light of the water itself: bright toward the surface, near black toward the floor. It is the
+/// water this side of p that shines, so whatever is lost in it leaves no edge.
+vec3 veil(vec3 p) {
+  float up = exp(min(p.y + max(dot(DIVER - p, BACK), 0.0) * BACK.y, 0.0) * 0.26);
+  return WATER * mix(vec3(0.62, 0.96, 1.42), vec3(1.20, 1.04, 0.76), up) * (0.10 + 1.45 * SUN * up);
+}
+vec3 murk(vec3 c, vec3 p) { return mix(c, veil(p), thick(p)); }
+/// A surface seen through the water. Alpha keeps how clearly, which the finish softens by.
+vec4 seen(vec3 c, vec3 p) { float k = thick(p); return vec4(mix(c, veil(p), k), 1.0 - k); }
 /// Rock and kelp in front of the diver and the lingcod dissolve, so neither is ever hidden.
 float cover(vec3 d, float inner, float outer) {
   float front = dot(d, BACK);
-  return front < 0.35 ? 0.0 : 1.0 - smoothstep(inner, outer, length(d - BACK * front));
+  return front < 0.05 ? 0.0 : 1.0 - smoothstep(inner, outer, length(d - BACK * front));
 }
 void cutaway(vec3 p) {
   if (max(cover(p - DIVER, 1.7, 4.2), cover(p - BEAST, 1.1, 2.8)) > dither()) discard;
@@ -107,6 +142,21 @@ vec3 bump(vec3 p, vec3 n, float h) {
   vec3 dx = dFdx(p), dy = dFdy(p), r1 = cross(dy, n), r2 = cross(n, dx);
   float det = dot(dx, r1);
   return normalize(abs(det) * n - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
+}
+"#
+
+/// What lives on stone: pink crusts broken by grit, a brown turf on top, sponge in the shade, and
+/// silt settled over whatever faces up.
+pub const CRUST: str = r#"
+vec3 crust(vec3 p, float up, float crag, float grit) {
+  float patches = noise(p * 2.7 + 5.0) * 0.6 + grit * 0.4, specks = noise(p * 29.0);
+  vec3 c = mix(vec3(0.075, 0.068, 0.052), vec3(0.34, 0.30, 0.225), crag * 0.75 + specks * 0.25);
+  c = mix(c, mix(vec3(0.30, 0.135, 0.165), vec3(0.52, 0.33, 0.36), specks), smoothstep(0.54, 0.62, patches) * 0.8);
+  c = mix(c, vec3(0.50, 0.46, 0.36), smoothstep(0.70, 0.78, specks * 0.6 + patches * 0.4) * 0.7);
+  c = mix(c, vec3(0.52, 0.17, 0.035), smoothstep(0.66, 0.72, noise(p * 6.1 + 17.0) * 0.72 + grit * 0.28) * smoothstep(0.7, 0.1, up));
+  float turf = smoothstep(0.30, 0.62, up * 0.55 + noise(p * 1.5 + 31.0) * 0.6 - 0.12 + (specks - 0.5) * 0.5);
+  c = mix(c, mix(vec3(0.060, 0.034, 0.014), vec3(0.150, 0.125, 0.036), specks), turf * 0.88);
+  return mix(c, vec3(0.23, 0.215, 0.145), smoothstep(0.55, 1.0, up) * (0.22 + 0.34 * crag));
 }
 "#
 
@@ -120,20 +170,40 @@ void main() { p = at; n = normal; m = made; gl_Position = project(p); }"#
 
 pub const FLOOR_FS: str = r#"
 in vec3 p, n, m;
+/// Purple urchins, shoulder to shoulder: x is how much of one is here, y its height.
+vec2 urchins(vec2 q) {
+  vec2 cell = floor(q), best = vec2(0.0);
+  for (int k = 0; k < 4; k++) {
+    vec2 c = cell + vec2(k & 1, k >> 1) - step(fract(q), vec2(0.5));
+    float a = hash(ivec3(c, 3)), b = hash(ivec3(c, 4));
+    vec2 d = q - c - 0.5 - (vec2(a, b) - 0.5) * 0.7;
+    float r = length(d), spines = 0.05 * sin(atan(d.y, d.x) * 13.0);
+    float on = step(0.45, fract(a * 7.0 + b * 3.0)) * smoothstep(0.36, 0.27, r + spines);
+    if (on > best.x) best = vec2(on, 1.0 - r * 2.4);
+  }
+  return best;
+}
 void main() {
-  float broad = fbm(vec3(p.xz * 0.16, 1.0)), fine = noise(vec3(p.xz * 7.0, 2.0)), crag = fbm(p * 1.3);
-  float ripple = sin(p.x * 3.4 + p.z * 1.2 + noise(vec3(p.xz * 0.5, 4.0)) * 7.0) * 0.5 + 0.5;
-  vec3 sand = mix(vec3(0.20, 0.18, 0.10), vec3(0.58, 0.48, 0.30), broad * 0.65 + fine * 0.15 + ripple * 0.2);
-  sand = mix(sand, vec3(0.80, 0.72, 0.53), step(0.86, noise(vec3(p.xz * 26.0, 7.0))) * 0.6);
-  vec3 stone = mix(vec3(0.17, 0.155, 0.13), vec3(0.38, 0.34, 0.27), crag);
-  vec3 crust = mix(vec3(0.36, 0.11, 0.21), vec3(0.11, 0.15, 0.035), smoothstep(0.35, 0.65, noise(p * 2.2 + 5.0)));
-  vec3 reef = mix(stone, crust, smoothstep(0.38, 0.66, crag * 0.7 + fine * 0.3) * 0.85);
-  vec3 barren = mix(vec3(0.25, 0.09, 0.14), vec3(0.58, 0.25, 0.33), smoothstep(0.3, 0.7, crag));
-  vec3 fill = mix(vec3(0.45, 0.40, 0.31), vec3(0.74, 0.68, 0.55), smoothstep(0.35, 0.65, crag));
-  float rock = max(m.x, max(m.y, m.z));
-  vec3 base = mix(mix(sand, reef, m.x), mix(barren, fill, m.z), max(m.y, m.z));
-  vec3 k = bump(p, normalize(n), mix(ripple * 0.030 + fine * 0.012, crag * 0.30 + fine * 0.035, rock));
-  color = vec4(murk(light(p, k, base, 0.0, 0.02), p), 1.0);
+  float rock = max(m.x, max(m.y, m.z)), up = normalize(n).y;
+  float broad = fbm(vec3(p.xz * 0.16, 1.0)), fine = noise(vec3(p.xz * 7.0, 2.0)), grain = noise(vec3(p.xz * 31.0, 7.0));
+  float drift = noise(vec3(p.xz * 0.5, 4.0)), ripple = sin(p.x * 3.4 + p.z * 1.2 + drift * 7.0) * 0.5 + 0.5;
+  // Grey-brown sand, darker where silt and rotted kelp lie in the troughs.
+  vec3 base = mix(vec3(0.135, 0.120, 0.075), vec3(0.42, 0.355, 0.225), broad * 0.55 + fine * 0.2 + grain * 0.25);
+  base = mix(base, vec3(0.085, 0.078, 0.042), smoothstep(0.42, 0.78, (1.0 - ripple) * 0.40 + drift * 0.45 + fine * 0.3) * 0.75);
+  base = mix(base, vec3(0.66, 0.60, 0.46), step(0.90, grain) * 0.6);
+  base = mix(base, vec3(0.055, 0.040, 0.012), smoothstep(0.88, 0.95, noise(vec3(p.x * 6.0 + p.z * 5.0, p.z * 2.1 - p.x * 1.4, 9.0)) + drift * 0.08) * 0.65);
+  float h = ripple * 0.022 + fine * 0.016 + grain * 0.004, wet = 0.02;
+  if (rock > 0.01) {
+    float crag = fbm(p * 1.3);
+    vec3 reef = crust(p, up - 0.25, crag, fine);
+    vec3 bare = mix(vec3(0.20, 0.13, 0.13), vec3(0.62, 0.50, 0.46), smoothstep(0.28, 0.72, crag * 0.5 + grain * 0.5));
+    vec2 u = m.y > 0.05 ? urchins(p.xz * 4.2 + fine * 0.15) * smoothstep(0.42, 0.55, noise(vec3(p.xz * 0.45, 12.0))) : vec2(0.0);
+    bare = mix(bare, mix(vec3(0.020, 0.010, 0.032), vec3(0.14, 0.075, 0.21), u.y), u.x);
+    vec3 fill = mix(vec3(0.27, 0.24, 0.17), vec3(0.60, 0.54, 0.42), smoothstep(0.3, 0.7, crag * 0.7 + grain * 0.3));
+    base = mix(mix(base, reef, m.x), mix(bare, fill, m.z), max(m.y, m.z));
+    h = mix(h, crag * 0.34 + fine * 0.036 + grain * 0.003 + u.x * u.y * 0.09 * m.y, rock);
+  }
+  color = seen(light(p, bump(p, normalize(n), h), base, 0.0, wet), p);
 }"#
 
 pub const ROCK_VS: str = r#"
@@ -148,17 +218,16 @@ in vec3 p, n; flat in float fill;
 void main() {
   cutaway(p);
   vec3 g = normalize(n);
-  float crag = fbm(p * 1.8), fine = noise(p * 13.0), patches = noise(p * 1.9 + 5.0);
-  vec3 stone = mix(vec3(0.16, 0.145, 0.12), vec3(0.42, 0.37, 0.29), crag) * (1.0 - step(0.72, fine) * 0.4);
-  vec3 pale = mix(vec3(0.42, 0.37, 0.27), vec3(0.72, 0.66, 0.52), crag);
-  vec3 crust = mix(vec3(0.42, 0.12, 0.24), vec3(0.13, 0.17, 0.035), smoothstep(0.35, 0.62, patches));
+  float crag = fbm(p * 1.8), grit = noise(p * 11.0);
+  vec3 pale = mix(vec3(0.24, 0.215, 0.155), vec3(0.62, 0.56, 0.43), smoothstep(0.25, 0.7, crag * 0.6 + grit * 0.4));
+  vec3 base = mix(crust(p, g.y, crag, grit), pale, fill * 0.75);
   // Strawberry anemones crowd the steep faces.
-  vec3 cell = fract(p * 7.0) - 0.5; float bud = hash(ivec3(floor(p * 7.0)));
-  float bloom = smoothstep(0.42, 0.25, length(cell)) * step(0.62, bud) * smoothstep(0.52, 0.66, noise(p * 0.9 + 11.0)) * smoothstep(0.75, 0.3, abs(g.y)) * (1.0 - fill);
-  vec3 base = mix(mix(stone, pale, fill), crust, smoothstep(0.1, 0.75, g.y + (patches - 0.5) * 0.8) * mix(0.8, 0.15, fill));
-  base = mix(base, vec3(0.85, 0.13, 0.24), bloom);
-  vec3 k = bump(p, g, crag * 0.16 + fine * 0.018 + bloom * 0.05);
-  color = vec4(murk(light(p, k, base, 0.0, 0.05) + bloom * vec3(0.03, 0.002, 0.006), p), 1.0);
+  ivec3 home = ivec3(floor(p * 8.0)); float bud = hash(home);
+  vec3 cell = fract(p * 8.0) - 0.5 - (vec3(bud, fract(bud * 17.0), fract(bud * 91.0)) - 0.5) * 0.45;
+  float bloom = smoothstep(0.34 * bud, 0.20 * bud, length(cell)) * step(0.45, bud) * smoothstep(0.50, 0.64, noise(p * 0.9 + 11.0)) * smoothstep(0.7, 0.2, abs(g.y)) * (1.0 - fill);
+  base = mix(base, mix(vec3(0.62, 0.075, 0.15), vec3(0.80, 0.42, 0.40), smoothstep(0.12, 0.0, length(cell))), bloom);
+  vec3 k = bump(p, g, crag * 0.24 + grit * 0.040 + bloom * 0.03);
+  color = seen(light(p, k, base, 0.0, 0.05), p);
 }"#
 
 pub const STIPE_VS: str = r#"
@@ -178,33 +247,47 @@ pub const STIPE_FS: str = r#"
 in vec3 p, n; in float bulb;
 void main() {
   cutaway(p);
-  vec3 base = mix(vec3(0.13, 0.095, 0.018), vec3(0.34, 0.24, 0.04), bulb);
-  color = vec4(murk(light(p, normalize(n), base, 0.2, 0.12), p), 1.0);
+  float worn = noise(p * vec3(24.0, 7.0, 24.0));
+  vec3 base = mix(vec3(0.27, 0.135, 0.030), vec3(0.34, 0.215, 0.040), bulb) * mix(0.45, 1.25, worn);
+  base = mix(base, vec3(0.42, 0.40, 0.33), step(0.80, worn) * 0.6);
+  color = seen(light(p, normalize(n), base, 0.25, 0.10), p);
 }"#
 
 pub const BLADE_VS: str = r#"
 layout(location = 0) in vec2 uv;
 layout(location = 8) in vec3 root; layout(location = 9) in vec3 dir; layout(location = 10) in vec4 leaf;
-out vec3 p, n; out vec3 tint;
+out vec3 p, n; out vec3 tint; out vec3 skin;
 void main() {
-  float u = uv.x, w = pow(sin(min(1.0, u * 0.98 + 0.06) * 3.14159), 0.65) * leaf.y;
+  float u = uv.x, reach = leaf.x, w = pow(sin(min(1.0, u * 0.95 + 0.05) * 3.14159), 0.42) * leaf.y;
   vec3 side = normalize(cross(dir, vec3(0.02, 1, 0.01))), top = cross(side, dir);
-  // A slow wave runs down the blade, and its edges ruffle.
-  float wave = sin(u * 5.5 - TIME * 2.1 + leaf.z) * 0.075 * u + sin(u * 9.0 - TIME * 3.3 + leaf.z * 2.0) * 0.022 * u;
-  float slope = cos(u * 5.5 - TIME * 2.1 + leaf.z) * 0.42 * u;
-  float ruffle = uv.y * sin(u * 38.0 + leaf.z + uv.y) * 0.45;
-  p = root + dir * u * leaf.x + side * uv.y * w + top * (wave - 0.20 * u * u + ruffle * w * 0.45);
-  n = normalize(top - dir * slope + side * ruffle * 0.7);
-  tint = mix(vec3(0.105, 0.080, 0.012), vec3(0.50, 0.32, 0.055), clamp(0.15 + u * 0.45 + leaf.w * 0.4 - abs(uv.y) * 0.12, 0.0, 1.0));
+  // A strap: it hangs, turns over along its length, and slow waves run down it.
+  float hang = 0.22 + 0.30 * fract(leaf.z * 3.7), roll = sin(u * 2.6 + leaf.z * 5.0) * 0.9 * u;
+  float wave = sin(u * 5.5 - TIME * 1.7 + leaf.z) * 0.060 * u + sin(u * 9.0 - TIME * 2.7 + leaf.z * 2.0) * 0.018 * u;
+  float slope = cos(u * 5.5 - TIME * 1.7 + leaf.z) * 0.33 * u;
+  float ruffle = uv.y * sin(u * 31.0 + leaf.z + uv.y) * 0.30;
+  vec3 across = side * cos(roll) + top * sin(roll);
+  p = root + dir * u * reach + across * uv.y * w + side * sin(u * 2.3 + leaf.z * 7.0) * 0.10 * u * reach
+    + (top * wave - vec3(0, hang * u * u, 0)) * reach + top * ruffle * w * 0.4;
+  n = normalize(top * cos(roll) - side * sin(roll) - dir * slope + side * ruffle * 0.6);
+  float age = fract(leaf.z * 1.93);
+  tint = leaf.w < 0.0 ? mix(vec3(0.115, 0.022, 0.018), vec3(0.24, 0.125, 0.030), -leaf.w) * (0.6 + 0.7 * u)
+    : mix(vec3(0.070, 0.050, 0.010), vec3(0.36, 0.265, 0.042), clamp(leaf.w * 0.55 + age * 0.45 - 0.05 + u * 0.12, 0.0, 1.0));
+  skin = vec3(u * leaf.x, uv.y, leaf.z);
   gl_Position = project(p);
 }"#
 
 pub const BLADE_FS: str = r#"
-in vec3 p, n; in vec3 tint;
+in vec3 p, n; in vec3 tint; in vec3 skin;
 void main() {
   cutaway(p);
+  float worn = noise(vec3(skin.x * 7.0, skin.y * 1.6, skin.z * 40.0)), wrinkle = noise(vec3(skin.x * 26.0, skin.y * 3.2, skin.z * 40.0));
+  // Grazed holes and torn edges.
+  if (worn + abs(skin.y) * 0.16 + (wrinkle - 0.5) * 0.18 > 0.93) discard;
   vec3 k = normalize(n); if (dot(k, BACK) < 0.0) k = -k;
-  color = vec4(murk(light(p, k, tint, 1.0, 0.10), p), 1.0);
+  vec3 base = tint * mix(0.55, 1.35, wrinkle) * mix(1.15, 0.6, worn);
+  // Lacy white crusts on the old ones.
+  base = mix(base, vec3(0.42, 0.40, 0.35), smoothstep(0.66, 0.74, wrinkle * 0.7 + worn * 0.3) * step(0.62, fract(skin.z * 2.71)) * 0.8);
+  color = seen(light(p, normalize(k + vec3(wrinkle - 0.5, 0.0, worn - 0.5) * 0.5), base, 1.0, 0.05), p);
 }"#
 
 pub const FLESH_VS: str = r#"
@@ -225,21 +308,35 @@ void main() {
 
 pub const SPECK_VS: str = r#"
 layout(location = 0) in vec2 corner; layout(location = 8) in vec3 at; layout(location = 9) in vec2 how;
-out vec2 q; out vec3 c;
+out vec2 q; out vec4 c;
 void main() {
+  float odd = fract(float(gl_InstanceID) * 0.618034), turn = odd * 40.0 + TIME * (odd - 0.5) * 1.6;
+  float front = dot(at - DIVER, BACK), blur = 1.0 + 1.5 * max(front - 3.5, 0.0) * step(0.80, odd);
+  float size = how.x * (1.0 + how.y * 0.5) * blur;
+  // No two flakes are alike: some round, some shreds, all tumbling.
+  vec2 s = corner * vec2(1.0, mix(1.0, 0.38, fract(odd * 7.3))) * size;
+  s = vec2(cos(turn) * s.x - sin(turn) * s.y, sin(turn) * s.x + cos(turn) * s.y);
+  vec3 d = at - DIVER, to;
+  float near = 1.0 / (1.0 + dot(d, d) * 0.045), up = SUN * exp(at.y * 0.14);
+// They drift in clouds too: thick here, thin there.
+  float cloud = 0.25 + 1.5 * smoothstep(0.35, 0.75, noise(at * 0.55 - TIME * vec3(0.05, 0.02, 0.03)));
+  vec3 lit = beam(at, G[8], G[9], to);
+  if (lit.g > 0.01) lit *= shadow(at);
+  lit += beam(at, G[14], G[15], to);
+  c.rgb = (WATER * 2.6 + 0.035) * (near * 0.35 + up * 0.55) * cloud + lit / (1.0 + lit * 0.30) * (0.45 + 0.75 * cloud) + vec3(0.05, 0.62, 0.80) * how.y * 2.2;
+  c.rgb *= mix(0.45, 1.25, fract(odd * 13.7)) / (1.0 + (blur - 1.0) * 1.6);
+  c.a = blur > 1.05 ? 1.0 : 0.6;
   q = corner;
-  float size = how.x * (1.0 + how.y * 1.4);
-  vec3 p = at + (G[16].xyz * corner.x + G[17].xyz * corner.y) * size;
-  vec3 d = at - DIVER; float near = 1.0 / (1.0 + dot(d, d) * 0.09);
-  vec3 to = G[8].xyz - at; float l = length(to);
-  float lit = smoothstep(0.86, 0.97, dot(-to / l, G[9].xyz)) * G[8].w / (1.0 + l * l * 0.2);
-  c = vec3(0.10, 0.26, 0.24) * near + vec3(0.9, 0.85, 0.7) * lit * 0.35 + vec3(0.05, 0.75, 1.0) * how.y * 3.2;
-  gl_Position = project(p);
+  gl_Position = project(at + G[16].xyz * s.x + G[17].xyz * s.y);
 }"#
 
 pub const SPECK_FS: str = r#"
-in vec2 q; in vec3 c; out vec4 color;
-void main() { color = vec4(c * smoothstep(1.0, 0.1, length(q)), 0.0); }"#
+in vec2 q; in vec4 c; out vec4 color;
+void main() {
+  float k = smoothstep(1.0, 1.0 - c.a, length(q));
+  // A flake in focus covers what is behind it, and keeps the finish from softening it away.
+  color = vec4(c.rgb * k, c.a < 1.0 ? k * 0.7 : 0.0);
+}"#
 
 pub const SCREEN_VS: str = r#"
 layout(location = 0) in vec2 at; out vec2 uv;
@@ -249,7 +346,7 @@ void main() { uv = at * 0.5 + 0.5; gl_Position = vec4(at, 0.0, 1.0); }"#
 /// which the shadow map cuts into shafts, and through daylight slanting down from the surface.
 pub const HAZE_FS: str = r#"
 in vec2 uv; uniform highp sampler2D t2;
-/// A 4 by 4 pattern whose average is even, which the finish then smooths away.
+/// A 4 by 4 pattern whose average is even, which `SETTLE_FS` then smooths away.
 float start() {
   ivec2 a = ivec2(gl_FragCoord.xy) & 3, b = ivec2(a.x ^ a.y, a.y);
   return (float((b.x & 1) * 8 + (b.y & 1) * 4 + (b.x >> 1) * 2 + (b.y >> 1)) + 0.5) / 16.0;
@@ -261,19 +358,27 @@ void main() {
   float from = 11.0, to = max(z, -11.0);
   vec3 sum = vec3(0.0);
   if (to < from) {
-    float len = (from - to) / 22.0, begin = start();
-    for (int i = 0; i < 22; i++) {
+    float len = (from - to) / 10.0, begin = start();
+    for (int i = 0; i < 10; i++) {
       vec3 p = mid + BACK * (from - (float(i) + begin) * len);
       if (p.y > 0.0) continue;
+      // What the light catches on comes in clouds, and lies thickest over the floor.
+      float stuff = noise(p * 0.9 - TIME * vec3(0.10, 0.03, 0.07)), silt = 1.0 + 2.2 * exp(-abs(p.y - BED) * 1.1);
       vec3 way; vec3 b = beam(p, G[8], G[9], way);
-      if (b.g > 0.002) sum += b * shadow(p) * (0.6 + 0.8 * noise(p * 1.4 - TIME * 0.12)) * 0.011 * len;
-      sum += beam(p, G[14], G[15], way) * 0.012 * len;
-      vec2 q = p.xz + p.y * vec2(0.42, 0.16);
-      float shaft = smoothstep(0.50, 0.86, noise(vec3(q * 0.55, TIME * 0.10)) * 0.6 + noise(vec3(q * 1.7, TIME * 0.17)) * 0.4);
-      sum += vec3(0.42, 0.60, 0.38) * shaft * SUN * exp(p.y * 0.20) * 0.020 * len;
+      if (b.g > 0.002) sum += b * vec3(0.86, 1.0, 0.80) * shadow(p) * (0.06 + 2.0 * stuff * stuff + 0.42 * noise(p * 4.1 - TIME * 0.2)) * silt * 0.0085 * len;
+      sum += beam(p, G[14], G[15], way) * vec3(0.86, 1.0, 0.80) * silt * 0.009 * len;
+      sum += (WATER * 3.5 + vec3(0.09, 0.10, 0.05)) * gaps(p) * (0.4 + 1.2 * stuff) * SUN * exp(p.y * 0.24) * 0.030 * len;
     }
   }
   color = vec4(sum, 1.0);
+}"#
+
+/// Settles the haze's grain: averages each 4 by 4 of its pixels, half a pixel up and across from here.
+pub const SETTLE_FS: str = r#"
+in vec2 uv; uniform sampler2D t1; out vec4 color;
+void main() {
+  vec2 e = 1.0 / vec2(textureSize(t1, 0));
+  color = (texture(t1, uv - e * 0.5) + texture(t1, uv + e * 1.5) + texture(t1, uv + e * vec2(1.5, -0.5)) + texture(t1, uv + e * vec2(-0.5, 1.5))) * 0.25;
 }"#
 
 /// Shrinks the scene to a quarter, keeping only what is bright. It reads every pixel, G[19].yz apart,
@@ -289,6 +394,21 @@ void main() {
   color = vec4(c / 16.0, 1.0);
 }"#
 
+/// The scene at a quarter size, for what is seen through murk. Every pixel is counted, and a lone bright one counts for less, so
+/// a spark or a bubble in the beam neither slips between samples nor floods the picture.
+pub const SMALL_FS: str = r#"
+in vec2 uv; uniform sampler2D t1; out vec4 color;
+void main() {
+  vec2 e = 1.0 / vec2(textureSize(t1, 0));
+  vec4 sum = vec4(0.0); float w = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec4 s = min(texture(t1, uv + e * (vec2(i & 1, i >> 1) * 2.0 - 1.0)), 4.0);
+    float k = 1.0 / (1.0 + max(s.r, max(s.g, s.b)));
+    sum += s * k; w += k;
+  }
+  color = sum / w;
+}"#
+
 /// Blurs along G[19].yz, one pixel of the small picture at a time.
 pub const BLUR_FS: str = r#"
 in vec2 uv; uniform sampler2D t1; out vec4 color;
@@ -302,21 +422,22 @@ void main() {
 }"#
 
 pub const FINISH_FS: str = r#"
-in vec2 uv; uniform sampler2D t1, t2, t3; out vec4 color;
+in vec2 uv; uniform sampler2D t0, t1, t2, t3; out vec4 color;
 void main() {
-  // The haze is marched at half size from 16 staggered starts; as many taps settle its grain.
-  vec2 e = 1.0 / vec2(textureSize(t3, 0));
-  vec3 haze = vec3(0.0);
-  for (int i = 0; i < 16; i++) haze += texture(t3, uv + e * (vec2(i & 3, i >> 2) - 1.5)).rgb / 16.0;
-  vec3 c = texture(t1, uv).rgb + haze + texture(t2, uv).rgb * 0.75;
+  vec3 haze = texture(t3, uv - 0.5 / vec2(textureSize(t3, 0))).rgb;
+  // Murk scatters what is seen through it, so the far side of the water is soft as well as pale.
+  vec2 f = 0.5 / vec2(textureSize(t0, 0));
+  vec4 soft = (texture(t0, uv + f) + texture(t0, uv - f) + texture(t0, uv + vec2(f.x, -f.y)) + texture(t0, uv + vec2(-f.x, f.y))) * 0.25;
+  vec4 crisp = texture(t1, uv);
+  vec3 c = mix(crisp.rgb, soft.rgb, smoothstep(0.15, 0.95, 1.0 - crisp.a) * 0.85) + haze + texture(t2, uv).rgb * 0.60;
   float d = length((uv - 0.5) * vec2(1.35, 1.0));
-  c *= mix(1.0, 0.22, smoothstep(0.28, 0.78, d));
+  c *= mix(1.0, 0.30, smoothstep(0.30, 0.80, d));
   c = mix(c, vec3(dot(c, vec3(0.4, 0.6, 0.3)) + 0.012, 0.0, 0.0), G[13].w * 0.8 * smoothstep(0.25, 0.75, d));
   c *= 1.55;
   c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14);
   c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
   float g = fract(52.9829189 * fract(dot(gl_FragCoord.xy + TIME * 60.0, vec2(0.06711056, 0.00583715))));
-  color = vec4(c + (g - 0.5) / 160.0, 1.0);
+  color = vec4(c + (g - 0.5) / 110.0, 1.0);
 }"#
 
 /// The plate's lettering and rules. The sheet holds each letter's distance to its edge.
@@ -366,6 +487,6 @@ in vec2 q; in vec3 p;
 void main() {
   float r = length(q); if (r > 1.0) discard;
   float rim = pow(r, 5.0), spark = smoothstep(0.35, 0.0, length(q - vec2(-0.35, 0.42)));
-  vec3 to; vec3 lit = beam(p, G[8], G[9], to) * 0.7 + vec3(0.16, 0.32, 0.29) * (0.6 + SUN);
+  vec3 to; vec3 lit = beam(p, G[8], G[9], to); lit = lit / (1.0 + lit * 0.45) * 0.7 + (WATER * 2.0 + vec3(0.07, 0.13, 0.12)) * (0.5 + SUN);
   color = vec4(lit * (rim * 0.75 + spark * 1.3 + 0.05), 0.10 * rim);
 }"#
