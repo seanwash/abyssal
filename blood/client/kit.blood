@@ -13,17 +13,17 @@ fn pitch(kit: rules.Kit) -> Pitch {
     match kit {
         .Harpoon => Pitch {
             name: "Harpoon", gist: "Turns a strike aside"
-            lines: ["When an animal winds up to strike, press [Space]. A blunt bolt crosses its nose and it turns away.", "It never hurts an animal. Then it reels in for six seconds, so slip the next strike yourself."]
+            lines: ["When an animal winds up to strike, press [Space]. A blunt bolt crosses its nose and it turns away.", "It never hurts an animal. Then it reels in for six seconds, so slip the next strike yourself.", "From the side, it stops a machine’s charge."]
             brief: "Harpoon: when an animal winds up to strike, press [Space] to turn it aside."
         }
         .Sonar => Pitch {
             name: "Sonar", gist: "Hears what is out there"
-            lines: ["Press [Space] in open water, or when an animal winds up, to ping. Finds nearby show their names.", "A sick animal’s song comes back to you with its first two notes already played."]
+            lines: ["Press [Space] in open water, or when an animal winds up, to ping. Finds nearby show their names.", "A sick animal’s song comes back to you with its first two notes already played.", "A ping also throws a machine’s plating open for eight seconds."]
             brief: "Sonar: press [Space] in open water to ping for finds and sick animals."
         }
         .Medic => Pitch {
             name: "Field medic", gist: "Keeps everyone going"
-            lines: ["Near you, a sick animal’s calm never slips, and a wrong note costs nothing.", "Hold [Space] by a buddy short of air to share yours. You revive twice as fast, from further off."]
+            lines: ["Near you, a sick animal’s calm never slips, and a wrong note costs nothing.", "Hold [Space] by a buddy short of air to share yours. You revive twice as fast, from further off.", "Your shears cut a machine’s cables, for twice the harm of a bare hand."]
             brief: "Field medic: near you, an animal’s calm never slips. Hold [Space] to share air."
         }
     }

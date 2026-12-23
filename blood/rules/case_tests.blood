@@ -67,6 +67,7 @@ test "alone, one diver can work out the whole page, wrong answers and all" {
     let d = at_the_board(reef)
     for q in Question.values() {
         d.pin_all(reef, q)
+        if !q.answerable() { continue }
         assert !d.shelf(0).case.closed()
         d.choose(reef, 0, .Mark { question: q, answer: wrong_answer(q) })
         assert d.shelf(0).case.struck(q, wrong_answer(q))
@@ -175,4 +176,22 @@ test "the board reads the same after crossing the wire" {
     assert s.case.struck(.Ammonite, wrong_answer(.Ammonite))
     assert s.case.marked(.Nitrate, false) == .Some(2)
     assert s.case.marked(.Nitrate, true).is_none()
+}
+
+test "the drone's question is asked once its housing is logged, and the page closes without an answer to it" {
+    let reef = Reef.cannery_row()
+    let d = Dive.new(reef, Log.new())
+    d.seat(reef, 0, A)
+    assert !d.shelf(0).asks(.Machine) && d.shelf(0).asks(.Nitrate)
+    d = at_the_board(reef)
+    assert d.shelf(0).asks(.Machine)
+    for q in Question.values() {
+        if !q.answerable() { continue }
+        d.pin_all(reef, q)
+        d.choose(reef, 0, .Mark { question: q, answer: right_answer(q) })
+    }
+    assert d.shelf(0).case.closed()
+    assert d.shelf(0).loose().contains(.DroneHousing)
+    d.pin_all(reef, .Machine)
+    assert d.shelf(0).loose().len() == 0 && d.shelf(0).case.closed()
 }

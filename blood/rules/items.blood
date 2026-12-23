@@ -25,6 +25,7 @@ namespace rules
     CabezonSwab,
     SealionSwab,
     Ammonite,
+    DroneHousing,
 }
 
 pub struct Facts {
@@ -78,6 +79,7 @@ pub fn Item.facts(i: Item) -> Facts {
         .CabezonSwab => cabezon_clue()
         .SealionSwab => sealion_clue()
         .Ammonite => ammonite_clue()
+        .DroneHousing => housing_clue()
     }
 }
 

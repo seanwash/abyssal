@@ -54,7 +54,7 @@ test "rolls keep the odds luck gives them, and every line stays in its range" {
             if p.tier() == Tier.Named { best += 1.0 }
             if p.tier() != Tier.Tuned { good += 1.0 }
             if p.title is .Named { power } {
-                assert !power.waits()
+                assert !power.given()
                 continue
             }
             let lines = p.lines()

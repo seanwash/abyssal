@@ -35,7 +35,7 @@ const REST_HEIGHT: f64 = 0.08
     starter: Option<u64> = Option<u64>.None
     /// Both divers had a hand in it.
     both: bool = false
-    /// The animal that leaves it once calm.
+    /// The animal that leaves it once calm, or one past the last of them for the drone.
     pub from: Option<u64> = Option<u64>.None
     /// Who has to let go of the key before it reaches this: they were holding it as this came loose.
     held_off: Option<u64> = Option<u64>.None
@@ -54,6 +54,7 @@ fn Dive.lay_out(mut d: Dive, reef: Reef) {
     for i in 0..d.beasts.len() {
         if d.beasts[i].leaves() is .Some(item) { d.haul.push(Loot { thing: .Find { item }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(i) }) }
     }
+    d.haul.push(Loot { thing: .Find { item: .DroneHousing }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(d.beasts.len()) })
     d.lay_gear(left)
 }
 

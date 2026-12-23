@@ -278,6 +278,7 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
     if d.target(me) is rules.Target.Share { .. } { return share_caption(d, me) ?? Caption {} }
     if d.target(me) is rules.Target.Bag { find } { return bag_caption(d, me, find) }
     if d.target(me) is rules.Target.Climb { return line_caption(d, me) ?? Caption {} }
+    if drone_caption(d, me) is .Some(c) { return c }
     if near is .Some(n) {
         let (latin, name) = (n.words.latin.clone(), n.words.name.clone())
         if d.beasts[n.beast].calm {
@@ -509,6 +510,7 @@ pub struct Reading {
     /// Where each diver and each animal is drawn.
     pub divers: [math.Vec3; 2]
     pub beasts: Vec<math.Vec3>
+    pub drone: math.Vec3
     pub near: Option<Near>
     /// The song of the animal your key would play to.
     pub song: Option<Singing>
@@ -585,6 +587,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     for i in r.named { h.label(d.haul[i], r.camera, r.aimed == .Some(i), mut placed) }
     h.way_out(d, r.me, r.camera)
 
+    if r.camera.sees(r.drone, 1.0) { h.hull(d.drone, r.drone, r.camera) }
     for i in 0..d.beasts.len() {
         let b = d.beasts[i]
         // The song carries its animal's meter with it.
