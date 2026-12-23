@@ -276,16 +276,27 @@ void main() {
   color = vec4(sum, 1.0);
 }"#
 
-/// Blurs along G[19].yz; the first pass, with G[19].w set, keeps only what is bright.
+/// Shrinks the scene to a quarter, keeping only what is bright. It reads every pixel, G[19].yz apart,
+/// so a light a few pixels wide glows evenly as it moves instead of slipping between samples.
+pub const BRIGHT_FS: str = r#"
+in vec2 uv; uniform sampler2D t1; out vec4 color;
+void main() {
+  vec3 c = vec3(0.0);
+  for (int i = 0; i < 16; i++) {
+    vec3 s = min(texture(t1, uv + G[19].yz * (vec2(i & 3, i >> 2) - 1.5)).rgb, 6.0);
+    c += s * smoothstep(0.35, 1.1, max(s.r, max(s.g, s.b)));
+  }
+  color = vec4(c / 16.0, 1.0);
+}"#
+
+/// Blurs along G[19].yz, one pixel of the small picture at a time.
 pub const BLUR_FS: str = r#"
 in vec2 uv; uniform sampler2D t1; out vec4 color;
 void main() {
   vec3 c = vec3(0.0); float w = 0.0;
-  for (int i = -6; i <= 6; i++) {
-    float k = exp(-float(i * i) * 0.075);
-    vec3 s = min(texture(t1, uv + G[19].yz * float(i)).rgb, 6.0);
-    if (G[19].w > 0.5) s *= smoothstep(0.35, 1.1, max(s.r, max(s.g, s.b)));
-    c += s * k; w += k;
+  for (int i = -10; i <= 10; i++) {
+    float k = exp(-float(i * i) * 0.0334);
+    c += texture(t1, uv + G[19].yz * float(i)).rgb * k; w += k;
   }
   color = vec4(c / w, 1.0);
 }"#

@@ -73,6 +73,7 @@ pub struct View {
     speck: u32
     bubble: u32
     haze: u32
+    bright: u32
     blur: u32
     finish: u32
     shadow: u32
@@ -111,6 +112,7 @@ pub fn View.open() -> View needs { Gpu } {
         speck: Gpu.program("${HEAD}${SPECK_VS}", "${HEAD}${SPECK_FS}")
         bubble: Gpu.program("${HEAD}${BUBBLE_VS}", "${HEAD}${LIGHT}${BUBBLE_FS}")
         haze: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${LIGHT}${HAZE_FS}")
+        bright: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${BRIGHT_FS}")
         blur: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${BLUR_FS}")
         finish: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${FINISH_FS}")
         shadow: Gpu.target(SHADOW_SIZE, SHADOW_SIZE, false, true, true)
@@ -241,11 +243,15 @@ pub fn View.draw(
     Gpu.pass(t.haze, 0.0, 0.0, 0.0)
     Gpu.texture(2, t.scene, true)
     v.full(v.haze)
-    v.set_extra(0.0, 6.0 / t.w.to_f32(), 0.0, 1.0)
-    Gpu.pass(t.blur, 0.0, 0.0, 0.0)
+    v.set_extra(0.0, 1.0 / t.w.to_f32(), 1.0 / t.h.to_f32(), 0.0)
+    Gpu.pass(t.glow, 0.0, 0.0, 0.0)
     Gpu.texture(1, t.scene, false)
+    v.full(v.bright)
+    v.set_extra(0.0, 1.0 / (t.w / 4 + 1).to_f32(), 0.0, 0.0)
+    Gpu.pass(t.blur, 0.0, 0.0, 0.0)
+    Gpu.texture(1, t.glow, false)
     v.full(v.blur)
-    v.set_extra(0.0, 0.0, 6.0 / t.h.to_f32(), 0.0)
+    v.set_extra(0.0, 0.0, 1.0 / (t.h / 4 + 1).to_f32(), 0.0)
     Gpu.pass(t.glow, 0.0, 0.0, 0.0)
     Gpu.texture(1, t.blur, false)
     v.full(v.blur)
