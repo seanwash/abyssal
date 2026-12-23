@@ -1,10 +1,13 @@
+import { isGear } from "../../../shared/gear/gear";
 import { KIT_ORDER, KITS } from "../../../shared/kits";
 import type { KitKey } from "../../../shared/kits";
 import { ITEMS } from "../../../shared/loot/items";
 import type { Category } from "../../../shared/loot/items";
 import { shelf } from "../../../shared/station";
 import type { Find, StationLog, StationMessage } from "../../../shared/station";
+import type { GearScreen } from "../gear/screen";
 import { bold, KEYS, presses, withKeys } from "../keys";
+import { gearKind } from "../loot/view";
 import type { DiverSnapshot } from "../net";
 import { sound } from "../sound";
 
@@ -37,6 +40,9 @@ const part = (root: ParentNode, sel: string) => {
   }
   return e;
 };
+
+/** The style that writes in the `i`th line of what was just logged after the ones before it. */
+const delayOf = (i: number) => `animation-delay:${0.25 + i * 0.35}s`;
 
 /** Who climbed out, as the fresh finds' heading names them. */
 const climber = (by: DiverSnapshot | undefined) => {
@@ -72,14 +78,18 @@ export class StationScreen {
   private stamp: HTMLElement;
   private partner: HTMLElement;
   private kits: HTMLElement;
+  private gearRow: HTMLElement;
+  private readonly gear: GearScreen;
   private log: StationLog | null = null;
   /** The kit this diver has chosen to dive with, until the server gives it one. */
   kit: KitKey = "harpoon";
   /** What the kit row shows: your kit or "" before you pick, and your buddy's. */
   private kitKey = "";
+  private gearHtml = "";
   private open = false;
 
-  constructor(onDive: (kit: KitKey) => void) {
+  constructor(gear: GearScreen, onDive: (kit: KitKey) => void) {
+    this.gear = gear;
     this.root.className = "station";
     this.root.innerHTML = `
       <div class="station-plate">
@@ -90,6 +100,7 @@ export class StationScreen {
         <div class="station-tally"></div>
         <div class="station-fresh"></div>
         <div class="station-kits"></div>
+        <div class="station-gear"></div>
         <div class="station-shelf"></div>
         <div class="station-foot">
           <span class="station-partner"></span>
@@ -103,6 +114,8 @@ export class StationScreen {
     this.stamp = part(this.root, ".station-stamp");
     this.partner = part(this.root, ".station-partner");
     this.kits = part(this.root, ".station-kits");
+    this.gearRow = part(this.root, ".station-gear");
+    this.gearRow.addEventListener("click", () => this.gear.toggle(true));
     const button = part(this.root, ".station-foot button");
     // Space acts, so keep it from pressing the button again.
     button.addEventListener("click", () => {
@@ -222,15 +235,20 @@ export class StationScreen {
   ) {
     const by = divers.find((d) => d.id === m.by);
     // Another diver climbing out empty-handed doesn't replace the finds on show.
-    if (!fresh.length && !by?.local) {
+    const gear = m.gear ?? [];
+    if (!fresh.length && !gear.length && !by?.local) {
       return;
     }
-    const rows = fresh
-      .map((f, i) => {
+    const rows = [
+      ...fresh.map((f, i) => {
         const it = ITEMS[f.item];
-        return `<li class="cat-${it?.category ?? "specimen"}" style="animation-delay:${0.25 + i * 0.35}s"><i>${escape(it?.latin ?? f.item)}</i><span>${escape(it?.common ?? "")}</span><span class="by">${names(f.by)}</span></li>`;
-      })
-      .join("");
+        return `<li class="cat-${it?.category ?? "specimen"}" style="${delayOf(i)}"><i>${escape(it?.latin ?? f.item)}</i><span>${escape(it?.common ?? "")}</span><span class="by">${names(f.by)}</span></li>`;
+      }),
+      ...gear.map(
+        (p, i) =>
+          `<li class="gear-row tier-${p.tier}" style="${delayOf(fresh.length + i)}"><i>${escape(p.name)}</i><span>${gearKind(p)}</span><span class="by">to the locker</span></li>`
+      ),
+    ].join("");
     this.fresh.innerHTML = `<div class="fresh-head">${climber(by)} logged this trip</div>${
       rows
         ? `<ol>${rows}</ol>`
@@ -243,12 +261,19 @@ export class StationScreen {
           250 + i * 350
         );
       }
+      for (const [i, p] of gear.entries()) {
+        setTimeout(
+          () => sound.logged(p.tier !== "tuned"),
+          250 + (fresh.length + i) * 350
+        );
+      }
     }
-    if (!fresh.length) {
+    const count = fresh.length + gear.length;
+    if (!count) {
       this.clearStamp();
       return;
     }
-    const delay = 250 + fresh.length * 350;
+    const delay = 250 + count * 350;
     this.stamp.className = `station-stamp ${m.error ? "error" : "saved"}`;
     this.stamp.textContent =
       m.error ?? `Logged and saved · ${when(m.savedAt ?? Date.now())}`;
@@ -263,6 +288,7 @@ export class StationScreen {
   private renderShelf(log: StationLog) {
     const got = new Map(shelf(log).map((e) => [e.item, e] as const));
     this.shelf.innerHTML = Object.entries(ITEMS)
+      .filter(([key]) => !isGear(key))
       .map(([key, it]) => {
         const e = got.get(key);
         if (!e) {
@@ -289,6 +315,11 @@ export class StationScreen {
     }
     const other = divers.find((d) => !d.local);
     this.renderKits(me, other);
+    const row = this.gear.summary();
+    if (row !== this.gearHtml) {
+      this.gearHtml = row;
+      this.gearRow.innerHTML = row;
+    }
     const line = partnerLine(other, online);
     if (this.partner.innerHTML !== line) {
       this.partner.innerHTML = line;

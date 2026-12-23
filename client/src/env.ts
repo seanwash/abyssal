@@ -62,6 +62,9 @@ export const PALETTE = {
 export const cutaway = {
   diver: uniform(new THREE.Vector3(0, -6, 0)),
   partner: uniform(new THREE.Vector3(0, 1e4, 0)),
+  /** How far each diver's lamp reaches, as a multiple of the usual. */
+  diverReach: uniform(1),
+  partnerReach: uniform(1),
   diverView: uniform(new THREE.Vector3(0, 0, -40)),
 };
 

@@ -190,6 +190,16 @@ export const sound = {
       }
     }
   },
+  /** Rare gear comes into the light: a bell and its fifth, and for a named piece a slow rising peal. */
+  treasure(named: boolean, v = 1) {
+    const notes = named
+      ? [440, 659.25, 880, 1108.73, 1318.51]
+      : [659.25, 987.77];
+    for (const [i, f] of notes.entries()) {
+      tone("sine", f, f, 2.4, 0.13 * v, i * 0.13, 0.004);
+      tone("sine", f * 2.76, f * 2.76, 0.7, 0.03 * v, i * 0.13, 0.002);
+    }
+  },
   /** Stone grinding while two divers work a fossil loose. */
   scrape(v = 1) {
     hiss("bandpass", 380 + Math.random() * 220, 0.25, 0.25 * v);

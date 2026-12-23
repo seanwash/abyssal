@@ -21,6 +21,9 @@ export const KEYS = {
   act: { name: "Space", codes: ["Space"] },
   labels: { name: "Alt", codes: [], key: "Alt" },
   chart: { name: "Tab", codes: ["Tab"] },
+  gear: { name: "G", codes: ["KeyG"] },
+  /** Gives away the chosen piece in the gear locker. */
+  give: { name: "X", codes: ["KeyX"] },
   buddy: { name: "B", codes: ["KeyB"] },
   mute: { name: "M", codes: ["KeyM"] },
   numbers: { name: "`", codes: ["Backquote"] },

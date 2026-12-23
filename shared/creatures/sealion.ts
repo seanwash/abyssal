@@ -193,6 +193,7 @@ export const sealion: Species<SeaLion> = {
   reachAround: 2.4,
   needsSight: false,
   drops: "sealion-swab",
+  gear: {},
 
   spawn(s) {
     const isHealthy = s.variant === "healthy";

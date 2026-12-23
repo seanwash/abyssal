@@ -137,6 +137,8 @@ export interface Level {
   spawns: Point[];
   creatures: CreatureSpawn[];
   loot: LootSpot[];
+  /** Places the swell can uncover lost dive gear. */
+  tide: Point[];
   stations: Station[];
   areas: Area[];
   route: Route;

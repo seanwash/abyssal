@@ -192,18 +192,20 @@ export const clearLine = (
 /**
  * Advances one diver by one fixed step. The server and client prediction both call it, so they
  * agree on where a diver ends up. The diver collides with the seafloor, the boulders, the
- * surface, the shallows and the edges of the zone.
+ * surface, the shallows and the edges of the zone. `speed` is how fast it swims, as a multiple of
+ * the usual.
  */
 export const stepDiver = (
   level: Level,
   s: DiverSim,
   input: DiverInput,
-  dt: number
+  dt: number,
+  speed = 1
 ) => {
   const k = 1 - Math.exp(-SWIM_RESPONSE * dt);
-  s.vx += (input.x * SWIM_SPEED - s.vx) * k;
-  s.vz += (input.z * SWIM_SPEED - s.vz) * k;
-  s.vy += (input.y * VERTICAL_SPEED - s.vy) * k;
+  s.vx += (input.x * SWIM_SPEED * speed - s.vx) * k;
+  s.vz += (input.z * SWIM_SPEED * speed - s.vz) * k;
+  s.vy += (input.y * VERTICAL_SPEED * speed - s.vy) * k;
 
   const from = { x: s.x, z: s.z };
   s.x += s.vx * dt;
@@ -212,8 +214,7 @@ export const stepDiver = (
 
   collide(level, s, DIVER_RADIUS, DIVER_HALF_HEIGHT, from);
 
-  const speed = Math.hypot(s.vx, s.vz);
-  if (speed > 0.25) {
+  if (Math.hypot(s.vx, s.vz) > 0.25) {
     const target = Math.atan2(s.vx, s.vz);
     let d = target - s.yaw;
     d = Math.atan2(Math.sin(d), Math.cos(d));

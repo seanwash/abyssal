@@ -1,5 +1,7 @@
 import type { ArenaDiver, Fx } from "../arena";
 import { SURFACE_Y } from "../constants";
+import { has } from "../gear/gear";
+import type { Reward } from "../gear/roll";
 import { boulderExtent, floorHeight } from "../level";
 import type { CreatureSpawn, Level, Point } from "../level";
 import type { ItemKey } from "../loot/items";
@@ -28,6 +30,8 @@ export interface Creature extends Body, CreatureShape {
   pitch: number;
   /** Whether a diver held the action key on it this tick. */
   tended: boolean;
+  /** Whether the diver who last calmed it has gear that keeps its calm from slipping back. */
+  kept: boolean;
 }
 
 /** What a species can see and do in the fight. The arena provides it. */
@@ -72,6 +76,11 @@ export interface Species<C extends Creature = Creature> {
   territory?: number;
   /** The item it leaves behind once calmed or wrecked, by its key in `shared/loot/items.ts`. */
   drops?: ItemKey;
+  /**
+   * The gear the divers get for calming or wrecking it: lost gear freed from beside an animal, or
+   * salvage off a machine. A boss names its own piece, one marked `gift` in `shared/gear/gear.ts`.
+   */
+  gear?: Reward;
   spawn: (at: CreatureSpawn) => C;
   /** Whether it is out of the fight: calmed or wrecked, or never in it, like a school of fish. */
   done: (c: CreatureShape) => boolean;
@@ -124,10 +133,14 @@ export const anySpecies = <C extends Creature>(
 export const dist3 = (a: Point, b: Point) =>
   Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
+/** How much nearer than it is a diver whose gear draws danger seems: more than any creature notices from. */
+const DRAWS = 100;
+
 /**
  * The diver a creature goes for, recorded in `c.prey`: the one nearest `from` within `within`,
  * such as whoever is nearest a guard's eggs. It keeps its current prey unless another diver is
- * `hold` metres nearer, so one diver can draw it while the other calms it.
+ * `hold` metres nearer, so one diver can draw it while the other calms it. A diver whose gear draws
+ * danger counts as nearest wherever they are within reach.
  */
 export const choosePrey = (
   c: Creature,
@@ -141,10 +154,11 @@ export const choosePrey = (
   let held: ArenaDiver | null = null;
   let heldD = Infinity;
   for (const d of world.alive()) {
-    const dd = dist3(d.sim, from);
-    if (dd > within || (needSight && !clearLine(world.level, c, d.sim))) {
+    const away = dist3(d.sim, from);
+    if (away > within || (needSight && !clearLine(world.level, c, d.sim))) {
       continue;
     }
+    const dd = has(d.build, "killdeer") ? away - DRAWS : away;
     if (d.id === c.prey) {
       held = d;
       heldD = dd;
@@ -295,4 +309,5 @@ export const baseCreature = (at: CreatureSpawn) => ({
   prey: "",
   marked: 0,
   tended: false,
+  kept: false,
 });

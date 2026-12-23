@@ -291,6 +291,77 @@ const LOOKS: Record<ItemKey, (glow: Glow) => THREE.Object3D> = {
     g.position.y = 0.08;
     return g;
   },
+  // Lost dive gear, each lying as it fell.
+  "gear-tank": (glow) => {
+    const steel = material(0xb8_b4_a4, glow, 0xff_f0_c8, 0.4);
+    const brass = material(0xa8_7e_38, glow, 0xff_d8_80, 0.4);
+    const g = new THREE.Group();
+    g.add(
+      mesh(new THREE.CapsuleGeometry(0.12, 0.42, 4, 12), steel, [0, 0, 0]),
+      mesh(
+        new THREE.CylinderGeometry(0.04, 0.04, 0.12, 8),
+        brass,
+        [0, 0.38, 0]
+      ),
+      mesh(new THREE.BoxGeometry(0.16, 0.04, 0.04), brass, [0, 0.42, 0])
+    );
+    g.rotation.z = Math.PI / 2;
+    g.position.y = 0.12;
+    return g;
+  },
+  "gear-fins": (glow) => {
+    const rubber = material(0x2f_6a_70, glow, 0xa0_f0_ff, 0.6);
+    const blade = new THREE.BoxGeometry(0.17, 0.025, 0.4);
+    const g = new THREE.Group();
+    for (const side of [-1, 1]) {
+      const fin = new THREE.Group();
+      fin.add(
+        mesh(blade, rubber, [0, 0.04, 0]),
+        mesh(sphere, rubber, [0, 0.06, -0.24], [0.07, 0.05, 0.12])
+      );
+      fin.position.x = side * 0.12;
+      fin.rotation.y = side * 0.35;
+      g.add(fin);
+    }
+    return g;
+  },
+  "gear-lamp": (glow) => {
+    const brass = material(0xa8_7e_38, glow, 0xff_d8_80, 0.4);
+    const lens = new THREE.MeshBasicNodeMaterial();
+    lens.colorNode = color(0xff_ec_b0).mul(glow.mul(0.6).add(0.8));
+    const g = new THREE.Group();
+    g.add(
+      mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.3, 12), brass, [0, 0, 0]),
+      mesh(
+        new THREE.CylinderGeometry(0.13, 0.08, 0.12, 12),
+        brass,
+        [0, 0.2, 0]
+      ),
+      mesh(sphere, lens, [0, 0.26, 0], [0.11, 0.03, 0.11])
+    );
+    g.rotation.z = 1.3;
+    g.position.y = 0.1;
+    return g;
+  },
+  "gear-rig": (glow) => {
+    const webbing = material(0x4a_4e_3a, glow, 0xd8_f0_a0, 0.85);
+    const steel = material(0xb8_b4_a4, glow, 0xff_f0_c8, 0.4);
+    const g = new THREE.Group();
+    g.add(
+      mesh(new THREE.BoxGeometry(0.26, 0.04, 0.4), steel, [0, 0.05, 0]),
+      mesh(
+        new THREE.TorusGeometry(0.13, 0.03, 6, 14),
+        webbing,
+        [-0.1, 0.1, 0.06]
+      ),
+      mesh(
+        new THREE.TorusGeometry(0.13, 0.03, 6, 14),
+        webbing,
+        [0.1, 0.1, 0.06]
+      )
+    );
+    return g;
+  },
 };
 
 /** The find's model, with its centre at the origin's floor point. */

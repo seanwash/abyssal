@@ -30,6 +30,7 @@ interface DiverView {
   z: number;
   aboard: number;
   bag: Iterable<string>;
+  slots: number;
 }
 /** The parts of a loot spot's synced state this script reads. */
 interface LootView {
@@ -308,6 +309,9 @@ check(
 // The evening ends: the server stops, and the next day a new release starts.
 await a.room.leave();
 await stop(first);
+// A save from before the gear locker has no gear in it.
+const { gear: _gear, ...before } = JSON.parse(readFileSync(file, "utf-8"));
+writeFileSync(file, JSON.stringify(before));
 const second = await release("release-2");
 const back = await Diver.join("Sean");
 const log = back.station[0]?.log;
@@ -327,7 +331,47 @@ check(
   back.loot("urchin-beach").state === 0,
   "specimens are back on the reef for the new dive"
 );
+check(
+  log?.gear.pieces.length === 0,
+  "a save from before gear loads with an empty locker"
+);
 await back.room.leave();
+
+// Gear in the locker is worn at the station, changes the diver, and is saved as worn.
+const geared = `GEAR${Date.now() % 1000}`;
+const rig = {
+  id: "rig",
+  slot: "rig",
+  tier: "rare",
+  name: "Kelp Vigil",
+  make: "Harness",
+  lines: [["bag", 1]],
+};
+const gearFile = path.join(data, "saves", `${geared}.json`);
+writeFileSync(
+  gearFile,
+  JSON.stringify({
+    ...before,
+    party: geared,
+    gear: { pieces: [rig], worn: [] },
+  })
+);
+const wearer = await Diver.join("Sean", geared);
+const plain = wearer.me.slots;
+wearer.room.send("wear", { piece: "rig" });
+await sleep(300);
+check(
+  wearer.me.slots === plain + 1,
+  `a rig with a bag slot adds one to the bag (${plain} to ${wearer.me.slots})`
+);
+await wearer.room.leave();
+const kept = JSON.parse(readFileSync(gearFile, "utf-8"));
+check(
+  kept.gear.worn[0]?.by === "Sean" &&
+    kept.gear.pieces.length === 1 &&
+    kept.finds.length === 2,
+  "the save keeps the piece, who wears it, and every find"
+);
 
 // A save that cannot be read is set aside rather than overwritten.
 const broken = `BROKEN${Date.now() % 1000}`;

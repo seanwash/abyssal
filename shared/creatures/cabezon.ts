@@ -106,7 +106,7 @@ const guard: Step = (c, world, dt, prey) => {
   c.alone += dt;
   if (c.alone > SETTLE) {
     c.mode = CABEZON.hidden;
-    c.meter = 0;
+    c.meter = c.kept ? c.meter : 0;
     c.prey = "";
   }
 };
@@ -194,6 +194,7 @@ export const cabezon: Species<Cabezon> = {
   needsSight: false,
   territory: 4.5,
   drops: "cabezon-swab",
+  gear: {},
 
   spawn(s) {
     return {

@@ -7,9 +7,10 @@
 /**
  * Ground labels take their colour from the category, the way Diablo II colours items by quality:
  * specimens are plain, samples blue, fossils green like set items (their families grant set boons
- * later), and evidence gold like uniques.
+ * later), and evidence gold like uniques. Gear is lost dive gear, which goes in the party's locker
+ * instead of on the shelf; its labels take their colour from its tier (`shared/gear`).
  */
-export type Category = "specimen" | "sample" | "fossil" | "evidence";
+export type Category = "specimen" | "sample" | "fossil" | "evidence" | "gear";
 
 export interface Item {
   /** The binomial or classification on the ground label, in italics. */
@@ -142,6 +143,30 @@ const items = {
     common: "Survey drone housing",
     category: "evidence",
     note: "A brass sampling housing off the wrecked drone, stamped with a maker's mark someone filed half away.",
+  },
+  "gear-tank": {
+    latin: "Lost gear",
+    common: "Dive tank",
+    category: "gear",
+    note: "A tank someone lost to the swell.",
+  },
+  "gear-fins": {
+    latin: "Lost gear",
+    common: "Fins",
+    category: "gear",
+    note: "Fins someone lost to the swell.",
+  },
+  "gear-lamp": {
+    latin: "Lost gear",
+    common: "Dive lamp",
+    category: "gear",
+    note: "A lamp someone lost to the swell.",
+  },
+  "gear-rig": {
+    latin: "Lost gear",
+    common: "Dive rig",
+    category: "gear",
+    note: "A rig someone lost to the swell.",
   },
 } satisfies Record<string, Item>;
 

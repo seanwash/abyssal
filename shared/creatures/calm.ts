@@ -1,4 +1,5 @@
 import type { ArenaDiver } from "../arena";
+import { has } from "../gear/gear";
 import type { Creature } from "./common";
 
 /**
@@ -26,7 +27,11 @@ export const soothe = (
   dt: number
 ) => {
   const drawn = c.prey !== "" && c.prey !== by.id;
-  c.meter = Math.min(1, c.meter + rate * (drawn ? DRAW : 1) * dt);
+  c.kept = has(by.build, "ricketts");
+  c.meter = Math.min(
+    1,
+    c.meter + rate * (1 + by.build.stats.calm) * (drawn ? DRAW : 1) * dt
+  );
   return c.meter >= 1;
 };
 
@@ -52,7 +57,7 @@ export class Agitation {
       return false;
     }
     this.nextKnock.set(c.id, Math.max(next, t - dt) + AGAIN);
-    c.meter = Math.max(0, c.meter - KNOCK);
+    c.meter = Math.max(0, c.meter - KNOCK * (c.kept ? 0.5 : 1));
     return true;
   }
 }

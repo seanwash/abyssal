@@ -83,6 +83,32 @@ const MID_LINE = p(32, 5);
 /** Where the ammonite lies in McAbee's rubble. */
 const AMMONITE = p(2, -20);
 
+/** Where the swell can uncover lost dive gear, from the shallows out to the deep end of the Anchovy Line. */
+const TIDE = [
+  p(104, -20),
+  p(116, -14),
+  p(120, -2),
+  p(114, 14),
+  p(104, 6),
+  p(94, -8),
+  p(84, 10),
+  p(76, -10),
+  p(66, 8),
+  p(54, -4),
+  p(38, 12),
+  p(26, -4),
+  p(12, 8),
+  p(10, -10),
+  p(-6, -14),
+  p(-14, 9),
+  p(-26, 20),
+  p(-46, 12),
+  p(70, 26),
+  p(84, 42),
+  p(98, 56),
+  p(110, 64),
+];
+
 /** The Surge Gate: a granite wall across the zone with one gap, at this u. */
 const GATE_U = -64;
 const GATE = { v0: 13, v1: 20 };
@@ -391,6 +417,7 @@ export const CANNERY_ROW: ZonePlan = {
         lie("urchin-barren", "urchin-test", p(-36, 13)),
         lie("urchin-crevice", "urchin-test", deep(CREVICES.barren)),
       ],
+      tide: TIDE.map((t) => z.onFloor(t.u, t.v, 0.4)),
       jellies: [
         // Nettles between the drifts, clear of them so they do not outshine the dead fish.
         { ...mapPoint(64, 16, -4), scale: 0.7, phase: 0, hero: false },

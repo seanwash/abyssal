@@ -8,6 +8,8 @@ export interface Flash {
   mesh: THREE.Mesh;
   fade: ReturnType<typeof fadeUniform>;
   age: number;
+  /** How far this one grows, as a multiple of its pool's radius. */
+  scale?: number;
 }
 
 /** The flash that has been running longest, so it is the one to reuse. */
@@ -54,10 +56,11 @@ export class Pulses {
     }
   }
 
-  fire(p: ArrayLike<number>) {
+  fire(p: ArrayLike<number>, scale = 1) {
     const s = oldest(this.pool);
     s.mesh.position.set(p[0], p[1], p[2]);
     s.age = 0;
+    s.scale = scale;
   }
 
   update(dt: number) {
@@ -65,7 +68,9 @@ export class Pulses {
       s.age += dt;
       const k = s.age / this.life;
       s.mesh.visible = k < 1;
-      s.mesh.scale.setScalar(0.3 + Math.sqrt(Math.min(1, k)) * this.radius);
+      s.mesh.scale.setScalar(
+        0.3 + Math.sqrt(Math.min(1, k)) * this.radius * (s.scale ?? 1)
+      );
       s.fade.value = Math.max(0, 1 - k);
     }
   }

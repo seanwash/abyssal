@@ -68,6 +68,8 @@ export interface Lane {
 export interface Population {
   creatures: CreatureSpawn[];
   loot: LootSpot[];
+  /** Places the swell can uncover lost dive gear. */
+  tide: Point[];
   jellies: Jelly[];
   spawns: Point[];
 }
@@ -445,6 +447,7 @@ export const buildZone = (plan: ZonePlan): Level => {
     spawns: [],
     creatures: [],
     loot: [],
+    tide: [],
     stations: plan.stations.map((s) => ({
       id: s.id,
       name: s.name,

@@ -3,6 +3,7 @@ import type { Room } from "@colyseus/sdk";
 
 import type { Fx } from "../../shared/arena";
 import { DT, TICK_RATE } from "../../shared/constants";
+import type { Piece } from "../../shared/gear/gear";
 import type { Level } from "../../shared/level";
 import { stepDiver } from "../../shared/physics";
 import {
@@ -11,7 +12,7 @@ import {
   swimInput,
 } from "../../shared/protocol";
 import type { DiverInput, DiverSim, JoinOptions } from "../../shared/protocol";
-import type { StationMessage } from "../../shared/station";
+import type { LockerMessage, StationMessage } from "../../shared/station";
 import { DIVER_ID, PARTY } from "./party";
 
 export interface DiverSnapshot {
@@ -35,6 +36,9 @@ export interface DiverSnapshot {
   bag: string[];
   /** Its kit's key in `shared/kits.ts`, or "" before it picks one. */
   kit: string;
+  /** How far its lamp reaches, as a multiple of the usual, and how many finds its bag holds. */
+  light: number;
+  slots: number;
 }
 
 export interface LootSnapshot {
@@ -46,6 +50,8 @@ export interface LootSnapshot {
   state: number;
   work: number;
   hands: number;
+  /** The piece of gear it is, if it is one. */
+  gear?: Piece;
 }
 
 export interface CreatureSnapshot {
@@ -84,6 +90,8 @@ interface RemoteDiver {
   aboard: boolean;
   bag: string[];
   kit: string;
+  light: number;
+  slots: number;
   samples: Sample[];
 }
 
@@ -114,6 +122,9 @@ interface ServerDiver {
   aboard: number;
   bag: Iterable<string>;
   kit: string;
+  swim: number;
+  light: number;
+  slots: number;
 }
 
 interface ServerCreature {
@@ -138,7 +149,9 @@ interface ServerState {
   line?: string;
   divers: Iterable<[string, ServerDiver]>;
   creatures?: Iterable<[string, ServerCreature]>;
-  loot?: Iterable<[string, Omit<LootSnapshot, "id">]>;
+  loot?: Iterable<
+    [string, Omit<LootSnapshot, "id" | "gear"> & { gear: string }]
+  >;
 }
 
 /** Remote divers and creatures render this many server ticks in the past so there are always two samples to blend. */
@@ -228,11 +241,19 @@ export class Net {
   aboard = false;
   bag: string[] = [];
   kit = "";
+  /** How fast it swims, as a multiple of the usual. */
+  swim = 1;
+  light = 1;
+  slots = 6;
+  /** Each piece of gear seen on the reef, by the text the server sends for it. */
+  private pieces = new Map<string, Piece>();
   /** Finds on the reef, as of the latest server state. */
   loot: LootSnapshot[] = [];
   /** The party's station log, and station messages since the caller last drained them. */
   station: StationMessage | null = null;
   stationNews: StationMessage[] = [];
+  /** Changes to the locker since the caller last drained them. */
+  lockerNews: LockerMessage[] = [];
   phase = 0;
   phaseTime = 0;
   clock = 0;
@@ -355,6 +376,9 @@ export class Net {
       this.station = m;
       this.stationNews.push(m);
     });
+    room.onMessage("locker", (m: LockerMessage) => {
+      this.lockerNews.push(m);
+    });
     room.onLeave((code) => {
       if (this.room !== room) {
         return;
@@ -390,6 +414,25 @@ export class Net {
     this.room?.send("dive", { kit });
   }
 
+  /** Puts a piece from the locker on, or takes it off when this diver wears it. */
+  wear(piece: string) {
+    this.room?.send("wear", { piece });
+  }
+
+  /** Gives a piece in the locker away for good. */
+  giveAway(piece: string) {
+    this.room?.send("give", { piece });
+  }
+
+  private piece(text: string) {
+    let p = this.pieces.get(text);
+    if (!p && text) {
+      p = JSON.parse(text) as Piece;
+      this.pieces.set(text, p);
+    }
+    return p;
+  }
+
   /** One fixed step of local input: predicted immediately, sent to the server for authority. */
   step(dir: { x: number; y: number; z: number }, act: boolean) {
     // A diver at the station doesn't move; the server still acknowledges its inputs.
@@ -399,7 +442,13 @@ export class Net {
       : { seq: this.seq, x: dir.x, y: dir.y, z: dir.z, act: act ? 1 : 0 };
     this.syncPrev();
     if (!this.aboard) {
-      stepDiver(this.level, this.sim, swimInput(input, this.down), DT);
+      stepDiver(
+        this.level,
+        this.sim,
+        swimInput(input, this.down),
+        DT,
+        this.swim
+      );
     }
     if (this.status === "online" && this.room) {
       this.pending.push(input);
@@ -457,6 +506,7 @@ export class Net {
         state: l.state,
         work: l.work,
         hands: l.hands,
+        gear: this.piece(l.gear),
       });
     }
     this.loot = loot;
@@ -476,6 +526,9 @@ export class Net {
     this.aboard = !!d.aboard;
     this.bag = [...d.bag];
     this.kit = d.kit;
+    this.swim = d.swim;
+    this.light = d.light;
+    this.slots = d.slots;
     if (!this.placed) {
       this.placed = true;
       Object.assign(this.sim, {
@@ -489,7 +542,13 @@ export class Net {
       });
       this.pending = this.pending.filter((p) => p.seq > d.ack);
       for (const input of this.pending) {
-        stepDiver(this.level, this.sim, swimInput(input, this.down), DT);
+        stepDiver(
+          this.level,
+          this.sim,
+          swimInput(input, this.down),
+          DT,
+          this.swim
+        );
       }
       this.syncPrev();
       return;
@@ -511,6 +570,8 @@ export class Net {
         aboard: false,
         bag: [],
         kit: "",
+        light: 1,
+        slots: 6,
         samples: [],
       };
       this.remotes.set(id, r);
@@ -527,6 +588,8 @@ export class Net {
     r.aboard = !!d.aboard;
     r.bag = [...d.bag];
     r.kit = d.kit;
+    r.light = d.light;
+    r.slots = d.slots;
     pushSample(r.samples, {
       tick,
       x: d.x,
@@ -594,7 +657,13 @@ export class Net {
     });
     this.pending = this.pending.filter((p) => p.seq > d.ack);
     for (const input of this.pending) {
-      stepDiver(this.level, this.sim, swimInput(input, this.down), DT);
+      stepDiver(
+        this.level,
+        this.sim,
+        swimInput(input, this.down),
+        DT,
+        this.swim
+      );
     }
     const ex = before.x - this.sim.x;
     const ey = before.y - this.sim.y;
@@ -649,6 +718,8 @@ export class Net {
         aboard: this.aboard,
         bag: this.bag,
         kit: this.kit,
+        light: this.light,
+        slots: this.slots,
       },
     ];
     const rt = this.renderTick();
@@ -672,6 +743,8 @@ export class Net {
         aboard: r.aboard,
         bag: r.bag,
         kit: r.kit,
+        light: r.light,
+        slots: r.slots,
       });
     }
     return out;

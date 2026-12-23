@@ -4,12 +4,13 @@ import { AIR_MAX, reachDistance } from "../../shared/arena";
 import type { FightTable, Fx, Target } from "../../shared/arena";
 import { SUITS } from "../../shared/constants";
 import { SPECIES } from "../../shared/creatures";
+import { rewardId } from "../../shared/gear/tide";
 import { canHarpoon, canPing, KITS, isKit } from "../../shared/kits";
 import type { Area, Level } from "../../shared/level";
-import { BAG_SLOTS } from "../../shared/loot/haul";
 import { ITEMS } from "../../shared/loot/items";
 import { BOT_ID } from "../../shared/protocol";
 import { bold, KEY_NAMES, KEYS, presses, withKeys } from "./keys";
+import { gearKind } from "./loot/view";
 import { Menu } from "./menu/menu";
 import type {
   CreatureSnapshot,
@@ -102,6 +103,28 @@ const nameOf = (
   return d.local ? "You" : escape(d.name);
 };
 
+/** What a loot event is about, in its colour: a find by its Latin name, or a piece of gear by its own. */
+const lootName = (f: Fx) => {
+  if (f.gear) {
+    return `<i class="tier-${f.gear.tier}">${escape(f.gear.name)}</i>`;
+  }
+  const item = f.item ? ITEMS[f.item] : undefined;
+  return item
+    ? `<i class="cat-${item.category}">${escape(item.latin)}</i>`
+    : "";
+};
+
+/** The line for what a calmed animal or a wrecked machine left: animals only ever let lost gear go. */
+const dropLine = (f: Fx, creatures: CreatureSnapshot[]) => {
+  const giver = creatures.find((c) => rewardId(c.id) === f.id);
+  if (giver && SPECIES[giver.kind].action === "calm") {
+    return `Lost gear comes loose beside it: ${lootName(f)}`;
+  }
+  return ITEMS[f.item ?? ""]?.category === "sample"
+    ? `It lets you take a swab: ${lootName(f)}`
+    : `Something fell from the wreck: ${lootName(f)}`;
+};
+
 const STATUS_TEXT: Record<NetStatus, string> = {
   online: "",
   connecting: "Joining the dive…",
@@ -175,7 +198,7 @@ const targetAct = (
   if (target.kind === "climb") {
     return `Press ${ACT} to climb out${n ? ` and log ${n} ${n === 1 ? "find" : "finds"}` : ""}`;
   }
-  if (n >= BAG_SLOTS) {
+  if (n >= me.slots) {
     return "Bag full: climb out at the station to log it";
   }
   if (target.kind === "pry") {
@@ -275,7 +298,7 @@ const hint = (
   if (air < 0.25) {
     return { act: "Air is low: rise to the surface to refill.", alarm: true };
   }
-  if (me.bag.length >= BAG_SLOTS) {
+  if (me.bag.length >= me.slots) {
     return {
       act: "Bag full: climb out at the station&rsquo;s line to log it.",
       alarm: true,
@@ -313,6 +336,14 @@ const captionFor = (
       kick: `${NUMERALS[downed.suit] ?? ""} &middot; out of air`,
       title: escape(downed.name),
       sub: "",
+      roman: true,
+    };
+  }
+  if (tl?.gear) {
+    return {
+      kick: `<span class="tier-${tl.gear.tier}">${gearKind(tl.gear)}</span>`,
+      title: escape(tl.gear.name),
+      sub: tl.gear.make === tl.gear.name ? "" : escape(tl.gear.make),
       roman: true,
     };
   }
@@ -453,7 +484,7 @@ export class Hud {
       "div",
       "hud-bag",
       this.root,
-      `<div class="kick">Bag <span class="n"></span></div><div class="slots">${"<span></span>".repeat(BAG_SLOTS)}</div>`
+      `<div class="kick">Bag <span class="n"></span></div><div class="slots"></div>`
     );
     this.bagSlots = part(this.bag, ".slots");
     this.bagCount = part(this.bag, ".n");
@@ -607,19 +638,13 @@ export class Hud {
   event(f: Fx, divers: DiverSnapshot[], creatures: CreatureSnapshot[]) {
     const who = nameOf(f.id, divers, creatures);
     const by = nameOf(f.by, divers, creatures);
-    const item = f.item ? ITEMS[f.item] : undefined;
     const kind = creatures.find((c) => c.id === f.id)?.kind ?? "";
     const machine = SPECIES[kind]?.action === "harpoon";
-    const latin = item
-      ? `<i class="cat-${item.category}">${escape(item.latin)}</i>`
-      : "";
+    const latin = lootName(f);
     const lines: FightTable<string> = {
       bagged: `${by} bagged ${latin}`,
       pried: `Pried free together: ${latin}`,
-      dropped:
-        item?.category === "sample"
-          ? `It lets you take a swab: ${latin}`
-          : `Something fell from the wreck: ${latin}`,
+      dropped: dropLine(f, creatures),
       returned: `${who} lost ${who === "You" ? "your" : "their"} bag's ${finds(f.n)}. They drift back where they were found.`,
       // Your own climb-out shows on the station's screen, and an empty-handed one needs no news.
       aboard:
@@ -746,7 +771,10 @@ export class Hud {
   }
 
   private renderBag(me: DiverSnapshot) {
-    for (let i = 0; i < BAG_SLOTS; i += 1) {
+    if (this.bagSlots.children.length !== me.slots) {
+      this.bagSlots.innerHTML = "<span></span>".repeat(me.slots);
+    }
+    for (let i = 0; i < me.slots; i += 1) {
       const slot = this.bagSlots.children[i] as HTMLElement;
       const item = me.bag[i];
       const cls = item ? `cat-${ITEMS[item]?.category ?? "specimen"}` : "";
@@ -755,8 +783,8 @@ export class Hud {
       }
     }
     const kit = isKit(me.kit) ? ` · ${KITS[me.kit].name}` : "";
-    this.bagCount.textContent = `${me.bag.length} / ${BAG_SLOTS}${kit}`;
-    this.bag.classList.toggle("full", me.bag.length >= BAG_SLOTS);
+    this.bagCount.textContent = `${me.bag.length} / ${me.slots}${kit}`;
+    this.bag.classList.toggle("full", me.bag.length >= me.slots);
   }
 
   /** One ledger row per diver, rebuilt only when who is in the dive or who is down changes, with each diver's air. */

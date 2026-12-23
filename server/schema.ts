@@ -20,6 +20,10 @@ export const DiverState = schema(
     aboard: t.uint8(),
     /** Item keys in the diver's dive bag. */
     bag: t.array("string"),
+    /** What its gear gives it: how fast it swims and how far its lamp reaches, as multiples of the usual, and its bag slots. */
+    swim: t.float32(),
+    light: t.float32(),
+    slots: t.uint8(),
     /** Its kit's key in `shared/kits.ts`, or "" before it picks one. */
     kit: t.string(),
   },
@@ -56,6 +60,8 @@ export const LootState = schema(
     state: t.uint8(),
     work: t.float32(),
     hands: t.uint8(),
+    /** The piece of gear it is, as JSON, or "" for a find. */
+    gear: t.string(),
   },
   "LootState"
 );

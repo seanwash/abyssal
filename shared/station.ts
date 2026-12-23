@@ -1,5 +1,8 @@
 import type { Reachable } from "./arena";
 import { SURFACE_Y } from "./constants";
+import type { Piece } from "./gear/gear";
+import { newLocker, parseLocker } from "./gear/locker";
+import type { Locker } from "./gear/locker";
 import type { Level } from "./level";
 import { unique } from "./loot/haul";
 import { ITEMS } from "./loot/items";
@@ -53,12 +56,16 @@ export interface StationLog {
   /** Times a diver has climbed out at the station. */
   trips: number;
   finds: Find[];
+  /** The party's gear and who wears it. */
+  gear: Locker;
 }
 
 /** What the station's screen shows: the party's log, and after a climb-out the finds it just logged and whether they were saved. */
 export interface StationMessage {
   log: StationLog;
   fresh?: Find[];
+  /** The gear it just logged. */
+  gear?: Piece[];
   /** The diver who just climbed out. */
   by?: string;
   savedAt?: number;
@@ -72,6 +79,7 @@ export const newLog = (party: string, now = Date.now()): StationLog => ({
   updated: now,
   trips: 0,
   finds: [],
+  gear: newLocker(),
 });
 
 /** Records one climb-out with what the diver's bag held, and returns the new finds. */
@@ -86,6 +94,12 @@ export const logTrip = (
   log.finds.push(...finds);
   return finds;
 };
+
+/** What the server sends when the locker changes, and to a diver whose change it refused, why. */
+export interface LockerMessage {
+  gear: Locker;
+  error?: string;
+}
 
 /** The spots whose finds are logged for good: fossils and evidence. */
 export const foundSpots = (log: StationLog) =>
@@ -118,6 +132,7 @@ export const parseLog = (raw: unknown): StationLog | null => {
     updated: Number(r.updated) || Date.now(),
     trips: Number(r.trips) || 0,
     finds,
+    gear: parseLocker(r.gear),
   };
 };
 

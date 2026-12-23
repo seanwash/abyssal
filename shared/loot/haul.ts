@@ -1,4 +1,6 @@
 import type { ArenaDiver, Fx, Reachable } from "../arena";
+import { SLOTS } from "../gear/gear";
+import type { Build, Piece } from "../gear/gear";
 import { groundHeight } from "../level";
 import type { Level, Point } from "../level";
 import { ITEMS } from "./items";
@@ -12,7 +14,10 @@ import { ITEMS } from "./items";
  */
 
 export const LOOT = { lying: 0, carried: 1, logged: 2 } as const;
-export const BAG_SLOTS = 6;
+const BAG_SLOTS = 6;
+
+/** How many finds a diver with this build can carry. */
+export const bagSlots = (b: Build) => BAG_SLOTS + b.stats.bag;
 
 const BAG_TIME = 0.35;
 const PRY_TIME = 2.4;
@@ -62,8 +67,13 @@ export interface Loot {
   work: number;
   /** How many divers are holding the action key on it. */
   hands: number;
+  /** The piece of gear it is, and the same as the text clients are sent. */
+  gear?: Piece;
+  gearText?: string;
   /** The diver who started working it loose, who gets it when two divers pry it together. */
   starter?: ArenaDiver;
+  /** The diver whose calming or harpooning laid it, until they let go of the action key, so it is seen before it is bagged. */
+  earner?: ArenaDiver;
 }
 
 export interface Carried {
@@ -141,7 +151,15 @@ export class Haul {
         continue;
       }
       this.settle(l, dt);
-      this.work(l, hands.get(l.id) ?? [], dt);
+      if (!l.earner?.act) {
+        l.earner = undefined;
+      }
+      const on = hands.get(l.id) ?? [];
+      this.work(
+        l,
+        on.filter((d) => d !== l.earner),
+        dt
+      );
     }
   }
 
@@ -175,7 +193,9 @@ export class Haul {
   /** Advances bagging or prying a lying find with the divers `on` it, and bags it once done. */
   private work(l: Loot, on: ArenaDiver[], dt: number) {
     const pry = !!ITEMS[l.item].pry;
-    const room = on.filter((d) => this.bagOf(d).items.length < BAG_SLOTS);
+    const room = on.filter(
+      (d) => this.bagOf(d).items.length < bagSlots(d.build)
+    );
     l.hands = on.length;
     keepStarter(l, on);
     if (room.length && (!pry || on.length >= 2)) {
@@ -200,6 +220,7 @@ export class Haul {
       id: l.id,
       by: taker.id,
       item: l.item,
+      gear: l.gear,
       p: [l.x, l.y, l.z],
     });
   }
@@ -250,6 +271,49 @@ export class Haul {
       hands: 0,
     });
     this.fx.push({ k: "dropped", id, item, p: [at.x, at.y, at.z] });
+  }
+
+  /** Whether the find `id` is on the reef or in a bag. */
+  out(id: string) {
+    const l = this.loot.find((x) => x.id === id);
+    return !!l && l.state !== LOOT.logged;
+  }
+
+  /** Whether anything lies within `within` metres of `p` across the ground. */
+  lyingNear(p: Point, within: number) {
+    return this.loot.some(
+      (l) => l.state === LOOT.lying && Math.hypot(l.x - p.x, l.z - p.z) < within
+    );
+  }
+
+  /** Puts a piece of gear on the reef at `at`, from where it sinks to the floor, under the loot id `id`. */
+  lay(id: string, gear: Piece, at: Point, earner?: ArenaDiver) {
+    let l = this.loot.find((x) => x.id === id);
+    if (!l) {
+      l = {
+        id,
+        item: "",
+        home: { ...at },
+        ...at,
+        vy: 0,
+        state: LOOT.lying,
+        work: 0,
+        hands: 0,
+      };
+      this.loot.push(l);
+    }
+    Object.assign(l, {
+      ...at,
+      item: SLOTS[gear.slot].item,
+      gear,
+      earner,
+      gearText: JSON.stringify(gear),
+      home: { ...at },
+      vy: -0.2,
+      state: LOOT.lying,
+      work: 0,
+      hands: 0,
+    });
   }
 
   /** Sends a diver's unlogged finds back where they were found. */

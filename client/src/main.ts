@@ -26,6 +26,7 @@ import {
   PALETTE,
 } from "./env";
 import { Effects } from "./fight";
+import { GearScreen } from "./gear/screen";
 import { Hud } from "./hud";
 import { readAct, readSwim } from "./input";
 import {
@@ -39,7 +40,7 @@ import {
 } from "./iso";
 import { KEYS, presses } from "./keys";
 import { loader } from "./loader";
-import { LootView, TINT } from "./loot/view";
+import { LootView, TIER_TINT, TINT } from "./loot/view";
 import { Net } from "./net";
 import type { CreatureSnapshot, DiverSnapshot, LootSnapshot } from "./net";
 import { SeaNettle } from "./nettle";
@@ -114,6 +115,12 @@ const twoFrames = () => {
   });
   return promise;
 };
+
+/** The colour of the motes off the find or the piece of gear a loot event is about. */
+const lootTint = (f: Fx) =>
+  f.gear
+    ? TIER_TINT[f.gear.tier]
+    : TINT[ITEMS[f.item ?? ""]?.category ?? "specimen"];
 
 const placeCamera = (camera: THREE.Camera, target: THREE.Vector3) => {
   const cp = Math.cos(ISO.pitch);
@@ -207,9 +214,14 @@ const main = async () => {
   const sceneColor = scenePass.getTextureNode("output");
   pipeline.outputNode = isoOutput(sceneColor);
 
+  // Before the HUD, whose menu also listens for Esc.
+  const gearScreen = new GearScreen(
+    (piece) => net.wear(piece),
+    (piece) => net.giveAway(piece)
+  );
   const hud = new Hud(level, () => net.toggleBuddy());
   const chart = new Chart(level);
-  const stationScreen = new StationScreen((kit) => net.dive(kit));
+  const stationScreen = new StationScreen(gearScreen, (kit) => net.dive(kit));
   loader.step(`Hailing party ${PARTY}`, 0.06);
   await joining;
 
@@ -343,13 +355,18 @@ const main = async () => {
     const it = f.item ? ITEMS[f.item] : undefined;
     const big = f.k === "pried";
     if (f.p) {
-      effects.collect(f.p, TINT[it?.category ?? "specimen"], big);
+      effects.collect(f.p, lootTint(f), big);
     }
     const v = f.by === me.id ? 1 : loud(f.p) * 0.7;
     if (big) {
       sound.pried(v);
     } else {
-      sound.bagged(v, it?.category === "fossil" || it?.category === "evidence");
+      sound.bagged(
+        v,
+        it?.category === "fossil" ||
+          it?.category === "evidence" ||
+          (!!f.gear && f.gear.tier !== "tuned")
+      );
     }
   };
   /** The effect and sound each of the fight's own kinds of fx plays; kinds left out only show in the HUD. */
@@ -382,8 +399,9 @@ const main = async () => {
     },
     ping: ({ f, me, loud }) => {
       if (f.p) {
-        effects.ping(f.p);
-        lootView.reveal(f.p, PING.radius, PING.show);
+        const far = f.r ?? PING.radius;
+        effects.ping(f.p, far);
+        lootView.reveal(f.p, far, PING.show);
       }
       sound.ping(f.by === me.id ? 1 : loud(f.p) * 0.8);
     },
@@ -421,7 +439,7 @@ const main = async () => {
     pried: collected,
     dropped: ({ f, loud }) => {
       if (f.p) {
-        effects.collect(f.p, TINT[ITEMS[f.item ?? ""]?.category ?? "evidence"]);
+        effects.collect(f.p, lootTint(f));
         sound.dropped(loud(f.p));
       }
     },
@@ -583,8 +601,11 @@ const main = async () => {
     hud.place(area);
     sky.intensity = skyIntensity * (0.45 + 0.55 * water.sun.value);
     sun.intensity = sunIntensity * water.sun.value;
-    diverLight.distance = ISO.radius * 2.2 * water.reach.value;
-    partnerLight.distance = diverLight.distance;
+    const lampReach = ISO.radius * 2.2 * water.reach.value;
+    cutaway.diverReach.value = me.light;
+    cutaway.partnerReach.value = partner?.light ?? 1;
+    diverLight.distance = lampReach * me.light;
+    partnerLight.distance = lampReach * cutaway.partnerReach.value;
   };
 
   /** Picks what the action key aims at and acts on a press, then draws the labels, station screen and HUD. */
@@ -618,7 +639,7 @@ const main = async () => {
           );
     // The action key climbs out at the line on a press, and dives again from the station.
     const act = readAct();
-    if (tapped || (act && !actWas)) {
+    if (!gearScreen.open && (tapped || (act && !actWas))) {
       if (me.aboard) {
         net.dive(stationScreen.kit);
       } else if (target?.kind === "climb") {
@@ -638,6 +659,16 @@ const main = async () => {
       innerHeight
     );
     lootView.hideLabels(me.aboard);
+    for (const l of lootView.shone.splice(0)) {
+      const named = l.gear?.tier === "named";
+      effects.treasure(
+        [l.x, l.y, l.z],
+        TIER_TINT[l.gear?.tier ?? "rare"],
+        named
+      );
+      sound.treasure(named);
+    }
+    gearScreen.update(me);
     stationScreen.update(divers, net.status === "online");
     hud.update(
       divers,
@@ -708,7 +739,11 @@ const main = async () => {
     const { loot } = net;
     const [me] = divers;
     for (const m of net.stationNews.splice(0)) {
+      gearScreen.news(m.log, m.gear);
       stationScreen.news(m, divers);
+    }
+    for (const m of net.lockerNews.splice(0)) {
+      gearScreen.changed(m);
     }
     const loud: Loudness = (p) =>
       p ? near(Math.hypot(p[0] - me.x, p[1] - me.y, p[2] - me.z)) : 1;
@@ -758,6 +793,7 @@ const main = async () => {
   };
   await warmUp();
   backend.createRenderPipeline = createPipeline;
+  lootView.warmed();
   loader.finish();
 };
 

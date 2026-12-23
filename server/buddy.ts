@@ -20,7 +20,7 @@ import {
 } from "../shared/kits";
 import { groundHeight } from "../shared/level";
 import type { Point } from "../shared/level";
-import { BAG_SLOTS, LOOT } from "../shared/loot/haul";
+import { LOOT } from "../shared/loot/haul";
 import type { Loot } from "../shared/loot/haul";
 import { ITEMS } from "../shared/loot/items";
 import type { DiverSim } from "../shared/protocol";
@@ -32,6 +32,8 @@ export interface BuddyContext {
   loot: Loot[];
   /** How many finds are in its own bag. */
   bagged: number;
+  /** How many finds its own bag holds. */
+  slots: number;
   /** Whether the bag of the person it follows is full. */
   leadFull: boolean;
 }
@@ -399,7 +401,7 @@ const pingHidden: Job = (arena, me, lead) => {
 };
 
 const bagNear: Job = (arena, me, lead, ctx) => {
-  if (!lead || me.air < BUSY_AIR || ctx.bagged >= BAG_SLOTS) {
+  if (!lead || me.air < BUSY_AIR || ctx.bagged >= ctx.slots) {
     return null;
   }
   const find = findToBag(arena, me, lead, ctx);

@@ -88,7 +88,10 @@ const dropShadow = (diver: Vec3Node) => {
  */
 export const applyIsoScene = (scene: THREE.Scene) => {
   scene.backgroundNode = water.color;
-  const d = min(lampDistance(cutaway.diver), lampDistance(cutaway.partner));
+  const d = min(
+    lampDistance(cutaway.diver).div(cutaway.diverReach),
+    lampDistance(cutaway.partner).div(cutaway.partnerReach)
+  );
   const r = water.reach.mul(ISO.radius);
   const dark = smoothstep(r.mul(0.45), r.mul(2.1), d).mul(water.dark);
   const shadow = max(dropShadow(cutaway.diver), dropShadow(cutaway.partner));

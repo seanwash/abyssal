@@ -325,7 +325,8 @@ canvas {
   display: none;
 }
 .hud-caption .kick .cat-specimen,
-.hud-caption .kick [class^="cat-"] {
+.hud-caption .kick [class^="cat-"],
+.hud-caption .kick [class^="tier-"] {
   color: var(--cat);
 }
 .hud-caption .title {
@@ -394,7 +395,8 @@ canvas {
   vertical-align: middle;
   background: var(--gold-dim);
 }
-.hud-banner i[class^="cat-"] {
+.hud-banner i[class^="cat-"],
+.hud-banner i[class^="tier-"] {
   color: var(--cat);
 }
 .hud-dev {
@@ -526,6 +528,19 @@ canvas {
   --cat-sample: #8aa8ff;
   --cat-fossil: #74e074;
   --cat-evidence: #d9b45a;
+  --cat-gear: #cfe6e0;
+}
+.cat-gear {
+  --cat: var(--cat-gear);
+}
+.tier-tuned {
+  --cat: #7fb2ff;
+}
+.tier-rare {
+  --cat: #f0dc5a;
+}
+.tier-named {
+  --cat: #ff9a3c;
 }
 .cat-specimen {
   --cat: var(--cat-specimen);
@@ -582,6 +597,9 @@ canvas {
 }
 .loot-label.aimed .common {
   display: block;
+}
+.loot-label[class*="tier-"] .latin {
+  font-style: normal;
 }
 .loot-label.rare .latin {
   text-shadow: 0 0 8px rgba(116, 224, 116, 0.55);

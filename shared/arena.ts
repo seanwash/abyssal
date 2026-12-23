@@ -4,6 +4,8 @@ import type { CreatureEvent } from "./creatures";
 import { Agitation } from "./creatures/calm";
 import { dist3 } from "./creatures/common";
 import type { Creature, CreatureShape, World } from "./creatures/common";
+import { has, NO_GEAR, spared } from "./gear/gear";
+import type { Build, Piece } from "./gear/gear";
 import {
   buddyReach,
   canHarpoon,
@@ -32,10 +34,20 @@ const REVIVE_TIME = 2.5;
 const REVIVE_AIR = 40;
 const SHARED_AIR = 15;
 const SURFACE_REFILL = 28;
+/** A diver this near the surface breathes there. */
+const BREATHES = 1.6;
 /** Seconds after both divers are down before they start again at the last station line. */
 const WIPE_RESET = 4;
 /** Seconds every creature backs off after a diver runs out of air, so the buddy can reach them. */
 const RESCUE_WINDOW = 6;
+/** How near a buddy has to be for gear that helps them both, and how fast one that evens out their air moves it, each second. */
+const TOGETHER = 8;
+const EVEN_RATE = 12;
+/** What a surfacing with Mola's Bask gives below: how much faster it swims, and for how many seconds. */
+const BASK = { speed: 0.25, time: 12 };
+/** Calm a soothing ping gives each animal it reaches, and the most it can bring one to. */
+const PING_CALM = 0.2;
+const PING_CALM_MOST = 0.95;
 
 export const PHASE = { dive: 0, wiped: 1 } as const;
 
@@ -59,7 +71,19 @@ export interface ArenaDiver {
   reloadTime: number;
   /** What the action key aimed at this tick, while it was held. */
   target: Target | null;
+  /** What its gear adds up to. It changes only at the station. */
+  build: Build;
+  /** Seconds it still swims faster after surfacing with Mola's Bask. */
+  bask: number;
 }
+
+/** How fast a diver swims, as a multiple of the usual, in the precision clients are sent. */
+export const swimSpeed = (d: ArenaDiver) =>
+  Math.fround(
+    1 +
+      d.build.stats.swim +
+      (d.bask > 0 && d.sim.y < SURFACE_Y - BREATHES ? BASK.speed : 0)
+  );
 
 /** The fight's own events: every species shares them, and the HUD and main.ts play them. */
 export type FightEvent =
@@ -108,6 +132,10 @@ export interface Fx {
   t?: number;
   /** The item a loot event is about, by its key in `shared/loot/items.ts`. */
   item?: string;
+  /** The piece of gear a loot event is about. */
+  gear?: Piece;
+  /** How far a ping reached, in metres. */
+  r?: number;
   /** How many finds a loot event covers. */
   n?: number;
   /** The area or station a progress event is about, by its id in the level. */
@@ -276,6 +304,17 @@ export const pickTarget = (
 /** No `Reachable`s, until the server fills them in. */
 const noReach = (): Reachable[] => [];
 
+/** Refills a diver at the surface, as fast as its gear lets it. */
+const refill = (d: ArenaDiver, dt: number) => {
+  if (has(d.build, "mola")) {
+    d.air = AIR_MAX;
+    d.bask = BASK.time;
+    return;
+  }
+  const rate = SURFACE_REFILL * (has(d.build, "elephant-seal") ? 0.5 : 1);
+  d.air = Math.min(AIR_MAX, d.air + rate * dt);
+};
+
 export class Arena implements World {
   readonly divers = new Map<string, ArenaDiver>();
   creatures: Creature[] = [];
@@ -312,6 +351,8 @@ export class Arena implements World {
       reload: 0,
       reloadTime: HARPOON_RELOAD,
       target: null,
+      build: NO_GEAR,
+      bask: 0,
     });
   }
 
@@ -426,7 +467,10 @@ export class Arena implements World {
   }
 
   hurt(d: ArenaDiver, air: number) {
-    d.air -= air;
+    d.air -=
+      air *
+      spared(d.build.stats.guard) *
+      (has(d.build, "killdeer") ? 2 / 3 : 1);
     if (d.air <= 0) {
       this.goDown(d);
     }
@@ -442,16 +486,45 @@ export class Arena implements World {
       if (d.down) {
         continue;
       }
-      const depth = Math.max(0, -d.sim.y);
-      if (d.sim.y > SURFACE_Y - 1.6) {
-        d.air = Math.min(AIR_MAX, d.air + SURFACE_REFILL * dt);
+      if (d.sim.y > SURFACE_Y - BREATHES) {
+        refill(d, dt);
       } else {
-        d.air -= (0.75 + depth * 0.06) * dt;
+        d.bask = Math.max(0, d.bask - dt);
+        d.air -= this.airUse(d) * dt;
       }
       if (d.air <= 0) {
         this.goDown(d);
       }
     }
+    this.evenAir(dt);
+  }
+
+  /** The air a diver uses each second below, less what its gear and a buddy's nearby spare it. */
+  private airUse(d: ArenaDiver) {
+    const { air, depth } = d.build.stats;
+    const deep = has(d.build, "elephant-seal") ? 0 : 1 - Math.min(0.8, depth);
+    const aura = this.near(d)?.build.stats.aura ?? 0;
+    return (0.75 + Math.max(0, -d.sim.y) * 0.06 * deep) * spared(air + aura);
+  }
+
+  /** The other diver, while both are up and together. */
+  private near(d: ArenaDiver) {
+    return this.alive().find(
+      (b) => b !== d && dist3(b.sim, d.sim) < TOGETHER && !d.down
+    );
+  }
+
+  /** With Siphonophore's Thread on either diver, air flows from the fuller tank to the emptier while they are together. */
+  private evenAir(dt: number) {
+    const [a] = this.alive();
+    const b = a && this.near(a);
+    if (!b || !(has(a.build, "siphonophore") || has(b.build, "siphonophore"))) {
+      return;
+    }
+    const gap = a.air - b.air;
+    const flow = Math.sign(gap) * Math.min(Math.abs(gap) / 2, EVEN_RATE * dt);
+    a.air -= flow;
+    b.air += flow;
   }
 
   private goDown(d: ArenaDiver) {
@@ -513,6 +586,9 @@ export class Arena implements World {
       }
     }
     this.agitate(holding, dt);
+    for (const c of this.creatures) {
+      c.tended ||= c.kept;
+    }
     for (const d of all) {
       if (d.down && !reviving.has(d.id)) {
         d.revive = Math.max(0, d.revive - 0.25 * dt);
@@ -530,7 +606,8 @@ export class Arena implements World {
 
   /** `d` buddy-breathes the downed `buddy` for a step, at its kit's speed. */
   private revive(d: ArenaDiver, buddy: ArenaDiver, dt: number) {
-    buddy.revive += (dt / REVIVE_TIME) * reviveSpeed(d.kit);
+    buddy.revive +=
+      (dt / REVIVE_TIME) * reviveSpeed(d.kit) * (1 + d.build.stats.medic);
     if (buddy.revive >= 1) {
       buddy.down = false;
       buddy.revive = 0;
@@ -543,7 +620,7 @@ export class Arena implements World {
   /** A medic passes air to `buddy` for a step, keeping some for itself. */
   private share(d: ArenaDiver, buddy: ArenaDiver, dt: number) {
     const give = Math.min(
-      SHARE_RATE * dt,
+      SHARE_RATE * (1 + d.build.stats.medic) * dt,
       d.air - SHARE_KEEP,
       AIR_MAX - buddy.air
     );
@@ -565,19 +642,27 @@ export class Arena implements World {
     if (!canPing(d.kit) || d.reload > 0) {
       return;
     }
-    d.reload = PING.reload;
+    const { stats } = d.build;
+    const radius = PING.radius * (1 + stats.ping);
+    d.reload = PING.reload / (1 + stats.reload);
     const p: [number, number, number] = [d.sim.x, d.sim.y, d.sim.z];
-    this.fx.push({ k: "ping", by: d.id, p });
+    this.fx.push({ k: "ping", by: d.id, p, r: radius });
     for (const c of this.creatures) {
       const sp = SPECIES[c.kind];
-      if (sp.done(c) || dist3(c, d.sim) > PING.radius) {
+      if (sp.done(c) || dist3(c, d.sim) > radius) {
         continue;
       }
-      c.marked = PING.mark;
+      c.marked = PING.mark * (1 + stats.ping);
       if (sp.hidden?.(c) && sp.pinged?.(c)) {
         this.fx.push({ k: "found", id: c.id, by: d.id });
       } else if (sp.action === "harpoon") {
         this.fx.push({ k: "found", id: c.id, by: d.id });
+      }
+      if (sp.action === "calm" && has(d.build, "dolphin") && !sp.busy(c)) {
+        c.meter = Math.max(
+          c.meter,
+          Math.min(PING_CALM_MOST, c.meter + PING_CALM)
+        );
       }
     }
   }
@@ -610,7 +695,7 @@ export class Arena implements World {
       if (d.reload > 0 || !canHarpoon(d.kit)) {
         return;
       }
-      d.reload = d.reloadTime;
+      d.reload = d.reloadTime / (1 + d.build.stats.reload);
       this.fx.push({
         k: "harpoon",
         id: c.id,
@@ -619,7 +704,7 @@ export class Arena implements World {
         q: [c.x, c.y, c.z],
       });
     }
-    if (sp.shielded?.(c, d.id)) {
+    if (sp.shielded?.(c, d.id) && !has(d.build, "platt")) {
       this.fx.push({ k: "glanced", id: c.id, by: d.id, p: [c.x, c.y, c.z] });
       return;
     }

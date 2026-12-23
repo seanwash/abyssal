@@ -187,6 +187,7 @@ export const lingcod: Species<Lingcod> = {
   needsSight: false,
   territory: 7.5,
   drops: "lingcod-swab",
+  gear: {},
 
   spawn(s) {
     const n = s.at;

@@ -1,14 +1,19 @@
 import { Room, ServerError } from "@colyseus/core";
 import type { Client } from "@colyseus/core";
 
-import { AIR_MAX, Arena } from "../shared/arena";
+import { AIR_MAX, Arena, swimSpeed } from "../shared/arena";
 import type { ArenaDiver } from "../shared/arena";
 import { DT, MAX_DIVERS, TICK_RATE } from "../shared/constants";
 import { SPECIES } from "../shared/creatures";
+import type { Creature } from "../shared/creatures/common";
+import { SLOTS } from "../shared/gear/gear";
+import { buildFor, giveAway, wear, wearer } from "../shared/gear/locker";
+import { rollPiece } from "../shared/gear/roll";
+import { rewardId, scatter } from "../shared/gear/tide";
 import { BOT_KITS, isKit, KIT_ORDER, leftOver } from "../shared/kits";
 import { nearestStation } from "../shared/level";
 import type { Level } from "../shared/level";
-import { BAG_SLOTS, Haul } from "../shared/loot/haul";
+import { bagSlots, Haul } from "../shared/loot/haul";
 import { stepDiver } from "../shared/physics";
 import { lineEntry } from "../shared/progress";
 import {
@@ -26,7 +31,11 @@ import {
   newLog,
   stationReach,
 } from "../shared/station";
-import type { StationLog, StationMessage } from "../shared/station";
+import type {
+  LockerMessage,
+  StationLog,
+  StationMessage,
+} from "../shared/station";
 import { buildLevel } from "../shared/zones";
 import { buddyInput } from "./buddy";
 import { loadLog, writeLog } from "./save";
@@ -151,6 +160,21 @@ export class DiveRoom extends Room {
         this.dive(client.sessionId, seat);
       }
     });
+    this.onMessage("wear", (client: Client, raw: unknown) => {
+      this.changeLocker(client, raw, (name, piece) => {
+        // Gear left on a diver who isn't here is free to take.
+        const on = wearer(this.log.gear, piece);
+        if (on !== undefined && !this.names().includes(on)) {
+          wear(this.log.gear, on, piece);
+        }
+        return wear(this.log.gear, name, piece);
+      });
+    });
+    this.onMessage("give", (client: Client, raw: unknown) => {
+      this.changeLocker(client, raw, (_name, piece) =>
+        giveAway(this.log.gear, piece)
+      );
+    });
     this.onMessage("buddy", () => {
       if (this.state.divers.has(BOT_ID)) {
         this.removeDiver(BOT_ID);
@@ -179,6 +203,8 @@ export class DiveRoom extends Room {
     const diver = diverKey(client, options);
     const held = [...this.seats].find(([, seat]) => seat.diver === diver);
     const away = this.away.get(diver);
+    const asked = String(options.name ?? "").slice(0, 24);
+    const named = [...this.away].find(([, a]) => asked && a.name === asked);
     if (held) {
       const [id, seat] = held;
       const old = this.state.divers.get(id);
@@ -195,6 +221,13 @@ export class DiveRoom extends Room {
       this.away.delete(diver);
       this.freeBotSeat();
       this.sit(client.sessionId, away.seat, away.name, away.suit, "came back");
+    } else if (named) {
+      // Gear is worn by name, so someone who closed their tab and opened the link again is the same diver.
+      const [key, { seat, suit, name, expires }] = named;
+      expires.clear();
+      this.away.delete(key);
+      this.freeBotSeat();
+      this.sit(client.sessionId, { ...seat, diver }, name, suit, "came back");
     } else {
       // A held seat gives way to a new diver once the party would otherwise be full.
       const people = [...this.seats.values()].filter(
@@ -205,11 +238,7 @@ export class DiveRoom extends Room {
         this.release(oldest);
       }
       this.freeBotSeat();
-      this.addDiver(
-        client.sessionId,
-        diver,
-        String(options.name ?? "").slice(0, 24)
-      );
+      this.addDiver(client.sessionId, diver, asked);
     }
     client.send("station", { log: this.log } satisfies StationMessage);
   }
@@ -273,10 +302,12 @@ export class DiveRoom extends Room {
     if (id === BOT_ID && !aboard) {
       this.pickKit(seat, BOT_KITS);
     }
+    // Gear is worn by name, so two divers who give the same one are told apart.
+    const given = name || (suit === 0 ? "Diver I" : "Diver II");
     this.sit(
       id,
       seat,
-      name || (suit === 0 ? "Diver I" : "Diver II"),
+      this.names().includes(given) ? `${given} II` : given,
       suit,
       "joined"
     );
@@ -303,6 +334,7 @@ export class DiveRoom extends Room {
     d.name = name;
     d.suit = suit;
     this.seats.set(id, seat);
+    this.fit(seat, name);
     this.write(d, seat, 0);
     this.state.divers.set(id, d);
     console.log(
@@ -348,14 +380,81 @@ export class DiveRoom extends Room {
     seat.fight.kit = leftOver(taken, [...wanted.filter(isKit), ...KIT_ORDER]);
   }
 
+  /** The names of the divers connected now, in the water or at the station. */
+  private names() {
+    return [...this.state.divers.values()].map((d) => d.name);
+  }
+
+  /** Works out what the gear a diver wears gives it. */
+  private fit(seat: Seat, name: string) {
+    seat.fight.build = buildFor(this.log.gear, name, this.log.finds);
+  }
+
+  /** Writes the party's log to disk, and returns when, or why it could not. */
+  private save(): { savedAt?: number; error?: string } {
+    if (!this.saving) {
+      return { error: "No party code, so this log is not saved." };
+    }
+    try {
+      writeLog(this.log);
+      return { savedAt: Date.now() };
+    } catch (error) {
+      const why = `Could not save: ${(error as Error).message}`;
+      console.error(`[dive ${this.roomId}] ${why}`);
+      return { error: why };
+    }
+  }
+
+  /** A diver at the station changes the locker: `change` does it and returns why not, when it can't. */
+  private changeLocker(
+    client: Client,
+    raw: unknown,
+    change: (name: string, piece: string) => string
+  ) {
+    const seat = this.seats.get(client.sessionId);
+    const name = this.state.divers.get(client.sessionId)?.name;
+    const piece = (raw as { piece?: unknown } | undefined)?.piece;
+    if (!seat?.aboard || name === undefined || typeof piece !== "string") {
+      return;
+    }
+    const { gear } = this.log;
+    const refused = change(name, piece);
+    if (refused) {
+      client.send("locker", { gear, error: refused } satisfies LockerMessage);
+      return;
+    }
+    this.fit(seat, name);
+    const { error } = this.save();
+    this.broadcast("locker", { gear, error } satisfies LockerMessage);
+  }
+
+  /** The better of the divers' luck, and the named pieces the party has, on the reef or logged: what a roll goes by. */
+  private odds() {
+    const luck = Math.max(
+      0,
+      ...[...this.seats.values()].map((s) => s.fight.build.stats.luck)
+    );
+    const out = this.haul.loot.filter((l) => this.haul.out(l.id));
+    const owned = new Set(
+      [...this.log.gear.pieces, ...out.map((l) => l.gear)].flatMap((g) =>
+        g?.named ? [g.named] : []
+      )
+    );
+    return { luck, owned };
+  }
+
   /** The diver climbs out at the station: its bag is logged and saved, and it leaves the water. */
   private climb(id: string, seat: Seat) {
     const name = this.state.divers.get(id)?.name ?? "";
-    const bag = this.haul
-      .unload(seat.fight)
+    const bag = this.haul.unload(seat.fight);
+    // Gear goes in the locker, and never among the finds the case is argued from.
+    const gear = bag.flatMap((c) => (c.loot.gear ? [c.loot.gear] : []));
+    const finds = bag
+      .filter((c) => !c.loot.gear)
       .map((c) => ({ item: c.loot.item, spot: c.loot.id, by: c.by }));
     // An empty bag leaves the log as it was.
-    const fresh = bag.length ? logTrip(this.log, bag) : [];
+    const fresh = bag.length ? logTrip(this.log, finds) : [];
+    this.log.gear.pieces.push(...gear);
     seat.aboard = true;
     seat.line = nearestStation(this.level, seat.sim.x, seat.sim.z).id;
     // Climbing out at the zone's last line ends the dive: the next starts at the first line, with a fresh pick of kit.
@@ -372,22 +471,17 @@ export class DiveRoom extends Room {
       target: null,
     });
     Object.assign(seat.sim, { vx: 0, vy: 0, vz: 0 });
-    this.arena.fx.push({ k: "aboard", id, n: fresh.length });
-    const msg: StationMessage = { log: this.log, fresh, by: id };
-    if (fresh.length && !this.saving) {
-      msg.error = "No party code, so this log is not saved.";
-    } else if (fresh.length) {
-      try {
-        writeLog(this.log);
-        msg.savedAt = Date.now();
-      } catch (error) {
-        msg.error = `Could not save: ${(error as Error).message}`;
-        console.error(`[dive ${this.roomId}] ${msg.error}`);
-      }
-    }
+    this.arena.fx.push({ k: "aboard", id, n: bag.length });
+    const msg: StationMessage = {
+      log: this.log,
+      fresh,
+      gear,
+      by: id,
+      ...(bag.length ? this.save() : {}),
+    };
     this.broadcast("station", msg);
     console.log(
-      `[dive ${this.roomId}] ${name} climbed out and logged ${fresh.length} find(s)${msg.savedAt ? ", saved" : ""}`
+      `[dive ${this.roomId}] ${name} climbed out and logged ${fresh.length} find(s) and ${gear.length} piece(s) of gear${msg.savedAt ? ", saved" : ""}`
     );
   }
 
@@ -405,6 +499,13 @@ export class DiveRoom extends Room {
     if (!station) {
       throw new Error(`No station ${line} to dive from`);
     }
+    // Finds logged since may have filled a family, whose boon starts with this dive.
+    this.fit(seat, d?.name ?? "");
+    // The bot is often still swimming back when its person dives again, so it does not count.
+    if ([...this.seats.values()].every((s) => s.aboard || s.diver === BOT_ID)) {
+      const { luck, owned } = this.odds();
+      scatter(this.level, this.haul, luck, owned, Math.random);
+    }
     seat.aboard = false;
     Object.assign(seat.sim, {
       ...lineEntry(this.level, station, d?.suit ?? 0),
@@ -418,6 +519,7 @@ export class DiveRoom extends Room {
       down: false,
       revive: 0,
       reload: 0,
+      bask: 0,
       act: false,
       target: null,
     });
@@ -472,10 +574,13 @@ export class DiveRoom extends Room {
         station: nearestStation(this.level, seat.sim.x, seat.sim.z),
         loot: this.haul.loot,
         bagged: this.haul.bag(a).length,
-        leadFull: !!lead && this.haul.bag(lead.fight).length >= BAG_SLOTS,
+        slots: bagSlots(a.build),
+        leadFull:
+          !!lead &&
+          this.haul.bag(lead.fight).length >= bagSlots(lead.fight.build),
       }),
     };
-    stepDiver(this.level, seat.sim, swimInput(input, a.down), DT);
+    stepDiver(this.level, seat.sim, swimInput(input, a.down), DT, swimSpeed(a));
     a.act = !!input.act;
     d.ack = input.seq;
   }
@@ -487,7 +592,13 @@ export class DiveRoom extends Room {
     for (const input of batch) {
       // A diver at the station stays put, but its inputs are still acknowledged.
       if (!seat.aboard) {
-        stepDiver(this.level, seat.sim, swimInput(input, a.down), DT);
+        stepDiver(
+          this.level,
+          seat.sim,
+          swimInput(input, a.down),
+          DT,
+          swimSpeed(a)
+        );
       }
       d.ack = input.seq;
     }
@@ -510,8 +621,39 @@ export class DiveRoom extends Room {
         if (c && drops) {
           this.haul.drop(drops, { x: c.x, y: c.y, z: c.z });
         }
+        if (c) {
+          this.reward(c, f.by ?? "");
+        }
       }
     }
+  }
+
+  /** Gear comes loose beside a creature diver `by` just calmed or wrecked, if its species leaves any. */
+  private reward(c: Creature, by: string) {
+    const how = SPECIES[c.kind].gear;
+    const id = rewardId(c.id);
+    if (!how || this.haul.out(id)) {
+      return;
+    }
+    const { luck, owned } = this.odds();
+    const gear = rollPiece(Math.random, luck, owned, how);
+    // A step toward the diver, so it lies in reach, clear of the swab, the wreck and any ledge.
+    const earner = this.arena.divers.get(by);
+    const d = earner?.sim ?? { x: c.x - 1, z: c.z + 1 };
+    const l = Math.hypot(d.x - c.x, d.z - c.z) / 1.2 || 1;
+    const at = {
+      x: c.x + (d.x - c.x) / l,
+      y: c.y,
+      z: c.z + (d.z - c.z) / l,
+    };
+    this.haul.lay(id, gear, at, earner);
+    this.arena.fx.push({
+      k: "dropped",
+      id,
+      item: SLOTS[gear.slot].item,
+      gear,
+      p: [at.x, at.y, at.z],
+    });
   }
 
   /** Copies the simulation into the synced state: divers, loot, creatures, then the phase. */
@@ -528,6 +670,8 @@ export class DiveRoom extends Room {
         s = Object.assign(new LootState(), { item: l.item });
         this.state.loot.set(l.id, s);
       }
+      s.item = l.item;
+      s.gear = l.gearText ?? "";
       s.x = l.x;
       s.y = l.y;
       s.z = l.z;
@@ -573,6 +717,9 @@ export class DiveRoom extends Room {
     d.revive = a.revive;
     d.aboard = seat.aboard ? 1 : 0;
     d.kit = a.kit;
+    d.swim = swimSpeed(a);
+    d.light = 1 + a.build.stats.light;
+    d.slots = bagSlots(a.build);
     const bag = this.haul.bag(a);
     if ([...d.bag].join(",") !== bag.join(",")) {
       d.bag.clear();

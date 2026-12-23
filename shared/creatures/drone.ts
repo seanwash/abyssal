@@ -153,6 +153,7 @@ export const drone: Species<Drone> = {
   reachAround: 1.2,
   needsSight: true,
   drops: "drone-housing",
+  gear: { least: "rare" },
 
   spawn(s) {
     return {
@@ -177,7 +178,7 @@ export const drone: Species<Drone> = {
     (c.mode === DRONE.hunt || c.mode === DRONE.charge),
 
   acted(c, world, by) {
-    c.meter = Math.max(0, c.meter - 1 / HITS);
+    c.meter = Math.max(0, c.meter - (1 + by.build.stats.harpoon) / HITS);
     const dx = c.x - by.sim.x;
     const dy = c.y - by.sim.y;
     const dz = c.z - by.sim.z;

@@ -35,6 +35,8 @@ The dive is zone 1, Cannery Row: a shore dive from San Carlos Beach north along 
 
 **Bag, surface, come back tomorrow.** Each diver starts the evening at the field station, the dive's town, with the party's shelf of everything logged so far, and dives from there. Finds lie on the reef with their Latin names on the ground, coloured by kind the way Diablo II colours items: specimens plain, water samples blue, fossils green, evidence gold. Some lie in the open; the rest are low in the kelp, out on the Anchovy Line, and at the far ends of crevices you have to swim down into. The ammonite lies in McAbee's rubble, a heap of pale fill that doesn't match the granite around it. Holding the action key on a find bags it, six to a bag. A fossil or the ammonite takes both divers holding the key on it at once to pry free (the bot buddy helps, and swims over from wherever it is). The wrecked drone drops a housing with a maker's mark. Finds count once a diver climbs out at a station's line, which logs and saves them. A bag that is never logged is lost if both divers go down, and its finds go back where they lay. Logged fossils and evidence are gone from the reef for good; specimens and samples grow back by the next evening.
 
+**Lost gear.** Dive gear drops with random stats, and what a diver wears changes how they dive. There are four slots (tank, fins, lamp, rig) and three tiers: tuned (blue), rare (yellow) and named (orange), each named piece with a power that changes a rule. The swell uncovers six pieces over the zone, better the deeper they lie, and replaces the ones taken each time the party goes in from the station. A calmed animal leaves the lost gear that was snagged beside it, and a wrecked machine leaves rare or named salvage, once an evening each since both stay calmed or wrecked. No animal is looted, and no gear is made from one. A piece takes a bag slot, is lost with the bag, and hangs in the party's locker once logged. **G** opens the locker at the station, where **Space** wears a piece and **X** twice gives it away. A piece is worn by one diver at a time, by name. Filled Atlas families give both divers a small boon. Boons only read the log, and gear never goes among the finds, so nothing here spends a clue.
+
 **The bot buddy** follows you, surfaces for its own air, buddy-breathes you and helps pry. When you near a nest it draws the guard by hovering over the eggs and slips its lunges, so you calm it twice as fast; it never calms anything itself. It harpoons the drone, or, as the medic, swims in close on the far side as the decoy; either way it slips the shock when the drone hunts the bot. As the medic it also passes you air when you run low. It bags the finds you swim past without taking, and any find near you once your bag is full.
 
 The save is one file per party code, written each time a diver logs finds: in the deployment's data directory on an Amp Box (`$AMP_DEPLOYMENT_DATA_DIRECTORY/saves`), which survives deploys and restarts, and in `./saves` otherwise (`ABYSSAL_SAVES` picks another folder). Coming back with the same party link picks up the same log.
@@ -93,7 +95,7 @@ BROWSER=sparticuz PACE=4 W=800 H=450 QS='&scale=0.5' npm run bots
 
 `bots/smoke.ts` checks the server alone: party rooms, input acknowledgement, a full party, and a dropped diver rejoining its own seat and position (`npx tsx bots/smoke.ts`; set `SERVER_URL` to check another server).
 
-`bots/save.ts` checks bagging, prying with the bot buddy, logging at the station and the save against the built server, run the way a Box runs it: it stops the server, starts a second read-only release on the same data directory, and checks the party's log and the reef are as they were (`npm run build && npx tsx bots/save.ts`).
+`bots/save.ts` checks bagging, prying with the bot buddy, logging at the station and the save against the built server, run the way a Box runs it: it stops the server, starts a second read-only release on the same data directory, and checks the party's log and the reef are as they were. It also loads a save from before gear, and checks that worn gear is saved (`npm run build && npx tsx bots/save.ts`).
 
 ## How it fits together
 
@@ -117,12 +119,16 @@ BROWSER=sparticuz PACE=4 W=800 H=450 QS='&scale=0.5' npm run bots
 | `client/src/hud.ts` | Plate-style specimen card with depth, air and bag, specimen label, diver names, action prompts, the station marker |
 | `shared/loot/items.ts` | Every find: its Latin and common name, kind, field note, and whether it takes both divers |
 | `shared/loot/haul.ts` | Finds on the reef and in the divers' bags: bagging, prying, drops, lost bags. The server runs it |
+| `shared/gear/` | Gear: slots, stats, named pieces and family boons (`gear.ts`), how a piece is rolled (`roll.ts`), where the swell leaves it (`tide.ts`), and the party's locker (`locker.ts`) |
 | `shared/station.ts` | The field station: where divers climb out, and the party's log of finds, which is the save |
 | `server/save.ts` | Reads and writes each party's log as a file, replacing it in one rename |
 | `client/src/loot/` | Each find's look (`looks.ts`), and its glint and ground label (`view.ts`) |
+| `client/src/gear/` | The locker screen |
 | `client/src/station/` | The station's line and lantern on the reef (`line.ts`), and its screen with the shelf (`screen.ts`) |
 
 To add a find: add it to `shared/loot/items.ts`, give it a look in `client/src/loot/looks.ts`, and place it in the level's `loot` list. A creature that leaves something behind names it in its species' `drops`. Item keys are checked names (`ItemKey`), so a find without a look, or a misspelled key in the level or a `drops`, fails `npm run typecheck`.
+
+To add a named piece: add it to `NAMED` in `shared/gear/gear.ts`. A species' `gear` says what comes loose beside it: `least` sets the lowest tier, and `named` gives one piece outright. For a boss's own reward, mark the piece `gift: true`, which keeps it out of every random roll, and name it in the boss's `gear`.
 
 To add a creature: write its rules in `shared/creatures/<kind>.ts` and its look in `client/src/creatures/<kind>.ts`, register both by kind (the rules through `anySpecies` with a type guard that checks `c.kind`, as `isLingcod` does), and place it in the level's `creatures` list. Kinds are checked names (`Kind`, the keys of `SPECIES`), so a kind without a view, or a misspelled kind in the level, fails `npm run typecheck`. Events of its own, such as the sea lion's `seizing`, are a type beside its rules (`SeaLionEvent`) added to `CreatureEvent` in `shared/creatures/index.ts`; its view's `react` plays them and returns their news line, and the HUD's and `main.ts`'s event tables (`FightTable`) reject them. The arena, the network and the HUD need no change.
 

@@ -97,6 +97,12 @@ export class Effects {
     );
   }
 
+  /** A lamp first reaches a rare or named piece of gear: a wide ring and motes rising in its colour. */
+  treasure(p: ArrayLike<number>, tint: number, named: boolean) {
+    this.finds.fire(p, named ? 3 : 2);
+    this.sparks.burst(p, named ? 48 : 24, tint, 1.4, 0.9, 2.2, 0.05);
+  }
+
   /** Motes thrown out from `p`, for an effect a creature's view plays itself; see `Sparks.burst`. */
   burst(...args: Parameters<Sparks["burst"]>) {
     this.sparks.burst(...args);
@@ -108,8 +114,8 @@ export class Effects {
   }
 
   /** A sonar ping: a wide shell sweeping out to the ping's reach. */
-  ping(p: ArrayLike<number>) {
-    this.pings.fire(p);
+  ping(p: ArrayLike<number>, reach: number) {
+    this.pings.fire(p, reach / PING.radius);
   }
 
   /** A small sonar ring on something a ping marked, repeated while the mark lasts. */
