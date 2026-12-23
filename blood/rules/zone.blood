@@ -16,6 +16,8 @@ const TURN: f64 = 6.283185307179586
 pub const LINGCOD_NEST: Uv = Uv { u: 46.0, v: 5.0 }
 pub const CABEZON_NEST: Uv = Uv { u: 88.0, v: 6.5 }
 pub const MID_LINE: Uv = Uv { u: 32.0, v: 5.0 }
+/// A flat ledge at the waterline on the breakwater's west face, where the sick sea lion lies.
+pub const LEDGE: Uv = Uv { u: 128.3, v: -6.0 }
 
 @derive(Copy, Eq) enum Layer { Reef, Barren, Fill }
 @derive(Copy) struct Shape { at: Uv, ru: f64, rv: f64 }
@@ -274,7 +276,7 @@ fn Placer.field(mut p: Placer, s: Shape, n: u64, r0: f64, r1: f64, sy: Option<f6
 
 fn place_rocks(mut p: Placer, lanes: [Lane]) {
     p.wall(uv(130.0, -40.0), uv(133.0, 14.0), 2.6)
-    p.add(uv(128.3, -6.0).at_height(-0.4), 1.6, 0.35, .Granite)
+    p.add(LEDGE.at_height(-0.4), 1.6, 0.35, .Granite)
     p.field(shape(125.0, -8.0, 4.0, 18.0), 22, 0.7, 1.8, .Some(0.7), .Granite, [])
     p.field(shape(118.0, 10.0, 6.0, 5.0), 6, 0.6, 1.4, .None, .Granite, [])
     p.field(shape(98.0, 6.0, 8.0, 5.0), 12, 0.6, 2.2, .None, .Granite, lanes)

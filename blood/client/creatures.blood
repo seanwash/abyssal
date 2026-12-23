@@ -7,12 +7,14 @@ namespace client
 pub enum Form {
     Lingcod { it: Fish },
     Cabezon { it: Sculpin },
+    Sealion { it: Lion },
 }
 
 fn Form.new(b: rules.Beast) -> Form needs { Gpu } {
     match b.mind {
         .Lingcod(_) => .Lingcod(Fish.new(b))
         .Cabezon(_) => .Cabezon(Sculpin.new(b))
+        .Sealion(_) => .Sealion(Lion.new(b))
     }
 }
 
@@ -20,6 +22,7 @@ fn voice_of(b: rules.Beast) -> Voice needs { Speaker } {
     match b.mind {
         .Lingcod(_) => lingcod_voice()
         .Cabezon(_) => cabezon_voice()
+        .Sealion(_) => sealion_voice()
     }
 }
 
@@ -27,14 +30,16 @@ pub fn words_of(b: rules.Beast) -> Words {
     match b.mind {
         .Lingcod(_) => lingcod_words()
         .Cabezon(_) => cabezon_words()
+        .Sealion(_) => sealion_words()
     }
 }
 
-/// Whether it is winding up to strike.
+/// Whether it is winding up to strike, or seizing.
 fn winding_up(b: rules.Beast) -> bool {
     match b.mind {
         .Lingcod(doing) => doing is .Coil { .. }
         .Cabezon(c) => c.doing is .Rear { .. }
+        .Sealion(doing) => doing.busy()
     }
 }
 
@@ -50,6 +55,10 @@ fn Creature.move_form(mut c: Creature, b: rules.Beast, at: math.Vec3, dt: f32) -
             if b.mind is .Cabezon(is) { beat = f.step(b, is, at, dt) }
             .Cabezon(f)
         }
+        .Sealion(l) => {
+            if b.mind is .Sealion(doing) { beat = l.step(b, doing, at, dt) }
+            .Sealion(l)
+        }
     }
     beat
 }
@@ -59,6 +68,7 @@ pub fn Mesh.creature(mut m: Mesh, c: Creature) {
     match c.form {
         .Lingcod(f) => m.fish(f, c.health)
         .Cabezon(f) => m.sculpin(f, c.health)
+        .Sealion(l) => m.lion(l, c.health)
     }
 }
 
@@ -67,5 +77,6 @@ pub fn Creature.draw_home(c: Creature) needs { Gpu } {
     match c.form {
         .Lingcod(f) => f.draw_eggs()
         .Cabezon(f) => f.draw_eggs()
+        .Sealion(_) => {}
     }
 }
