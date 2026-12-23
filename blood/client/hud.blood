@@ -35,8 +35,6 @@ pub struct Hud {
     /// The wrong note just played, and how much it still shows, 1 to 0.
     slip: rules.Beat
     slipped: f32
-    /// Whether you have finished the song once, after which only a wrong press is put into words.
-    pub learned: bool
 }
 
 pub fn Hud.open(roman: [u8], italic: [u8]) -> Hud needs { Gpu } {
@@ -58,7 +56,6 @@ pub fn Hud.open(roman: [u8], italic: [u8]) -> Hud needs { Gpu } {
         hints: 30.0
         slip: rules.Beat.Rest
         slipped: 0.0
-        learned: false
     }
 }
 
@@ -169,33 +166,38 @@ fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, y: f32, clock: f32)
 /// The caption's words: what is near, and what to do about it.
 struct Caption { kick: str = "", title: str = "", sub: str = "", act: str = "", alarm: bool = false }
 
-/// What the action key does to the lingcod now, or how to get in reach of it.
-fn lingcod_act(d: rules.Dive, me: u64, learned: bool) -> (str, bool) {
+/// The animal the plate speaks of: which one, its words, and whether you know its song.
+pub struct Near { pub beast: u64, pub words: Words, pub learned: bool }
+
+/// What the action key does to an animal now, or how to get in reach of it.
+fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
     let diver = d.divers[me]
+    let b = d.beasts[near.beast]
     if d.calming == rules.Calming.Song && d.target(me) is rules.Target.Calm {
-        if d.ling.busy() { return ("It’s coiling: slip aside. It keeps your place in the song", true) }
-        if learned { return ("Play its song back with [Space]", false) }
-        return (if rules.LINGCOD_SONG[d.ling.song.answered].beat == rules.Beat.Long { "Hold [Space] until the bar fills" } else { "Tap [Space] for the dot" }, false)
+        if b.busy() { return (near.words.busy.clone(), true) }
+        if near.learned { return ("Play its song back with [Space]", false) }
+        return (if b.notes()[b.song.answered].beat == rules.Beat.Long { "Hold [Space] until the bar fills" } else { "Tap [Space] for the dot" }, false)
     }
     if d.target(me) is rules.Target.Calm {
-        if d.ling.busy() {
+        if b.busy() {
             return (if diver.stroke.act { "Let go: holding on sets its calm back" } else { "Too agitated: calm it once it settles" }, true)
         }
-        return (match d.ling.prey {
-            .Some(p) => if p == me { "Hold [Space] to calm. It’s after you: let go when it coils" } else { "Hold [Space] to calm: it’s after your buddy, so it calms twice as fast" }
+        return (match b.prey {
+            .Some(p) => if p == me { "Hold [Space] to calm. It’s after you: ${near.words.let_go}" } else { "Hold [Space] to calm: it’s after your buddy, so it calms twice as fast" }
             .None => "Hold [Space] to calm"
         }, false)
     }
-    let to = d.ling.body.at.less(diver.body.at)
-    let far = rules.hyp3(to.x, to.y * 0.5, to.z)
-    if d.calming == rules.Calming.Ring && far <= rules.LING_RANGE { return ("Turn toward it to calm", false) }
-    if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < rules.LING_RANGE {
+    let to = b.body.at.less(diver.body.at)
+    let far = d.away(me, b)
+    let range = b.nature().range
+    if d.calming == rules.Calming.Ring && far <= range { return ("Turn toward it to calm", false) }
+    if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < range {
         return (if to.y < 0.0 { "Sink [J] to its depth to calm it" } else { "Rise [K] to its depth to calm it" }, false)
     }
     ("Swim closer to calm", false)
 }
 
-fn caption(d: rules.Dive, me: u64, hints: bool, learned: bool) -> Caption {
+fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
     let diver = d.divers[me]
     let other = d.divers[1 - me]
     if diver.down {
@@ -203,19 +205,19 @@ fn caption(d: rules.Dive, me: u64, hints: bool, learned: bool) -> Caption {
         return Caption { act: act.clone(), alarm: true }
     }
     if other.here && other.down {
-        let near = d.target(me) is rules.Target.Buddy { .. }
+        let beside = d.target(me) is rules.Target.Buddy { .. }
         return Caption {
             kick: "OUT OF AIR", title: "Your buddy", alarm: true
-            act: if near { "Hold [Space] to buddy-breathe" } else { "Swim to your buddy and hold [Space] to buddy-breathe" }
+            act: if beside { "Hold [Space] to buddy-breathe" } else { "Swim to your buddy and hold [Space] to buddy-breathe" }
         }
     }
-    let to = d.ling.body.at.less(diver.body.at)
-    if rules.hyp3(to.x, to.y * 0.5, to.z) < rules.EARSHOT + 1.0 {
-        if d.ling.is_calm() {
-            return Caption { kick: "CALM", title: "Ophiodon elongatus", sub: "Lingcod", act: "It settles over its eggs. Press [R] to dive again" }
+    if near is .Some(n) {
+        let (latin, name) = (n.words.latin.clone(), n.words.name.clone())
+        if d.beasts[n.beast].calm {
+            return Caption { kick: "CALM", title: latin, sub: name, act: if d.all_calm() { "${n.words.calm} Press [R] to dive again" } else { n.words.calm.clone() } }
         }
-        let (act, alarm) = lingcod_act(d, me, learned)
-        return Caption { kick: "SICK ANIMAL", title: "Ophiodon elongatus", sub: "Lingcod", act, alarm }
+        let (act, alarm) = calm_act(d, me, n)
+        return Caption { kick: "SICK ANIMAL", title: latin, sub: name, act, alarm }
     }
     if diver.air < 25.0 { return Caption { act: "Air is low: rise to the surface to refill.", alarm: true } }
     if hints { return Caption { act: "[W A S D] swim    [J] [K] sink, rise    [Space] act    [M] sound" } }
@@ -274,7 +276,7 @@ fn Hud.song(mut h: Hud, at: math.Vec3, cam: Camera, notes: [rules.Note], s: Sing
         if next {
             let long = notes[i].beat == rules.Beat.Long
             if long && s.growing > 0.0 { h.shape(x, y - NOTE / 2.0, NOTE + (w - NOTE) * s.growing, NOTE, Shape.Pill, SUNG) }
-            let word = if h.learned && slip <= 0.0 { "" } else if slip > 0.0 { if h.slip == rules.Beat.Long { "just a tap" } else { "hold longer" } } else if long { "hold" } else { "tap" }
+            let word = if s.learned && slip <= 0.0 { "" } else if slip > 0.0 { if h.slip == rules.Beat.Long { "just a tap" } else { "hold longer" } } else if long { "hold" } else { "tap" }
             let _ = h.middle(word, x + w / 2.0, y - 26.0, Set { size: 22.0, face: Face.Italic, ink: if slip > 0.0 { ALARM } else { PAPER } })
         }
         x += w + NOTE_GAP
@@ -297,7 +299,7 @@ const WAITING: Ink = Ink { r: 0.66, g: 0.86, b: 1.0, a: 1.0 }
 fn note_width(n: rules.Note) -> f32 { if n.beat == rules.Beat.Long { 72.0 } else { NOTE } }
 
 /// Where a song stands: notes given back, the one being sung, and how far your press has grown into a hold.
-@derive(Copy) pub struct Singing { pub answered: u64, pub pulse: Option<(u64, f64)>, pub growing: f32, pub busy: bool }
+@derive(Copy) pub struct Singing { pub beast: u64, pub answered: u64, pub pulse: Option<(u64, f64)>, pub growing: f32, pub busy: bool, pub learned: bool }
 
 /// Everything the plate shows this frame.
 pub struct Reading {
@@ -309,10 +311,11 @@ pub struct Reading {
     pub link: str
     /// How it stands with your buddy, when there is something to say.
     pub buddy: str
-    /// Where each diver and the lingcod are drawn.
+    /// Where each diver and each animal is drawn.
     pub divers: [math.Vec3; 2]
-    pub ling: math.Vec3
-    /// The lingcod's song, while you are in earshot of it.
+    pub beasts: Vec<math.Vec3>
+    pub near: Option<Near>
+    /// The song of the animal your key would play to.
     pub song: Option<Singing>
 }
 
@@ -350,12 +353,15 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     }
     h.ledger(me, r.me, "You", row, clock)
 
-    if !d.ling.is_calm() && d.ling.meter > 0.0 { h.meter(r.ling.add(v3(0.0, 0.9, 0.0)), r.camera, d.ling.meter.to_f32(), CALM) }
-    if r.song is .Some(s) { h.song(r.ling.add(v3(0.0, 0.9, 0.0)), r.camera, rules.LINGCOD_SONG, s, clock) }
+    for i in 0..d.beasts.len() {
+        let b = d.beasts[i]
+        if !b.calm && b.meter > 0.0 { h.meter(r.beasts[i].add(v3(0.0, 0.9, 0.0)), r.camera, b.meter.to_f32(), CALM) }
+    }
+    if r.song is .Some(s) { h.song(r.beasts[s.beast].add(v3(0.0, 0.9, 0.0)), r.camera, d.beasts[s.beast].notes(), s, clock) }
     for i in 0u64..2 {
         if d.divers[i].here && d.divers[i].down { h.meter(r.divers[i].add(v3(0.0, 0.9, 0.0)), r.camera, d.divers[i].revive.to_f32(), AIR) }
     }
-    h.caption(caption(d, r.me, h.hints > 0.0, h.learned), me.stroke.act)
+    h.caption(caption(d, r.me, h.hints > 0.0, r.near), me.stroke.act)
     if h.news_left > 0.0 {
         let news = h.news.clone()
         let ink = h.news_ink.fade(std.f32.min(1.0, h.news_left * 2.0))

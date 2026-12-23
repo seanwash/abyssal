@@ -150,6 +150,12 @@ pub struct Reef {
     pub kelp: Vec<Kelp>
 }
 
+/// The point on the floor under `p`.
+pub fn Reef.floor_at(r: Reef, p: Uv) -> P3 {
+    let at = p.at_height(0.0)
+    P3 { y: r.ground.height_at(at.x, at.z), ..at }
+}
+
 /// The first surface straight below x, z: the top of a boulder, or else the floor.
 pub fn Reef.surface_at(r: Reef, x: f64, z: f64, below: f64) -> f64 {
     let y = r.ground.height_at(x, z)

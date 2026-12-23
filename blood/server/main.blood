@@ -140,7 +140,7 @@ fn Party.step(mut p: Party, reef: rules.Reef) {
         p.waiting[i] = rest
     }
     p.dive.fight(reef, rules.DT)
-    if again && p.dive.ling.is_calm() { p.dive.restart(true) }
+    if again && p.dive.all_calm() { p.dive.restart(true) }
 }
 
 /// Takes what this browser has sent and acts on it.

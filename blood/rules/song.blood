@@ -10,12 +10,8 @@ namespace rules
 /// One note: tapped or held, and how many semitones it stands above the D below middle C's octave.
 @derive(Copy) pub struct Note { pub beat: Beat, pub pitch: f64 }
 
-/// The lingcod's song, in the rhythm of the fish itself: two beats of the gills, then a slow sweep
-/// of the breast fins it fans its eggs with, twice over.
-pub const LINGCOD_SONG: [Note; 6] = [
-    Note { beat: Beat.Short, pitch: 0.0 }, Note { beat: Beat.Short, pitch: 7.0 }, Note { beat: Beat.Long, pitch: 5.0 },
-    Note { beat: Beat.Short, pitch: 3.0 }, Note { beat: Beat.Short, pitch: 5.0 }, Note { beat: Beat.Long, pitch: 0.0 },
-]
+pub fn tap(pitch: f64) -> Note { Note { beat: Beat.Short, pitch } }
+pub fn hold(pitch: f64) -> Note { Note { beat: Beat.Long, pitch } }
 
 /// How far a song carries. Height counts half, since it is the hardest distance to judge.
 pub const EARSHOT: f64 = 7.0

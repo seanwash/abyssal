@@ -126,10 +126,10 @@ for (let fight = 0; fight < 200; fight += 1) {
     hold: 0.3 + rnd() * 1.2,
   }));
   const dive = e.parity_dive(reef);
-  const ask = f64(buf, 10);
-  const out = f64(buf + 256, 12);
   for (let step = 0; step < STEPS && arena.phase === 0; step += 1) {
     const t = step * DT;
+    // Taken afresh each step: memory that grows leaves old views empty.
+    const ask = f64(buf, 10);
     for (const [i, p] of paths.entries()) {
       const d = arena.divers.get(String(i));
       if (!d) {
@@ -157,6 +157,7 @@ for (let fight = 0; fight < 200; fight += 1) {
     const b = performance.now();
     e.parity_fight(reef, dive, buf, 10, buf + 256, 12);
     took = [took[0] + b - a, took[1] + performance.now() - b];
+    const out = f64(buf + 256, 12);
     for (const f of arena.fx) {
       seen.add(f.k);
     }

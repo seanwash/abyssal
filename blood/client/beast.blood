@@ -1,0 +1,100 @@
+/// What every animal has on screen: a glow that shows how sick or soothed it is, a voice, and the
+/// words said about it. Its body is its kind's own; creatures.blood lists the kinds.
+namespace client
+
+/// How an animal's state shows in its glow, easing from one to the next.
+@derive(Copy) pub struct Health {
+    pub sick: f32 = 1.0
+    /// A pale glow that washes over it as it is soothed.
+    pub relief: f32 = 0.0
+    /// How strongly it is sounding a note.
+    pub singing: f32 = 0.0
+    /// A wash of gold when its song is finished, 1 to 0.
+    pub gold: f32 = 0.0
+    meter: f32 = 0.0
+}
+
+/// `beat` is how far the animal is through its swimming, which the glow breathes with.
+fn Health.step(mut h: Health, b: rules.Beast, songs: bool, beat: f32, dt: f32) {
+    let pulse: f32 = 0.0
+    if songs {
+        if b.song.pulse(b.notes()) is .Some(p) { pulse = p.1.to_f32() }
+    }
+    h.singing += (pulse - h.singing) * (1.0 - std.f32.exp(-28.0 * dt))
+    h.gold *= std.f32.exp(-0.9 * dt)
+    let meter = b.meter.to_f32()
+    let soothed = meter > h.meter + 0.00001
+    h.meter = meter
+    let relief: f32 = if soothed { 0.40 + std.f32.sin(beat * 1.3) * 0.18 } else { 0.0 }
+    h.relief += (relief - h.relief) * (1.0 - std.f32.exp(-(if soothed { 6.0f32 } else { 1.5 }) * dt))
+    h.sick += ((if b.calm { 0.0 } else { 1.0 - meter * 0.7 }) - h.sick) * (1.0 - std.f32.exp(-(if b.calm { 0.8f32 } else { 4.0 }) * dt))
+}
+
+/// The light its skin gives off. `flare` is how near it is to striking, 0 to 1.
+pub fn Health.glow(h: Health, flare: f32) -> math.Vec3 {
+    rgb(0x9b5cff).scale(h.sick * 0.85).add(v3(1.0, 0.42, 0.14).scale(flare * 1.1)).add(v3(0.75, 0.90, 1.0).scale(h.relief * 0.9 + h.singing * 0.55)).add(v3(1.0, 0.72, 0.30).scale(h.gold * 1.3))
+}
+
+/// An animal's own sounds, by number.
+@derive(Copy) pub struct Voice {
+    /// Its notes, sounded at D3 and lifted to pitch as they play.
+    pub hum_short: u32
+    pub hum_long: u32
+    /// Its strike winding up.
+    pub winding: u32
+    /// Its song played whole, for when it is calmed for good.
+    pub calmed: u32
+}
+
+/// What the plate says about an animal.
+pub struct Words {
+    pub latin: str
+    pub name: str
+    /// When it is calmed for good.
+    pub calm: str
+    /// While it is too worked up to hear its song.
+    pub busy: str
+    /// When to let go of the ring's key.
+    pub let_go: str
+    /// News: its song finished, and it calmed by you or by your buddy.
+    pub sung: str
+    pub calmed: str
+    pub calmed_by_buddy: str
+}
+
+pub struct Creature {
+    pub health: Health
+    pub form: Form
+    pub voice: Voice
+    /// Whether you have finished its song once, after which only a wrong press is put into words.
+    pub learned: bool
+    /// The note being heard, so each sounds once, and whether its wind-up has been.
+    humming: Option<u64>
+    winding: bool
+}
+
+pub fn Creature.new(b: rules.Beast) -> Creature needs { Gpu, Speaker } {
+    Creature { health: Health {}, form: Form.new(b), voice: voice_of(b), learned: false, humming: .None, winding: false }
+}
+
+/// Moves its body to `at`, where it is drawn this frame.
+pub fn Creature.step(mut c: Creature, b: rules.Beast, songs: bool, at: math.Vec3, dt: f32) {
+    let beat = c.move_form(b, at, dt)
+    c.health.step(b, songs, beat, dt)
+}
+
+/// Sounds its singing and its wind-up as each begins.
+pub fn Creature.sing(mut c: Creature, b: rules.Beast, songs: bool, loud: f32, side: f32) needs { Speaker } {
+    let notes = b.notes()
+    let now: Option<u64> = match b.song.pulse(notes) {
+        .Some(p) => .Some(p.0)
+        .None => .None
+    }
+    if songs && !b.calm && now != c.humming {
+        if now is .Some(i) { Speaker.play(if notes[i].beat == rules.Beat.Long { c.voice.hum_long } else { c.voice.hum_short }, loud, lift(notes[i].pitch), side) }
+    }
+    c.humming = now
+    let winding = winding_up(b)
+    if winding && !c.winding { Speaker.play(c.voice.winding, loud, 1.0, side) }
+    c.winding = winding
+}

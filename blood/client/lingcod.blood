@@ -11,17 +11,10 @@ const TALL: [f32; 11] = [0.10, 0.185, 0.235, 0.245, 0.23, 0.205, 0.175, 0.145, 0
 pub struct Fish {
     links: Vec<math.Vec3>
     stroke: f32
-    sick: f32
+    /// How near it is to a lunge, 0 to 1.
     flare: f32
-    /// A pale glow that washes over it as it is soothed.
-    relief: f32
     jaw: f32
-    meter: f32
     eggs: u32
-    /// How strongly it is sounding a note.
-    singing: f32
-    /// A wash of gold when a song is finished, 1 to 0.
-    pub gold: f32
 }
 
 /// The lingcod's egg mass, a pale mound among the rocks.
@@ -44,29 +37,24 @@ fn lay_eggs(home: math.Vec3) -> u32 needs { Gpu } {
     mesh
 }
 
-pub fn Fish.new(l: rules.Lingcod) -> Fish needs { Gpu } {
-    let f = Fish { links: [], stroke: 0.0, sick: 1.0, flare: 0.0, relief: 0.0, jaw: 0.0, meter: 0.0, eggs: lay_eggs(to_v3(l.home)), singing: 0.0, gold: 0.0 }
+pub fn Fish.new(l: rules.Beast) -> Fish needs { Gpu } {
+    let f = Fish { links: [], stroke: 0.0, flare: 0.0, jaw: 0.0, eggs: lay_eggs(to_v3(l.home)) }
     f.lie(l)
     f
 }
 
 /// Lays it out straight behind its head.
-fn Fish.lie(mut f: Fish, l: rules.Lingcod) {
+fn Fish.lie(mut f: Fish, l: rules.Beast) {
     let body = Frame.new(to_v3(l.body.at), l.body.yaw.to_f32(), l.pitch.to_f32(), 0.0)
     f.links.clear()
     for i in 0..LINKS { f.links.push(body.out(v3(0.0, 0.0, 0.85 - i.to_f32() * LINK))) }
 }
 
-pub fn Fish.step(mut f: Fish, l: rules.Lingcod, songs: bool, at: math.Vec3, dt: f32) {
-    let pulse: f32 = 0.0
-    if songs {
-        if l.song.pulse(rules.LINGCOD_SONG) is .Some(p) { pulse = p.1.to_f32() }
-    }
-    f.singing += (pulse - f.singing) * (1.0 - std.f32.exp(-28.0 * dt))
-    f.gold *= std.f32.exp(-0.9 * dt)
+/// Returns how far it is through its tail's beat.
+pub fn Fish.step(mut f: Fish, l: rules.Beast, doing: rules.Lingcod, at: math.Vec3, dt: f32) -> f32 {
     let speed = to_v3(l.body.vel).length()
-    let charge = l.charge().to_f32()
-    let lunging = l.mode is rules.Mode.Lunge { .. }
+    let charge = doing.charge().to_f32()
+    let lunging = doing is .Lunge { .. }
     let nose = Frame.new(at, l.body.yaw.to_f32(), l.pitch.to_f32(), 0.0)
     if f.links[2].sub(at).length() > 4.0 { f.lie(l) }
     f.stroke += dt * (3.0 + std.f32.min(speed, 7.0) * 2.6)
@@ -82,26 +70,20 @@ pub fn Fish.step(mut f: Fish, l: rules.Lingcod, songs: bool, at: math.Vec3, dt: 
         let p = f.links[i].lerp(rest, if i < 3 { 1.0f32 } else { straight + 0.12 })
         f.links[i] = ahead.add(p.sub(ahead).normalize_or_zero().scale(LINK * (1.0 - charge * 0.16)))
     }
-    let meter = l.meter.to_f32()
-    let soothed = meter > f.meter + 0.00001
-    f.meter = meter
-    let calm = l.is_calm()
-    let relief: f32 = if soothed { 0.40 + std.f32.sin(f.stroke * 1.3) * 0.18 } else { 0.0 }
-    f.relief += (relief - f.relief) * (1.0 - std.f32.exp(-(if soothed { 6.0f32 } else { 1.5 }) * dt))
-    f.sick += ((if calm { 0.0 } else { 1.0 - meter * 0.7 }) - f.sick) * (1.0 - std.f32.exp(-(if calm { 0.8f32 } else { 4.0 }) * dt))
     f.flare += ((if lunging { 1.0 } else { charge }) - f.flare) * (1.0 - std.f32.exp(-10.0 * dt))
     let open: f32 = if lunging { 0.75 } else if charge > 0.0 { 0.18 + charge * 0.42 } else { 0.05 + std.f32.sin(f.stroke * 0.5) * 0.03 }
     f.jaw += (open - f.jaw) * (1.0 - std.f32.exp(-14.0 * dt))
+    f.stroke
 }
 
-pub fn Mesh.fish(mut m: Mesh, f: Fish) {
-    let glow = rgb(0x9b5cff).scale(f.sick * 0.85).add(v3(1.0, 0.42, 0.14).scale(f.flare * 1.1)).add(v3(0.75, 0.90, 1.0).scale(f.relief * 0.9 + f.singing * 0.55)).add(v3(1.0, 0.72, 0.30).scale(f.gold * 1.3))
+pub fn Mesh.fish(mut m: Mesh, f: Fish, health: Health) {
+    let glow = health.glow(f.flare)
     let hide = Skin { color: rgb(0x7a7148), glow, mottle: 1.0 }
     let fin = Skin { color: rgb(0x5d5433), glow: glow.scale(0.7), mottle: 0.6 }
     let ribs: Vec<Rib> = []
     // Its gills flare with each note it sings.
     let gills: [f32; 11] = [0.0, 0.18, 0.42, 0.22, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-    for i in 0..LINKS { ribs.push(rib(f.links[i], WIDE[i] * (1.0 + gills[i] * f.singing), TALL[i] * (1.0 + gills[i] * f.singing * 0.4))) }
+    for i in 0..LINKS { ribs.push(rib(f.links[i], WIDE[i] * (1.0 + gills[i] * health.singing), TALL[i] * (1.0 + gills[i] * health.singing * 0.4))) }
     m.tube(ribs, math.Vec3.Y, hide)
 
     // A frame at each part of the spine to hang fins on.
@@ -117,7 +99,7 @@ pub fn Mesh.fish(mut m: Mesh, f: Fish) {
     if f.jaw > 0.12 {
         m.lump(Frame { at: mouth, ..head }, v3(0.0, 0.03, 0.17), v3(0.15, 0.05, 0.16), Skin { color: rgb(0x7a2a30), glow: v3(0.5, 0.10, 0.06).scale(f.jaw) })
     }
-    let eye = Skin { color: rgb(0xe8d070), glow: v3(0.85, 0.62, 0.16).lerp(v3(0.75, 0.38, 1.0), f.sick).scale(1.3) }
+    let eye = Skin { color: rgb(0xe8d070), glow: v3(0.85, 0.62, 0.16).lerp(v3(0.75, 0.38, 1.0), health.sick).scale(1.3) }
     for side in [-1.0f32, 1.0] { m.lump(Frame { at: f.links[1], ..head }, v3(side * 0.165, 0.115, 0.0), v3(0.042, 0.042, 0.05), eye) }
 
     // One long fin down the back, notched in the middle, tall over the shoulders.
@@ -135,7 +117,7 @@ pub fn Mesh.fish(mut m: Mesh, f: Fish) {
     // Broad breast fins, sculling.
     let chest = along(f.links[4], f.links[2])
     for side in [-1.0f32, 1.0] {
-        let beat = std.f32.sin(f.stroke * 0.7 + side) * 0.10 + f.singing * 0.16
+        let beat = std.f32.sin(f.stroke * 0.7 + side) * 0.10 + health.singing * 0.16
         let root = Frame { at: f.links[3], ..chest }
         m.tube([
             rib(root.out(v3(side * 0.20, -0.09, 0.05)), 0.07, 0.02), rib(root.out(v3(side * 0.34, -0.13 + beat * 0.5, -0.03)), 0.13, 0.014),
@@ -152,3 +134,33 @@ fn along(from: math.Vec3, to: math.Vec3) -> Frame {
 }
 
 pub fn Fish.draw_eggs(f: Fish) needs { Gpu } { Gpu.draw(f.eggs, 1) }
+
+pub fn lingcod_words() -> Words {
+    Words {
+        latin: "Ophiodon elongatus", name: "Lingcod"
+        calm: "It settles over its eggs."
+        busy: "It’s coiling: slip aside. It keeps your place in the song"
+        let_go: "let go when it coils"
+        sung: "Its song, whole. It settles back toward its eggs."
+        calmed: "You calmed the lingcod. Its violet glow drains away."
+        calmed_by_buddy: "Your buddy calmed the lingcod. Its violet glow drains away."
+    }
+}
+
+/// A hum low in its chest, and a growl as it coils.
+pub fn lingcod_voice() -> Voice needs { Speaker } {
+    let hum = Swell { attack: 0.05, hold: 0.14, fade: 14.0 }
+    let hum_short = Tape.new(0.45)
+    hum_short.tone(0.0, 0.45, note(0.0), note(0.0), 0.34, 0.9, 0.006, hum)
+    let hum_long = Tape.new(1.1)
+    hum_long.tone(0.0, 1.1, note(0.0), note(0.0), 0.34, 0.9, 0.010, Swell { hold: 0.66, fade: 9.0, ..hum })
+    let coil = Tape.new(0.6)
+    coil.tone(0.0, 0.58, 52.0, 118.0, 0.34, 1.4, 0.05, Swell { attack: 0.30, hold: 0.55, fade: 20.0 })
+    coil.hiss(0.0, 0.58, 0.02, 0.10, 0.9, 1.0)
+    Voice {
+        hum_short: Speaker.load(hum_short.s, false)
+        hum_long: Speaker.load(hum_long.s, false)
+        winding: Speaker.load(coil.s, false)
+        calmed: Speaker.load(whole_song(rules.lingcod_song()), false)
+    }
+}

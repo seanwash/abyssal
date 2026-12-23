@@ -9,21 +9,19 @@ struct Game {
     forest: Forest
     plankton: Plankton
     bubbles: Bubbles
-    fish: Fish
+    /// How each animal is drawn and heard, in the dive's order.
+    creatures: Vec<Creature>
     flesh: Mesh
     hud: Hud
     keys: Keys
     taps: Taps
     voices: Voices
-    /// The lingcod's note being heard, so each sounds once, and whether its coil has been.
-    humming: Option<u64>
-    coiling: bool
     dive: rules.Dive
     line: Line
     /// The seat you dive in.
     me: u64
-    /// Bodies as they were a step ago, to draw between: both divers, then the lingcod.
-    was: [rules.Body; 3]
+    /// Bodies as they were a step ago, to draw between, as `Dive.bodies` lists them.
+    was: Vec<rules.Body>
     poses: [Pose; 2]
     mood: Mood
     /// Time not yet stepped.
@@ -34,6 +32,12 @@ struct Game {
     muted: bool
     slow: f32
     pinned: bool
+}
+
+fn each_creature(d: rules.Dive) -> Vec<Creature> needs { Gpu, Speaker } {
+    let all: Vec<Creature> = []
+    for b in d.beasts { all.push(Creature.new(b)) }
+    all
 }
 
 /// The value of `name` in a page address's query, such as `?quality=1`.
@@ -75,8 +79,8 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker 
     bubbles.burst(to_v3(start.at))
     std.hot.box_new<Game>(Game {
         mood: Mood.of(areas[rules.area_at(areas, start.at.x, start.at.z)].water)
-        fish: Fish.new(dive.ling)
-        was: [start, dive.divers[1].body, dive.ling.body]
+        creatures: each_creature(dive)
+        was: dive.bodies()
         reef, areas, scenery, forest, dive, view
         line: Line.new(if option(asked, "at").is_some() { "" } else { option(asked, "party") ?? "" })
         me: 0
@@ -88,8 +92,6 @@ pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu, Speaker 
         keys: Keys {}
         taps: Taps.new()
         voices: Voices.open()
-        humming: .None
-        coiling: false
         poses: [Pose { yaw: start.yaw.to_f32() }, Pose { yaw: start.yaw.to_f32() }]
         owed: 0.0
         focus: to_v3(start.at)
@@ -144,7 +146,7 @@ pub fn hung_up(game: u64) {
     std.hot.with_box_mut<Game, ()>(game, { mut g =>
         if g.line.open {
             g.dive.divers[1 - g.me].here = false
-            g.was = [g.dive.divers[0].body, g.dive.divers[1].body, g.dive.ling.body]
+            g.was = g.dive.bodies()
             g.hud.tell("The line to the surface went quiet. You dive on alone.", ALARM, 4.0)
         }
         g.line.hang_up()
@@ -183,7 +185,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
     g.owed += dt.to_f64()
     while g.owed >= rules.DT {
         g.owed -= rules.DT
-        g.was = [g.dive.divers[0].body, g.dive.divers[1].body, g.dive.ling.body]
+        g.was = g.dive.bodies()
         let stroke = rules.Stroke { beat: g.taps.next(), ..g.keys.stroke() }
         if g.line.open {
             let input = g.line.say(stroke, g.keys.again, g.keys.swap)
@@ -193,7 +195,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
                 g.dive.swap_calming()
                 g.tell_calming()
             }
-            if g.keys.again && g.dive.ling.is_calm() {
+            if g.keys.again && g.dive.all_calm() {
                 g.dive.restart(true)
                 g.hear()
             }
@@ -207,7 +209,14 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
     g.listen()
 }
 
-fn Game.singing(g: Game) -> bool { g.dive.calming == rules.Calming.Song && g.dive.target(g.me) is rules.Target.Calm }
+/// The animal your key would play a note to.
+fn Game.singing_to(g: Game) -> Option<u64> {
+    if g.dive.calming != rules.Calming.Song { return .None }
+    match g.dive.target(g.me) {
+        .Calm { beast } => .Some(beast)
+        _ => .None
+    }
+}
 
 /// Sounds the diver's own notes the moment the key moves, before the dive has judged them.
 fn Game.play_keys(mut g: Game) needs { Speaker } {
@@ -215,9 +224,11 @@ fn Game.play_keys(mut g: Game) needs { Speaker } {
     let grew = g.taps.grew
     g.taps.struck = false
     g.taps.grew = false
-    if !g.singing() || !(struck || grew) { return }
-    let at = std.num.min(g.dive.ling.song.answered + g.line.notes() + (if struck { g.taps.ready.len() } else { 0 }), rules.LINGCOD_SONG.len() - 1)
-    let rate = lift(rules.LINGCOD_SONG[at].pitch)
+    if !(struck || grew) { return }
+    let .Some(beast) = g.singing_to() else { return }
+    let notes = g.dive.beasts[beast].notes()
+    let at = std.num.min(g.dive.beasts[beast].song.answered + g.line.notes() + (if struck { g.taps.ready.len() } else { 0 }), notes.len() - 1)
+    let rate = lift(notes[at].pitch)
     if struck {
         Speaker.play(g.voices.bell, 0.9, rate, 0.0)
         g.poses[g.me].glow = 1.0
@@ -231,23 +242,13 @@ fn Game.heard(g: Game, at: rules.P3) -> (f32, f32) {
     (std.f64.clamp(1.15 - to.length() / 16.0, 0.0, 1.0).to_f32(), std.f64.clamp((to.x - to.z) * 0.09, -0.8, 0.8).to_f32())
 }
 
-/// Sounds the lingcod's singing and its coil as each begins.
+/// Sounds what the animals are doing, each as loud as it is near.
 fn Game.listen(mut g: Game) needs { Speaker } {
-    let (loud, side) = g.heard(g.dive.ling.body.at)
-    let now: Option<u64> = match g.dive.ling.song.pulse(rules.LINGCOD_SONG) {
-        .Some(p) => .Some(p.0)
-        .None => .None
+    for i in 0..g.creatures.len() {
+        let b = g.dive.beasts[i]
+        let (loud, side) = g.heard(b.body.at)
+        g.creatures[i].sing(b, g.dive.calming == rules.Calming.Song, loud, side)
     }
-    if g.dive.calming == rules.Calming.Song && !g.dive.ling.is_calm() && now != g.humming {
-        if now is .Some(i) {
-            let n = rules.LINGCOD_SONG[i]
-            Speaker.play(if n.beat == rules.Beat.Long { g.voices.hum_long } else { g.voices.hum_short }, loud, lift(n.pitch), side)
-        }
-    }
-    g.humming = now
-    let coiling = g.dive.ling.mode is rules.Mode.Coil { .. }
-    if coiling && !g.coiling { Speaker.play(g.voices.coil, loud, 1.0, side) }
-    g.coiling = coiling
 }
 
 /// Turns what happened in the last step into words and effects.
@@ -260,22 +261,23 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 Speaker.play(g.voices.bite, if who == g.me { 1.0 } else { 0.4 }, 1.0, 0.0)
                 if who == g.me { g.hurt = 1.0 }
             }
-            .Agitated { by } => g.hud.tell(if by == g.me { "You held on through it: its calm slips back." } else { "Your buddy held on through it: its calm slips back." }, ALARM, 3.0)
-            .Played { by, note, right } => if !right {
-                if by == g.me { g.hud.missed(if rules.LINGCOD_SONG[note].beat == rules.Beat.Long { rules.Beat.Short } else { rules.Beat.Long }) }
+            .Agitated { by, .. } => g.hud.tell(if by == g.me { "You held on through it: its calm slips back." } else { "Your buddy held on through it: its calm slips back." }, ALARM, 3.0)
+            .Played { beast, by, note, right } => if !right {
+                if by == g.me { g.hud.missed(if g.dive.beasts[beast].notes()[note].beat == rules.Beat.Long { rules.Beat.Short } else { rules.Beat.Long }) }
                 Speaker.play(g.voices.sour, if by == g.me { 0.8 } else { 0.3 }, 1.0, 0.0)
             }
-            .Sung { by } => {
-                if by == g.me { g.hud.learned = true }
-                g.fish.gold = 1.0
-                if !g.dive.ling.is_calm() {
+            .Sung { beast, by } => {
+                if by == g.me { g.creatures[beast].learned = true }
+                g.creatures[beast].health.gold = 1.0
+                if !g.dive.beasts[beast].calm {
                     Speaker.play(g.voices.settled, 0.9, 1.0, 0.0)
-                    g.hud.tell("Its song, whole. It settles back toward its eggs.", PAPER, 3.0)
+                    g.hud.tell(words_of(g.dive.beasts[beast]).sung, PAPER, 3.0)
                 }
             }
-            .Calmed { by } => {
-                Speaker.play(g.voices.calmed, 1.0, 1.0, 0.0)
-                g.hud.tell(if by == g.me { "You calmed the lingcod. Its violet glow drains away." } else { "Your buddy calmed the lingcod. Its violet glow drains away." }, PAPER, 6.0)
+            .Calmed { beast, by } => {
+                Speaker.play(g.creatures[beast].voice.calmed, 1.0, 1.0, 0.0)
+                let words = words_of(g.dive.beasts[beast])
+                g.hud.tell(if by == g.me { words.calmed } else { words.calmed_by_buddy }, PAPER, 6.0)
             }
             .Down { who } => {
                 Speaker.play(g.voices.down, 1.0, 1.0, 0.0)
@@ -287,7 +289,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             }
             .Wiped => g.hud.tell("Everyone is out of air. You start again at McAbee Fork.", ALARM, 4.0)
             .Again => {
-                g.was = [g.dive.divers[0].body, g.dive.divers[1].body, g.dive.ling.body]
+                g.was = g.dive.bodies()
                 g.focus = to_v3(g.dive.divers[g.me].body.at)
             }
         }
@@ -317,7 +319,8 @@ fn Game.breathe(mut g: Game, i: u64, mouth: math.Vec3, vel: math.Vec3, work: f32
 fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speaker } {
     let k = g.owed / rules.DT
     let clock = if g.line.open { g.line.clock } else { g.dive.clock + g.owed }
-    let bodies = [between(g.was[0], g.dive.divers[0].body, k), between(g.was[1], g.dive.divers[1].body, k), between(g.was[2], g.dive.ling.body, k)]
+    let bodies = g.dive.bodies()
+    for i in 0..bodies.len() { bodies[i] = between(g.was[i], bodies[i], k) }
     if g.line.open {
         let mine = bodies[g.me]
         mine.at = mine.at.plus(g.line.slip)
@@ -355,10 +358,20 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
             strength: if d.down { 2.0 } else { 9.0 }
         }
     }
-    let ling = to_v3(bodies[2].at)
-    movers.push(Mover { at: ling, vel: to_v3(bodies[2].vel), r: 0.55 })
-    g.fish.step(g.dive.ling, g.dive.calming == rules.Calming.Song, ling, dt)
-    g.flesh.fish(g.fish)
+    let beasts: Vec<math.Vec3> = []
+    for i in 0..g.creatures.len() {
+        let b = g.dive.beasts[i]
+        let body = bodies[2 + i]
+        beasts.push(to_v3(body.at))
+        movers.push(Mover { at: to_v3(body.at), vel: to_v3(body.vel), r: (b.nature().hull.r * 1.1).to_f32() })
+        g.creatures[i].step(b, g.dive.calming == rules.Calming.Song, beasts[i], dt)
+        g.flesh.creature(g.creatures[i])
+    }
+    // The one your key reaches, or else the nearest.
+    let near: Option<u64> = match g.dive.target(g.me) {
+        .Calm { beast } => .Some(beast)
+        _ => g.dive.nearest(g.me)
+    }
     g.forest.step(me.at, movers, clock, dt)
     g.forest.lay_out(me.at, camera)
     g.plankton.step(at, movers, clock, dt)
@@ -371,21 +384,23 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         lamp: lamps[g.me]
         clock: clock.to_f32()
         diver: at
-        beast: ling
+        beast: match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) }
         buddy: if g.dive.divers[other].here { .Some(to_v3(bodies[other].at)) } else { .None }
         buddy_lamp: lamps[other]
         mood: g.mood
         hurt: g.hurt
-    }, g.reef, mut g.scenery, g.forest, g.plankton, g.bubbles, g.fish, w, h)
-    let song = g.dive.ling.song
+    }, g.reef, mut g.scenery, g.forest, g.plankton, g.bubbles, g.creatures, w, h)
+    let song: Option<Singing> = match g.singing_to() {
+        .Some(i) => .Some(g.score(i))
+        .None => .None
+    }
+    let spoken: Option<Near> = match near {
+        .Some(i) if g.dive.away(g.me, g.dive.beasts[i]) < rules.EARSHOT + 1.0 => .Some(Near { beast: i, words: words_of(g.dive.beasts[i]), learned: g.creatures[i].learned })
+        _ => .None
+    }
     g.hud.draw(g.dive, Reading {
-        song: if !g.singing() { .None } else { .Some(Singing {
-            // A finished song stays gold for a moment before the next begins.
-            answered: if song.answered == 0 && g.fish.gold > 0.55 { rules.LINGCOD_SONG.len() } else { song.answered + g.line.notes() }
-            pulse: song.pulse(rules.LINGCOD_SONG)
-            growing: g.taps.growing()
-            busy: g.dive.ling.busy()
-        }) }
+        song
+        near: spoken
         me: g.me
         place: g.areas[area].name.clone()
         sub: g.areas[area].sub.clone()
@@ -394,8 +409,23 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if !g.line.open && g.line.party.len() > 0 { "Diving alone: no line to the surface" } else { "" }
         link: if g.dive.calming == rules.Calming.Song { "Calming by song · [T] for the ring" } else { "Calming by the ring · [T] for the song" }
         divers: [to_v3(bodies[0].at), to_v3(bodies[1].at)]
-        ling
+        beasts
     }, dt, w, h, dot, mut g.view.globals)
+}
+
+/// How animal `i`'s song stands, for the plate to write out.
+fn Game.score(g: Game, i: u64) -> Singing {
+    let b = g.dive.beasts[i]
+    let notes = b.notes()
+    Singing {
+        beast: i
+        // A finished song stays gold for a moment before the next begins.
+        answered: if b.song.answered == 0 && g.creatures[i].health.gold > 0.55 { notes.len() } else { b.song.answered + g.line.notes() }
+        pulse: b.song.pulse(notes)
+        growing: g.taps.growing()
+        busy: b.busy()
+        learned: g.creatures[i].learned
+    }
 }
 
 /// Draws fewer pixels when frames keep taking longer than a 60 Hz screen allows.

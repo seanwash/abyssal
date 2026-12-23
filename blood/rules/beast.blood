@@ -1,0 +1,209 @@
+/// What every sick animal shares: a home it keeps to, a diver it goes for, and how it is calmed, by
+/// its song or by the ring. What one kind does with itself is in its own file, and creatures.blood
+/// lists the kinds.
+namespace rules
+
+const CALM_RATE: f64 = 0.17
+const CALM_DECAY: f64 = 0.04
+/// How much faster it calms for a diver it is not going for, so one draws it while the other calms.
+const DRAW: f64 = 2.0
+/// The calm lost to holding the key on it while it is busy, once past `GRACE` seconds.
+const KNOCK: f64 = 0.25
+const GRACE: f64 = 0.25
+const AGAIN: f64 = 1.0
+
+/// What one kind of animal is like, wherever it is and whatever it is doing.
+@derive(Copy) pub struct Nature {
+    pub hull: Hull
+    /// How near its home a diver has to come for it to mind.
+    pub notice: f64
+    /// How far the ring's key reaches it, and how near it does so whichever way the diver faces.
+    pub range: f64
+    pub around: f64
+}
+
+@derive(Copy) pub struct Beast {
+    pub body: Body
+    pub home: P3
+    pub pitch: f64 = 0.0
+    /// Which kind it is, and what it is doing.
+    pub mind: Mind
+    /// Calmed for good.
+    pub calm: bool = false
+    /// How calm it is, 0 to 1.
+    pub meter: f64 = 0.0
+    /// Seconds before it may attack again.
+    pub cooldown: f64 = 0.0
+    /// The diver it is going for.
+    pub prey: Option<u64> = Option<u64>.None
+    pub tended: bool = false
+    pub song: Song = Song {}
+    /// Who is holding the ring's key on it while it is busy.
+    held_by: Option<u64> = Option<u64>.None
+    /// Seconds it has been busy, and when holding on next costs calm.
+    busy_for: f64 = 0.0
+    next_knock: f64 = 0.25
+}
+
+/// Velocity toward `goal` at up to `speed`, bending round boulders, clear of the floor and under
+/// the surface. Each rock near where the body is heading takes away the part of the heading that
+/// points into it and pushes outward.
+fn steer(reef: Reef, b: Body, goal: P3, speed: f64, hull: Hull, gap: f64) -> P3 {
+    let to = goal.less(b.at)
+    let far = to.length()
+    let g = if far > 1.0e-6 { to.times(speed * std.f64.min(1.0, far / 1.5) / far) } else { to }
+    let p = b.at.plus(b.vel.times(0.6))
+    for i in reef.rocks.near(p.x, p.z) {
+        let rock = reef.boulders[i.to_u64()]
+        let a = rock.radius() + hull.r + 0.8
+        let c = rock.half_height() + hull.h + 0.8
+        let d = p.less(rock.at)
+        let k = hyp3(d.x / a, d.y / c, d.z / a)
+        if k >= 1.0 { continue }
+        let n = P3 { x: d.x / (a * a), y: d.y / (c * c), z: d.z / (a * a) }.unit()
+        let into = g.dot(n)
+        if into < 0.0 { g = g.less(n.times(into)) }
+        g = g.plus(n.times((1.0 - k) * speed * 1.6))
+    }
+    let floor = reef.ground.height_at(p.x, p.z) + hull.h + gap
+    if p.y < floor { g.y += (floor - p.y) * 2.5 }
+    let ceiling = SURFACE_Y - 1.2
+    if p.y > ceiling { g.y -= (p.y - ceiling) * 2.5 }
+    g
+}
+
+fn Beast.glide(mut b: Beast, reef: Reef, goal: P3, speed: f64, response: f64, dt: f64) {
+    let v = steer(reef, b.body, goal, speed, b.nature().hull, 0.15)
+    b.body.vel = b.body.vel.toward(v, ease(response, dt))
+}
+
+/// Turns toward the direction `d`.
+fn Beast.face(mut b: Beast, d: P3, response: f64, dt: f64) {
+    let level = hyp2(d.x, d.z)
+    if level < 1.0e-3 { return }
+    b.body.yaw += wrap_angle(std.f64.atan2(d.x, d.z) - b.body.yaw) * ease(response, dt)
+    let pitch = std.f64.atan2(-d.y, std.f64.max(0.3, level)) * 0.8
+    b.pitch += (pitch - b.pitch) * ease(4.0, dt)
+}
+
+/// The diver nearest its home. It keeps its prey unless another comes a metre nearer.
+fn choose_prey(b: Beast, divers: [Diver; 2]) -> Option<u64> {
+    let best = Option<u64>.None
+    let best_d: f64 = 1.0e9
+    let held_d: f64 = 1.0e9
+    for i in 0u64..2 {
+        if !divers[i].swimming() { continue }
+        let d = divers[i].body.at.dist(b.home)
+        if d > b.nature().notice { continue }
+        if b.prey == .Some(i) { held_d = d }
+        if d < best_d {
+            best = .Some(i)
+            best_d = d
+        }
+    }
+    if held_d <= best_d + 1.0 && held_d < 1.0e9 { b.prey } else { best }
+}
+
+/// One step of animal `i`: its song, its calm and its prey, then whatever its kind does, then the
+/// water moves its body.
+fn Dive.live(mut d: Dive, i: u64, reef: Reef, dt: f64) {
+    let b = d.beasts[i]
+    let listening = d.calming == Calming.Song && b.song.listening > 0.0
+    if d.calming == Calming.Song { b.song.step(b.notes(), b.busy() || b.calm, dt) }
+    if !b.calm && !b.tended && !listening { b.meter = std.f64.max(0.0, b.meter - CALM_DECAY * dt) }
+    b.cooldown = std.f64.max(0.0, b.cooldown - dt)
+    b.prey = if b.calm { .None } else { choose_prey(b, d.divers) }
+    let prey: Option<P3> = match b.prey {
+        .Some(p) => .Some(d.divers[p].body.at)
+        .None => .None
+    }
+    d.think(mut b, reef, prey, dt)
+    drift(reef, mut b.body, b.nature().hull, dt)
+    d.beasts[i] = b
+}
+
+/// Animal `b`, taking its step, bites or stings diver `i` for `air`. If that puts them down, every
+/// animal backs off, `b` included, so check what it is doing again afterwards.
+fn Dive.wound(mut d: Dive, mut b: Beast, i: u64, air: f64) {
+    d.events.push(Event.Bite { who: i })
+    d.divers[i].air -= air
+    if d.divers[i].air <= 0.0 && d.go_down(i) { b.back_off(RESCUE_WINDOW) }
+}
+
+/// Leaves the divers alone for at least `seconds`.
+fn Beast.back_off(mut b: Beast, seconds: f64) {
+    b.cooldown = std.f64.max(b.cooldown, seconds)
+    if !b.calm { b.break_off() }
+}
+
+/// How much faster it calms for diver `by`.
+fn Beast.share(b: Beast, by: u64) -> f64 {
+    let drawn = match b.prey { .Some(p) => p != by, .None => false }
+    if drawn { DRAW } else { 1.0 }
+}
+
+fn Dive.calm_for_good(mut d: Dive, i: u64, by: u64) {
+    d.beasts[i].calm = true
+    d.beasts[i].prey = .None
+    d.events.push(Event.Calmed { beast: i, by })
+}
+
+/// Diver `by` holds the ring's key on animal `i` for a step.
+fn Dive.soothe(mut d: Dive, i: u64, by: u64, dt: f64) {
+    d.beasts[i].tended = true
+    if d.beasts[i].busy() {
+        if d.beasts[i].held_by.is_none() { d.beasts[i].held_by = .Some(by) }
+        return
+    }
+    d.beasts[i].meter = std.f64.min(1.0, d.beasts[i].meter + CALM_RATE * d.beasts[i].share(by) * dt)
+    if d.beasts[i].meter >= 1.0 { d.calm_for_good(i, by) }
+}
+
+/// Diver `by` plays the next note of animal `i`'s song. A wrong one costs a little calm but not
+/// their place, and one played while it is busy is lost on it. Finishing the song settles it: it
+/// breaks off for a while, and three songs calm it for good.
+fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
+    let b = d.beasts[i]
+    if b.busy() { return }
+    let notes = b.notes()
+    let at = b.song.answered
+    b.song.listening = LISTENS
+    let right = beat == notes[at].beat
+    d.events.push(Event.Played { beast: i, by, note: at, right })
+    if !right {
+        b.meter = std.f64.max(0.0, b.meter - WRONG)
+        d.beasts[i] = b
+        return
+    }
+    let share = b.share(by)
+    let calm = RIGHT * share
+    b.song.answered = at + 1
+    if at + 1 == notes.len() {
+        calm += FINISHED * share
+        b.song = Song { listening: 1.6 }
+        b.back_off(2.6)
+        d.events.push(Event.Sung { beast: i, by })
+    }
+    b.meter = std.f64.min(1.0, b.meter + calm)
+    let done = b.meter >= 0.9999
+    if done { b.meter = 1.0 }
+    d.beasts[i] = b
+    if done { d.calm_for_good(i, by) }
+}
+
+/// Holding the ring's key on it while it is busy knocks its calm back, and again each second.
+fn Dive.agitate(mut d: Dive, i: u64, dt: f64) {
+    let b = d.beasts[i]
+    if !b.busy() {
+        b.busy_for = 0.0
+        b.next_knock = GRACE
+    } else {
+        b.busy_for += dt
+        if b.held_by is .Some(by) && b.busy_for >= b.next_knock {
+            b.next_knock = std.f64.max(b.next_knock, b.busy_for - dt) + AGAIN
+            b.meter = std.f64.max(0.0, b.meter - KNOCK)
+            d.events.push(Event.Agitated { beast: i, by })
+        }
+    }
+    d.beasts[i] = b
+}

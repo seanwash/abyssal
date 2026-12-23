@@ -1,0 +1,60 @@
+/// How every kind of animal looks, sounds and is spoken of. To add one, write its body, voice and
+/// words in a file of its own beside lingcod.blood, then give it a line in each list here. Its rules
+/// are listed the same way in `rules/creatures.blood`.
+namespace client
+
+/// A kind's body, as it was last drawn.
+pub enum Form {
+    Lingcod { it: Fish },
+}
+
+fn Form.new(b: rules.Beast) -> Form needs { Gpu } {
+    match b.mind {
+        .Lingcod(_) => .Lingcod(Fish.new(b))
+    }
+}
+
+fn voice_of(b: rules.Beast) -> Voice needs { Speaker } {
+    match b.mind {
+        .Lingcod(_) => lingcod_voice()
+    }
+}
+
+pub fn words_of(b: rules.Beast) -> Words {
+    match b.mind {
+        .Lingcod(_) => lingcod_words()
+    }
+}
+
+/// Whether it is winding up to strike.
+fn winding_up(b: rules.Beast) -> bool {
+    match b.mind {
+        .Lingcod(doing) => doing is .Coil { .. }
+    }
+}
+
+/// Moves its body on. Returns how far it is through its swimming, for its glow to breathe with.
+fn Creature.move_form(mut c: Creature, b: rules.Beast, at: math.Vec3, dt: f32) -> f32 {
+    let beat: f32 = 0.0
+    c.form = match move c.form {
+        .Lingcod(f) => {
+            if b.mind is .Lingcod(doing) { beat = f.step(b, doing, at, dt) }
+            .Lingcod(f)
+        }
+    }
+    beat
+}
+
+/// Adds its body to the frame's flesh.
+pub fn Mesh.creature(mut m: Mesh, c: Creature) {
+    match c.form {
+        .Lingcod(f) => m.fish(f, c.health)
+    }
+}
+
+/// Draws what stays where it lives, such as eggs, with whichever shader is in use.
+pub fn Creature.draw_home(c: Creature) needs { Gpu } {
+    match c.form {
+        .Lingcod(f) => f.draw_eggs()
+    }
+}

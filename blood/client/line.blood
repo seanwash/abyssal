@@ -16,8 +16,8 @@ const BEHIND: f64 = 0.08
 /// Inputs kept to swim again after a correction, four seconds of them.
 const KEPT: u64 = 120
 
-/// Where everyone but you was at one of the server's steps.
-@derive(Copy) struct Report { clock: f64, divers: [rules.Body; 2], ling: rules.Body }
+/// Where everyone was at one of the server's steps, as `Dive.bodies` lists them.
+struct Report { clock: f64, bodies: Vec<rules.Body> }
 
 pub struct Line {
     pub party: str
@@ -109,26 +109,25 @@ pub fn Line.settle(mut l: Line, mut d: rules.Dive, reef: rules.Reef, told: rules
     l.slip = if off.length() > 3.0 { rules.P3.ZERO } else { l.slip.plus(off) }
     if l.reports.len() > 12 {
         let kept: Vec<Report> = []
-        for i in l.reports.len() - 8..l.reports.len() { kept.push(l.reports[i]) }
+        for i in l.reports.len() - 8..l.reports.len() { kept.push(l.reports[i].clone()) }
         l.reports = kept
     }
-    l.reports.push(Report { clock: d.clock, divers: [d.divers[0].body, d.divers[1].body], ling: d.ling.body })
+    l.reports.push(Report { clock: d.clock, bodies: d.bodies() })
 }
 
-/// Where both divers and the lingcod were at the drawn clock. Your own place here is not used.
-pub fn Line.others(l: Line) -> Option<[rules.Body; 3]> {
+/// Where everyone was at the drawn clock. Your own place here is not used.
+pub fn Line.others(l: Line) -> Option<Vec<rules.Body>> {
     if l.reports.len() == 0 { return .None }
-    let b = l.reports[l.reports.len() - 1]
-    let a = b
-    let i = l.reports.len() - 1
-    while i > 0 && b.clock > l.clock {
-        a = l.reports[i - 1]
-        if a.clock <= l.clock { break }
-        b = a
-        i -= 1
-    }
-    let k = if b.clock > a.clock { std.f64.clamp((l.clock - a.clock) / (b.clock - a.clock), 0.0, 1.0) } else { 1.0 }
-    .Some([leap(a.divers[0], b.divers[0], k), leap(a.divers[1], b.divers[1], k), leap(a.ling, b.ling, k)])
+    // The last report at or before the clock, and the one after it.
+    let next = l.reports.len() - 1
+    while next > 0 && l.reports[next - 1].clock > l.clock { next -= 1 }
+    let last = if next > 0 && l.reports[next].clock > l.clock { next - 1 } else { next }
+    let from = l.reports[last].clock
+    let to = l.reports[next].clock
+    let k = if to > from { std.f64.clamp((l.clock - from) / (to - from), 0.0, 1.0) } else { 1.0 }
+    let out: Vec<rules.Body> = []
+    for i in 0..l.reports[next].bodies.len() { out.push(leap(l.reports[last].bodies[i], l.reports[next].bodies[i], k)) }
+    .Some(out)
 }
 
 /// Between two bodies, unless they are too far apart to have swum it.

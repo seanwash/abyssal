@@ -3,7 +3,7 @@
 namespace rules
 
 /// Bumped when messages change, so an old page is told to reload instead of misreading.
-pub const WIRE: u8 = 1
+pub const WIRE: u8 = 2
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
@@ -44,20 +44,27 @@ fn Pen.body(mut p: Pen, b: Body) {
     p.p3(b.vel)
     p.num(b.yaw)
 }
+fn Pen.beast(mut p: Pen, b: Beast) {
+    p.body(b.body)
+    for x in [b.pitch, b.meter, b.cooldown, b.song.sung, b.song.listening] { p.num(x) }
+    p.byte(b.song.answered.to_u8())
+    p.byte(if b.calm { 1 } else { 0 })
+    p.byte(match b.prey { .Some(i) => i.to_u8(), .None => NO_ONE })
+    b.mind.write(mut p)
+}
 fn Pen.event(mut p: Pen, e: Event) {
-    let (kind, a, b): (u8, u64, u64) = match e {
-        .Bite { who } => (0, who, 0)
-        .Agitated { by } => (1, by, 0)
-        .Calmed { by } => (2, by, 0)
-        .Down { who } => (3, who, 0)
-        .Revived { who, by } => (4, who, by)
-        .Wiped => (5, 0, 0)
-        .Again => (6, 0, 0)
-        .Played { by, note, right } => (if right { 7 } else { 8 }, by + note * 2, 0)
-        .Sung { by } => (9, by, 0)
+    let row: [u64; 4] = match e {
+        .Bite { who } => [0, who, 0, 0]
+        .Agitated { beast, by } => [1, by, beast, 0]
+        .Calmed { beast, by } => [2, by, beast, 0]
+        .Down { who } => [3, who, 0, 0]
+        .Revived { who, by } => [4, who, by, 0]
+        .Wiped => [5, 0, 0, 0]
+        .Again => [6, 0, 0, 0]
+        .Played { beast, by, note, right } => [if right { 7 } else { 8 }, by, beast, note]
+        .Sung { beast, by } => [9, by, beast, 0]
     }
-    p.byte(kind)
-    p.byte((a * 2 + b).to_u8())
+    for x in row { p.byte(x.to_u8()) }
 }
 
 /// The dive as the browser in seat `seat` needs it, with the last of its steps the server has used.
@@ -76,25 +83,9 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32) -> Vec<u8> {
         p.num(v.air)
         p.num(v.revive)
     }
-    p.body(d.ling.body)
-    p.num(d.ling.pitch)
-    p.num(d.ling.meter)
-    p.num(d.ling.cooldown)
-    p.num(d.ling.song.sung)
-    p.num(d.ling.song.listening)
-    p.byte(d.ling.song.answered.to_u8())
     p.byte(if d.calming == Calming.Song { 0 } else { 1 })
-    p.byte(match d.ling.prey { .Some(i) => i.to_u8(), .None => NO_ONE })
-    let (mode, left): (u8, f64) = match d.ling.mode {
-        .Guard => (0, 0.0)
-        .Stalk => (1, 0.0)
-        .Coil { left, .. } => (2, left)
-        .Lunge { left, .. } => (3, left)
-        .Recover { left } => (4, left)
-        .Calm => (5, 0.0)
-    }
-    p.byte(mode)
-    p.num(left)
+    p.byte(d.beasts.len().to_u8())
+    for b in d.beasts { p.beast(b) }
     p.byte(d.events.len().to_u8())
     for i in 0..d.events.len() { p.event(d.events[i]) }
     p.out
@@ -106,6 +97,20 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32) -> Vec<u8> {
 fn read_num(mut r: std.bytes.Reader) -> Option<f64> { .Some(std.f32.from_bits(r.u32_le()?).to_f64()) }
 fn read_p3(mut r: std.bytes.Reader) -> Option<P3> { .Some(P3 { x: read_num(mut r)?, y: read_num(mut r)?, z: read_num(mut r)? }) }
 fn read_body(mut r: std.bytes.Reader) -> Option<Body> { .Some(Body { at: read_p3(mut r)?, vel: read_p3(mut r)?, yaw: read_num(mut r)? }) }
+
+/// Reads what `Pen.beast` wrote into the same animal.
+fn read_beast(mut r: std.bytes.Reader, mut b: Beast) -> Option<()> {
+    b.body = read_body(mut r)?
+    b.pitch = read_num(mut r)?
+    b.meter = read_num(mut r)?
+    b.cooldown = read_num(mut r)?
+    b.song = Song { sung: read_num(mut r)?, listening: read_num(mut r)?, answered: r.u8()?.to_u64() }
+    b.calm = r.u8()? == 1
+    let prey = r.u8()?
+    b.prey = if prey < 2 { .Some(prey.to_u64()) } else { .None }
+    b.mind = read_mind(mut r, b.body.at)?
+    .Some(())
+}
 
 /// Reads what `Dive.write` wrote into `d`, or nothing if the bytes are not that.
 pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
@@ -126,35 +131,23 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             air: read_num(mut r)?, revive: read_num(mut r)?
         }
     }
-    d.ling.body = read_body(mut r)?
-    d.ling.pitch = read_num(mut r)?
-    d.ling.meter = read_num(mut r)?
-    d.ling.cooldown = read_num(mut r)?
-    d.ling.song = Song { sung: read_num(mut r)?, listening: read_num(mut r)?, answered: r.u8()?.to_u64() }
     d.calming = if r.u8()? == 0 { Calming.Song } else { Calming.Ring }
-    let prey = r.u8()?
-    d.ling.prey = if prey < 2 { .Some(prey.to_u64()) } else { .None }
-    let mode = r.u8()?
-    let left = read_num(mut r)?
-    d.ling.mode = if mode == 0 { Mode.Guard }
-        else if mode == 1 { Mode.Stalk }
-        else if mode == 2 { Mode.Coil { left, aim: d.ling.body.at } }
-        else if mode == 3 { Mode.Lunge { left, bitten: false } }
-        else if mode == 4 { Mode.Recover { left } }
-        else { Mode.Calm }
+    if r.u8()?.to_u64() != d.beasts.len() { return .None }
+    for b in mut d.beasts { read_beast(mut r, mut b)? }
     d.events.clear()
     for _i in 0..r.u8()? {
         let kind = r.u8()?
         let who = r.u8()?.to_u64()
-        let a = who / 2
-        d.events.push(if kind == 0 { Event.Bite { who: a } }
-            else if kind == 1 { Event.Agitated { by: a } }
-            else if kind == 2 { Event.Calmed { by: a } }
-            else if kind == 3 { Event.Down { who: a } }
-            else if kind == 4 { Event.Revived { who: a, by: who % 2 } }
+        let beast = r.u8()?.to_u64()
+        let note = r.u8()?.to_u64()
+        d.events.push(if kind == 0 { Event.Bite { who } }
+            else if kind == 1 { Event.Agitated { beast, by: who } }
+            else if kind == 2 { Event.Calmed { beast, by: who } }
+            else if kind == 3 { Event.Down { who } }
+            else if kind == 4 { Event.Revived { who, by: beast } }
             else if kind == 5 { Event.Wiped }
-            else if kind == 7 || kind == 8 { Event.Played { by: a % 2, note: a / 2, right: kind == 7 } }
-            else if kind == 9 { Event.Sung { by: a } }
+            else if kind == 7 || kind == 8 { Event.Played { beast, by: who, note, right: kind == 7 } }
+            else if kind == 9 { Event.Sung { beast, by: who } }
             else { Event.Again })
     }
     .Some(Told { seat, used })

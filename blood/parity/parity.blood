@@ -51,15 +51,18 @@ pub fn fight(reef: u64, dive: u64, ask: [f64], mut out: [f64]) {
                 d.divers[i].stroke = rules.Stroke { act: ask[k + 4] > 0.5 }
             }
             d.fight(r, rules.DT)
-            let l = d.ling
-            let mode: f64 = match l.mode {
-                .Guard => 0.0
-                .Stalk => 1.0
-                .Coil { .. } => 2.0
-                .Lunge { .. } => 3.0
-                .Recover { .. } => 4.0
-                .Calm => 5.0
+            let l = d.beasts[0]
+            let mode: f64 = -1.0
+            if l.mind is .Lingcod(doing) {
+                mode = match doing {
+                    .Guard => 0.0
+                    .Stalk => 1.0
+                    .Coil { .. } => 2.0
+                    .Lunge { .. } => 3.0
+                    .Recover { .. } => 4.0
+                }
             }
+            if l.calm { mode = 5.0 }
             let prey: f64 = match l.prey { .Some(i) => i.to_f64(), .None => -1.0 }
             let row: [f64; 12] = [
                 mode, prey, l.meter, l.body.at.x, l.body.at.y, l.body.at.z, l.body.yaw, l.pitch,
