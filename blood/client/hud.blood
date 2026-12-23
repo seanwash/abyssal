@@ -35,6 +35,10 @@ pub struct Hud {
     /// The wrong note just played, and how much it still shows, 1 to 0.
     slip: rules.Beat
     slipped: f32
+    /// Whose song is written, whether under its animal, and how far below the animal's middle.
+    sung: Option<u64>
+    under: bool
+    off: f32
 }
 
 pub fn Hud.open(roman: [u8], italic: [u8]) -> Hud needs { Gpu } {
@@ -56,6 +60,9 @@ pub fn Hud.open(roman: [u8], italic: [u8]) -> Hud needs { Gpu } {
         hints: 30.0
         slip: rules.Beat.Rest
         slipped: 0.0
+        sung: .None
+        under: false
+        off: 0.0
     }
 }
 
@@ -281,17 +288,72 @@ fn Hud.over(h: Hud, at: math.Vec3, cam: Camera) -> (f32, f32) {
     (h.w * (0.5 + 0.5 * d.dot(cam.right) / cam.half_w), h.h * (0.5 - 0.5 * d.dot(cam.up) / cam.half_h))
 }
 
-/// An animal's song over its head, always read from left to right: a dot for a tap and a bar for a
+/// A box on the plate that the song keeps off.
+@derive(Copy) struct Bounds { left: f32, top: f32, right: f32, foot: f32 }
+
+/// What a body covers: `long` metres each way along its heading, and `round` metres about that.
+fn Hud.bounds(h: Hud, at: math.Vec3, yaw: f64, long: f32, round: f32, cam: Camera) -> Bounds {
+    let along = v3(std.f64.sin(yaw).to_f32() * long, 0.0, std.f64.cos(yaw).to_f32() * long)
+    let (ax, ay) = h.over(at.add(along), cam)
+    let (bx, by) = h.over(at.sub(along), cam)
+    let pad = round * h.h * 0.5 / cam.half_h
+    Bounds { left: std.f32.min(ax, bx) - pad, top: std.f32.min(ay, by) - pad, right: std.f32.max(ax, bx) + pad, foot: std.f32.max(ay, by) + pad }
+}
+
+/// How far the song's words reach above the middle of its notes, and its meter below.
+const WORDS: f32 = 46.0
+const FOOT: f32 = 36.0
+
+/// Whether a song at height `y`, from `x` to `x + wide`, covers `p`.
+fn Bounds.under_song(p: Bounds, x: f32, wide: f32, y: f32) -> bool {
+    p.right > x - 40.0 && p.left < x + wide + 40.0 && p.top < y + FOOT && p.foot > y - WORDS
+}
+
+/// The nearest height to its animal, over it or under it, where a song from `x` to `x + wide` covers no body.
+fn free_row(animal: Bounds, divers: [Bounds], x: f32, wide: f32, low: f32, under: bool) -> f32 {
+    let y = if under { animal.foot + WORDS } else { std.f32.min(animal.top - FOOT, low) }
+    // Moving off one diver can bring it onto the other.
+    for _i in 0..divers.len() {
+        for p in divers {
+            if p.under_song(x, wide, y) { y = if under { p.foot + WORDS } else { p.top - FOOT } }
+        }
+    }
+    y
+}
+
+/// Where the song goes: over its animal, or under it when there is no room at the top of the screen.
+/// It gets off a diver at once and otherwise drifts, so it does not twitch.
+fn Hud.place_song(mut h: Hud, beast: u64, animal: Bounds, divers: [Bounds], x: f32, wide: f32, dt: f32) -> f32 {
+    // The caption has the foot of the plate.
+    let low = h.h - 160.0
+    let over = free_row(animal, divers, x, wide, low, false)
+    let below = free_row(animal, divers, x, wide, low, true)
+    let mid = (animal.top + animal.foot) / 2.0
+    let fresh = h.sung != .Some(beast)
+    // It takes more room to go back over than to stay, so the swell does not flip it to and fro.
+    let under = over < (if h.under && !fresh { 150.0 } else { 96.0 }) && below < low
+    let goal = (if under { below } else { std.f32.max(over, 96.0) }) - mid
+    if fresh || under != h.under { h.off = goal }
+    let covers = if under { goal > h.off } else { goal < h.off }
+    for p in divers { covers = covers || p.under_song(x, wide, mid + h.off) }
+    h.off += (goal - h.off) * (1.0 - std.f32.exp(-(if covers { 24.0f32 } else { 4.0 }) * dt))
+    h.under = under
+    h.sung = .Some(beast)
+    std.f32.clamp(mid + h.off, 96.0, std.f32.max(low, 96.0))
+}
+
+/// An animal's song by its body, always read from left to right: a dot for a tap and a bar for a
 /// hold. Notes given back are gold, the next one stands out and says what to do, and a bar fills
 /// while the key is held. The song dims, but stays, while the animal is too worked up to listen.
-fn Hud.song(mut h: Hud, at: math.Vec3, cam: Camera, notes: [rules.Note], s: Singing, clock: f32) {
+fn Hud.song(mut h: Hud, animal: Bounds, divers: [Bounds], notes: [rules.Note], s: Singing, meter: f32, clock: f32, dt: f32) {
     let wide: f32 = -NOTE_GAP
     for n in notes { wide += NOTE_GAP + note_width(n) }
-    let (mid, base) = h.over(at, cam)
+    let mid = (animal.left + animal.right) / 2.0
     let x = std.f32.clamp(mid - wide / 2.0, 40.0, std.f32.max(h.w - 40.0 - wide, 40.0))
-    let y = std.f32.max(base - 24.0, 150.0)
+    let y = h.place_song(s.beast, animal, divers, x, wide, dt)
     let seen: f32 = if s.busy { 0.35 } else { 1.0 }
-    h.shape(x - 60.0, y - 62.0, wide + 120.0, 110.0, Shape.Shade, Ink { a: 0.85 * seen, ..NIGHT })
+    h.shape(x - 60.0, y - 60.0, wide + 120.0, 102.0, Shape.Shade, Ink { a: 0.85 * seen, ..NIGHT })
+    if meter > 0.0 { h.gauge(x + wide / 2.0, y + 26.0, meter, CALM) }
     for i in 0..notes.len() {
         let w = note_width(notes[i])
         let done = i < s.answered
@@ -320,6 +382,10 @@ fn Hud.song(mut h: Hud, at: math.Vec3, cam: Camera, notes: [rules.Note], s: Sing
 /// A meter over the thing it measures.
 fn Hud.meter(mut h: Hud, at: math.Vec3, cam: Camera, share: f32, ink: Ink) {
     let (x, y) = h.over(at, cam)
+    h.gauge(x, y, share, ink)
+}
+
+fn Hud.gauge(mut h: Hud, x: f32, y: f32, share: f32, ink: Ink) {
     h.fill(x - 34.0, y - 4.0, 68.0, 7.0, NIGHT)
     h.fill(x - 33.0, y - 3.0, 66.0 * std.f32.clamp(share, 0.0, 1.0), 5.0, ink)
     h.frame(x - 34.0, y - 4.0, 68.0, 7.0, PAPER.fade(0.6))
@@ -450,9 +516,21 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
 
     for i in 0..d.beasts.len() {
         let b = d.beasts[i]
+        // The song carries its animal's meter with it.
+        if r.song is .Some(s) { if s.beast == i { continue } }
         if !b.calm && b.meter > 0.0 { h.meter(r.beasts[i].add(v3(0.0, 0.9, 0.0)), r.camera, b.meter.to_f32(), CALM) }
     }
-    if r.song is .Some(s) { h.song(r.beasts[s.beast].add(v3(0.0, 0.9, 0.0)), r.camera, d.beasts[s.beast].notes(), s, clock) }
+    if r.song is .Some(s) {
+        let b = d.beasts[s.beast]
+        let divers: Vec<Bounds> = []
+        for i in 0u64..2 {
+            if d.divers[i].here && !d.divers[i].aboard { divers.push(h.bounds(r.divers[i], d.divers[i].body.yaw, 0.95, 0.40, r.camera)) }
+        }
+        let animal = h.bounds(r.beasts[s.beast], b.body.yaw, b.nature().hull.r.to_f32(), 0.75, r.camera)
+        h.song(animal, divers, b.notes(), s, if b.calm { 0.0 } else { b.meter.to_f32() }, clock, dt)
+    } else {
+        h.sung = .None
+    }
     for i in 0u64..2 {
         if d.divers[i].here && d.divers[i].down { h.meter(r.divers[i].add(v3(0.0, 0.9, 0.0)), r.camera, d.divers[i].revive.to_f32(), AIR) }
     }
