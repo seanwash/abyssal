@@ -1,0 +1,86 @@
+/// The sardines over the ruins of the cannery that packed them. They circle it together, and part
+/// round whoever swims through.
+namespace client
+
+const SARDINES: u64 = 90
+const SHOAL: rules.Uv = rules.Uv { u: -98.0, v: -4.0 }
+
+@derive(Copy) struct Sardine { at: math.Vec3, vel: math.Vec3, turn: f32, out: f32, high: f32, beat: f32 }
+
+pub struct Shoal { all: Vec<Sardine> }
+
+pub fn Shoal.new() -> Shoal {
+    let rng = rules.Rng.new(1945)
+    let s = Shoal { all: [] }
+    for _i in 0..SARDINES {
+        // Most of them bunch up at the head of the shoal, and a few straggle.
+        let k = rng.next().to_f32()
+        let f = Sardine { at: math.Vec3.ZERO, vel: math.Vec3.ZERO, turn: k * k * 2.3, out: 6.2 + (rng.next().to_f32() - 0.5) * 2.4, high: (rng.next().to_f32() - 0.5) * 1.5, beat: rng.next().to_f32() * 6.28 }
+        f.at = f.goal(0.0)
+        s.all.push(f)
+    }
+    s
+}
+
+/// Where it would be with nobody about.
+fn Sardine.goal(f: Sardine, clock: f64) -> math.Vec3 {
+    // Whole turns are dropped while the number is exact, so the circle never jumps.
+    let round = clock * 0.16 / TAU
+    let turn = ((round - round.floor()) * TAU).to_f32() - f.turn
+    let (s, c) = std.f32.sin_cos(turn)
+    let mid = to_v3(SHOAL.at_height(-4.4))
+    let wave = std.f32.sin(clock.to_f32() * 0.5 - f.turn * 2.0)
+    mid.add(v3(c * (f.out + wave * 0.5), f.high + wave * 0.45, s * (f.out * 0.8 + wave * 0.5)))
+}
+
+pub fn Shoal.near(camera: Camera) -> bool { camera.sees(to_v3(SHOAL.at_height(-4.4)), 9.0) }
+
+pub fn Shoal.step(mut s: Shoal, movers: [Mover], clock: f64, dt: f32) {
+    let k = 1.0 - std.f32.exp(-3.0 * dt)
+    for f in mut s.all {
+        let goal = f.goal(clock)
+        // One left far behind, because nobody was here to see it, joins the others at once.
+        if goal.sub(f.at).length() > 5.0 { f.at = goal }
+        let want = f.goal(clock + 0.5).sub(f.at).scale(2.0)
+        for m in movers {
+            let away = f.at.sub(m.at)
+            let far = away.length()
+            if far < 2.6 { want = want.add(away.normalize_or_zero().scale((2.6 - far) * 4.5)) }
+        }
+        let fast = want.length()
+        if fast > 4.5 { want = want.scale(4.5 / fast) }
+        f.vel = f.vel.lerp(want, k)
+        f.at = f.at.add(f.vel.scale(dt))
+        f.beat += dt * (5.0 + f.vel.length() * 5.0)
+    }
+}
+
+/// One corner of a body too small to be worth a tube. All that is built each frame is sent each frame.
+fn Mesh.dot(mut m: Mesh, at: math.Vec3, out: math.Vec3, skin: Skin) {
+    for v in [at, out, skin.color, skin.glow] { m.v3(v) }
+    m.verts.push(skin.mottle)
+    m.count += 1
+}
+
+pub fn Mesh.shoal(mut m: Mesh, s: Shoal) {
+    for f in s.all {
+        let way = f.vel.normalize_or_zero()
+        let b = Frame.new(f.at, std.f32.atan2(way.x, way.z), -std.f32.asin(std.f32.clamp(way.y, -0.7, 0.7)), 0.0)
+        let flick = std.f32.sin(f.beat) * 0.028
+        // They flash as they roll.
+        let flash = 0.05 + 0.16 * std.f32.pow(std.f32.max(std.f32.sin(f.beat * 0.21 + f.turn * 3.0), 0.0), 6.0)
+        let skin = Skin { color: rgb(0xb4c8cc), glow: rgb(0xa8d0d8).scale(flash) }
+        let first = m.count
+        let (side, up) = (b.side, b.up)
+        m.dot(b.out(v3(0.0, 0.0, 0.20)), b.ahead, skin)
+        for (out, wide) in [(side, 0.028f32), (up, 0.046), (side.scale(-1.0), 0.028), (up.scale(-1.0), 0.046)] { m.dot(b.out(v3(flick * 0.2, 0.0, 0.04)).add(out.scale(wide)), out, skin) }
+        m.dot(b.out(v3(flick * 1.3, 0.0, -0.17)), side, skin)
+        m.dot(b.out(v3(flick * 2.2, 0.055, -0.25)), side, skin)
+        m.dot(b.out(v3(flick * 2.2, -0.055, -0.25)), side, skin)
+        for k in 0u32..4 {
+            let (a, z) = (first + 1 + k, first + 1 + (k + 1) % 4)
+            for n in [first, a, z, a, first + 5, z] { m.index.push(n) }
+        }
+        for n in [first + 5, first + 6, first + 7] { m.index.push(n) }
+    }
+}

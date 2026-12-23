@@ -25,6 +25,10 @@ namespace rules
     CabezonSwab,
     SealionSwab,
     Ammonite,
+    SardineTin,
+    DrilledClam,
+    SiltCore,
+    WornBolt,
 }
 
 pub struct Facts {
@@ -78,6 +82,13 @@ pub fn Item.facts(i: Item) -> Facts {
         .CabezonSwab => cabezon_clue()
         .SealionSwab => sealion_clue()
         .Ammonite => ammonite_clue()
+        .SardineTin => Facts {
+            latin: "Sardinops sagax", name: "Sardine tin, never opened", rank: .Specimen
+            note: "Packed on this street before the sardines gave out. It was the top one of a stack, sorted by size, outside a den."
+        }
+        .DrilledClam => drilled_clue()
+        .SiltCore => silt_clue()
+        .WornBolt => bolt_clue()
     }
 }
 
@@ -90,7 +101,7 @@ pub fn Item.once(i: Item) -> bool {
 /// Where a find lies on the reef.
 @derive(Copy) pub struct Spot { pub item: Item, pub at: Uv }
 
-/// Every find that lies on the reef as an evening begins, at the TypeScript game's places.
+/// Every find that lies on the reef as an evening begins.
 pub fn spots() -> Vec<Spot> {
     [
         Spot { item: .UrchinTest, at: uv(108.0, -18.0) },
@@ -116,5 +127,10 @@ pub fn spots() -> Vec<Spot> {
         Spot { item: .Anchovy, at: uv(100.0, 49.0) },
         Spot { item: .NitrateBarren, at: uv(-29.0, 13.0) },
         Spot { item: .UrchinTest, at: uv(-36.0, 13.0) },
+        // In the ruins: two by the den, then one under the inner wall and beside the way in.
+        Spot { item: .DrilledClam, at: uv(-100.9, -4.6) },
+        Spot { item: .SardineTin, at: uv(-97.6, -4.4) },
+        Spot { item: .WornBolt, at: uv(-108.6, 3.4) },
+        Spot { item: .SiltCore, at: uv(-92.0, 6.0) },
     ]
 }

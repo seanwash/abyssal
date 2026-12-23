@@ -1,0 +1,72 @@
+/// What stands in the Cannery Ruins, for the browser to draw and for divers and animals to bump into.
+/// The slabs of its footings are boulders in zone.blood.
+namespace rules
+
+/// An iron tank lying on the floor from `a` to `b`, `r` in radius.
+@derive(Copy) pub struct Tank { pub a: Uv, pub b: Uv, pub r: f64 }
+
+/// A wall from `a` to `b` that stands `tall` metres over the floor.
+@derive(Copy) pub struct Wall { pub a: Uv, pub b: Uv, pub tall: f64 }
+
+/// The boiler, two retorts that cooked the tins, and a third with its door off, which is the den.
+pub const TANKS: [Tank; 4] = [
+    Tank { a: Uv { u: -96.5, v: -14.5 }, b: Uv { u: -89.5, v: -13.0 }, r: 1.5 },
+    Tank { a: Uv { u: -105.5, v: -13.2 }, b: Uv { u: -102.4, v: -13.4 }, r: 0.85 },
+    Tank { a: Uv { u: -105.0, v: -15.4 }, b: Uv { u: -102.2, v: -15.6 }, r: 0.85 },
+    DEN,
+]
+/// The den's mouth is at `b`.
+pub const DEN: Tank = Tank { a: Uv { u: -101.0, v: 0.3 }, b: Uv { u: -99.6, v: -2.8 }, r: 1.15 }
+
+/// Two pieces of the end wall, with the doorway the route comes in by between them, and one farther in.
+pub const WALLS: [Wall; 3] = [
+    Wall { a: Uv { u: -86.6, v: 10.4 }, b: Uv { u: -84.6, v: 7.7 }, tall: 4.6 },
+    Wall { a: Uv { u: -82.2, v: 4.5 }, b: Uv { u: -80.0, v: 1.5 }, tall: 5.2 },
+    Wall { a: Uv { u: -112.5, v: 3.5 }, b: Uv { u: -107.0, v: 6.6 }, tall: 3.4 },
+]
+
+/// The pier's pilings, in two rows toward the shore.
+pub fn pier() -> Vec<Uv> {
+    let out: Vec<Uv> = []
+    for i in 0..6 {
+        let k = i.to_f64()
+        out.push(uv(-86.0 - k * 4.4, -8.6 - k * 0.5))
+        out.push(uv(-85.0 - k * 4.4, -17.4 - k * 0.4))
+    }
+    out
+}
+
+/// Adds the bodies that stand in for the ruins when something bumps into them.
+fn raise_ruins(g: Ground, mut out: Vec<Boulder>) {
+    for t in TANKS {
+        let long = hyp2(t.b.u - t.a.u, t.b.v - t.a.v)
+        let n = (long / t.r).ceil()
+        for i in 0..=n.to_u64() {
+            let k = (t.r + (long - t.r * 2.0) * i.to_f64() / n) / long
+            let at = tank_at(g, t, k)
+            out.push(stand_in(at, t.r, 1.0))
+        }
+    }
+    for w in WALLS {
+        let n = (hyp2(w.b.u - w.a.u, w.b.v - w.a.v) / 0.7).ceil()
+        for i in 0..=n.to_u64() {
+            let k = i.to_f64() / n
+            let at = uv(w.a.u + (w.b.u - w.a.u) * k, w.a.v + (w.b.v - w.a.v) * k).at_height(0.0)
+            at.y = g.height_at(at.x, at.z) + w.tall * 0.3
+            out.push(stand_in(at, 0.62, w.tall * 0.75 / 0.62))
+        }
+    }
+    for p in pier() {
+        let at = p.at_height(0.0)
+        at.y = g.height_at(at.x, at.z) * 0.5
+        out.push(stand_in(at, 0.3, -at.y * 1.1 / 0.3))
+    }
+}
+
+fn stand_in(at: P3, r: f64, sy: f64) -> Boulder { Boulder { at, r, sy, rot: 0.0, seed: 0, stone: .Built } }
+
+/// The middle of a tank, the share `k` of the way along it. It has sunk a little into the floor.
+pub fn tank_at(g: Ground, t: Tank, k: f64) -> P3 {
+    let mid = uv((t.a.u + t.b.u) * 0.5, (t.a.v + t.b.v) * 0.5).at_height(0.0)
+    uv(t.a.u + (t.b.u - t.a.u) * k, t.a.v + (t.b.v - t.a.v) * k).at_height(g.height_at(mid.x, mid.z) + t.r * 0.8)
+}

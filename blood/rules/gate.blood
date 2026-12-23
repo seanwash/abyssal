@@ -1,0 +1,121 @@
+/// The Surge Gate: the one gap in the wall across the zone. The swell squeezed through it runs out
+/// faster than anyone can swim, then turns and draws gently in, over and over. Old pilings stand in
+/// the gap to hold on to, and past it is a valve that lets the surge through the wall instead.
+///
+/// - Alone, a diver swims while the water draws in, and holds a piling while it runs.
+/// - With two, one holds a piling and so holds the line for the other, who swims straight through.
+namespace rules
+
+pub const GATE: Uv = Uv { u: -64.0, v: 16.5 }
+/// The pilings, from the barren's side to the ruins'. A diver can hold one at any depth.
+pub const PILINGS: [Uv; 3] = [Uv { u: -58.6, v: 16.2 }, Uv { u: -63.6, v: 16.9 }, Uv { u: -69.0, v: 15.8 }]
+/// The valve's wheel, out of the surge on the ruins' side.
+pub const VALVE: Uv = Uv { u: -74.5, v: 14.6 }
+/// How high over the floor the wheel stands.
+pub const WHEEL_HEIGHT: f64 = 1.5
+
+/// Seconds from one surge to the next, how long it runs out, and how fast at its height.
+const CYCLE: f64 = 7.0
+const RUNS: f64 = 4.8
+const PEAK: f64 = 6.4
+/// How fast it draws back in.
+const EBB: f64 = 0.7
+/// How much of the surge a diver feels while their buddy holds the line, and how far the line reaches.
+const ON_LINE: f64 = 0.2
+const LINE_LENGTH: f64 = 14.0
+/// How far from the gap divers can still be gliding on the speed the surge gave them.
+const WASHES: f64 = 18.0
+/// How near a piling a diver can take hold of it, across the water.
+const GRIP: f64 = 1.9
+/// How far from the piling they hang, and how fast they pull themselves there.
+const HANGS: f64 = 0.95
+const HAUL: f64 = 3.0
+const VALVE_REACH: f64 = 2.4
+/// Seconds one diver takes to open the valve. Two take half as long.
+const VALVE_TIME: f64 = 4.0
+
+/// The valve, 0 shut to 1 open. It never slips back, and the surge weakens as it opens.
+@derive(Copy) pub struct Gate { pub open: f64 = 0.0 }
+
+/// How fast the water runs out through the gap `clock` seconds into the dive, in metres a second.
+/// It is below 0 while it draws in.
+pub fn tide(clock: f64) -> f64 {
+    let t = clock - (clock / CYCLE).floor() * CYCLE
+    if t < RUNS { PEAK * smooth(0.0, 0.8, t) * smooth(RUNS, RUNS - 0.7, t) } else { -EBB * std.f64.sin((t - RUNS) / (CYCLE - RUNS) * TURN * 0.5) }
+}
+
+/// What the gate adds to the water's velocity at `p`.
+pub fn Gate.surge(g: Gate, p: P3, clock: f64) -> P3 {
+    if g.open >= 1.0 { return P3.ZERO }
+    let m = to_map(p.x, p.z)
+    let there = smooth(10.0, 6.0, (m.u - GATE.u).abs()) * smooth(7.0, 3.5, (m.v - GATE.v).abs())
+    if there <= 0.0 { return P3.ZERO }
+    uv(tide(clock) * (1.0 - g.open) * there, 0.0).at_height(0.0)
+}
+
+/// The piling a diver at `p` could take hold of.
+fn Gate.piling(g: Gate, p: P3) -> Option<u64> {
+    if g.open >= 1.0 { return .None }
+    let best = Option<u64>.None
+    let near = GRIP
+    for i in 0..PILINGS.len() {
+        let at = PILINGS[i].at_height(0.0)
+        let far = hyp2(at.x - p.x, at.z - p.z)
+        if far >= near { continue }
+        best = .Some(i)
+        near = far
+    }
+    best
+}
+
+/// The piling diver `i` is holding on to. Reviving a buddy comes before taking hold.
+pub fn Dive.holds(d: Dive, i: u64) -> Option<u64> {
+    if !d.divers[i].swimming() || !d.divers[i].stroke.act || d.reviving(i) { return .None }
+    d.gate.piling(d.divers[i].body.at)
+}
+
+/// Whether diver `i`'s buddy holds the line for them.
+pub fn Dive.on_line(d: Dive, i: u64) -> bool { d.holds(1 - i).is_some() && d.divers[0].body.at.dist(d.divers[1].body.at) < LINE_LENGTH }
+
+/// What the gate adds to the water round diver `i`.
+fn Dive.surge_on(d: Dive, i: u64, clock: f64) -> P3 {
+    let water = d.gate.surge(d.divers[i].body.at, clock)
+    if d.on_line(i) { water.times(ON_LINE) } else { water }
+}
+
+/// Whether one diver is reviving the other where the surge, or the speed it gave them, would part them.
+/// They hold on to each other until the key is let go.
+fn Dive.embraced(d: Dive) -> bool {
+    if d.gate.open >= 1.0 || !d.reviving(0) && !d.reviving(1) { return false }
+    let at = d.divers[0].body.at
+    let m = to_map(at.x, at.z)
+    (m.u - GATE.u).abs() < WASHES && (m.v - GATE.v).abs() < WASHES
+}
+
+/// Moves a diver holding `piling` for a step: they pull themselves in behind it and hang there, facing
+/// into the surge.
+fn hold_on(reef: Reef, mut s: Body, piling: u64, dt: f64) {
+    let post = PILINGS[piling]
+    let to = uv(post.u + HANGS, post.v).at_height(s.at.y).less(s.at)
+    s.vel = to.times(std.f64.min(6.0, HAUL / std.f64.max(to.length(), 1.0e-6)))
+    s.yaw = wrap_angle(s.yaw + wrap_angle(-TURN / 8.0 - s.yaw) * ease(TURN_RESPONSE, dt))
+    drift(reef, mut s, DIVER, dt)
+}
+
+/// Where the valve's wheel is.
+pub fn valve_at(reef: Reef) -> P3 { reef.floor_at(VALVE).plus(P3 { x: 0.0, y: WHEEL_HEIGHT, z: 0.0 }) }
+
+/// What the gate offers a diver at `p`. Height counts for little, since it is hard to judge.
+fn Gate.offers(g: Gate, p: P3) -> Target {
+    if g.open >= 1.0 { return .Nothing }
+    let at = VALVE.at_height(0.0)
+    if hyp2(at.x - p.x, at.z - p.z) < VALVE_REACH { return .Valve }
+    match g.piling(p) { .Some(piling) => .Hold { piling }, .None => .Nothing }
+}
+
+/// A diver turns the valve for a step.
+fn Dive.turn_valve(mut d: Dive, dt: f64) {
+    if d.gate.open >= 1.0 { return }
+    d.gate.open = std.f64.min(1.0, d.gate.open + dt / VALVE_TIME)
+    if d.gate.open >= 1.0 { d.events.push(Event.Opened) }
+}

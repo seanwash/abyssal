@@ -211,6 +211,13 @@ vec2 urchins(vec2 q) {
   return best;
 }
 void main() {
+  // A steep slope between the camera and the diver dissolves as rock does, and a crest right in front of
+  // them. Floor that only rises toward the camera stays.
+  float high = p.y - DIVER.y;
+  if (high > -0.6) {
+    float wall = cover(p - DIVER, 1.7, 4.2) * smoothstep(0.86, 0.72, normalize(n).y) * smoothstep(-0.6, 0.2, high);
+    if (max(wall, cover(p - DIVER, 0.8, 1.7) * smoothstep(0.1, 0.6, high)) > dither()) discard;
+  }
   float rock = max(m.x, max(m.y, m.z)), up = normalize(n).y;
   float broad = fbm(vec3(p.xz * 0.16, 1.0)), fine = noise(vec3(p.xz * 7.0, 2.0)), grain = noise(vec3(p.xz * 31.0, 7.0));
   float drift = noise(vec3(p.xz * 0.5, 4.0)), ripple = sin(p.x * 3.4 + p.z * 1.2 + drift * 7.0) * 0.5 + 0.5;

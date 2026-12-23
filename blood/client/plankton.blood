@@ -29,10 +29,10 @@ pub fn Plankton.new() -> Plankton needs { Gpu } {
 
 fn wrap(x: f32, mid: f32, size: f32) -> f32 { x - ((x - mid) / size + 0.5).floor() * size }
 
-pub fn Plankton.step(mut p: Plankton, focus: math.Vec3, movers: [Mover], clock: f64, dt: f32) {
+pub fn Plankton.step(mut p: Plankton, focus: math.Vec3, movers: [Mover], gate: rules.Gate, clock: f64, dt: f32) {
     let settle = 1.0 - std.f32.exp(-0.9 * dt)
     let fade = std.f32.exp(-0.75 * dt)
-    let swell = to_v3(rules.swell(rules.P3 { x: focus.x.to_f64(), y: focus.y.to_f64(), z: focus.z.to_f64() }, clock))
+    let swell = water_at(gate, focus, clock)
     // All of it is slowly falling.
     let water = v3(swell.x, swell.y - 0.025, swell.z)
     p.data.clear()

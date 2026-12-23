@@ -51,12 +51,12 @@ pub fn Bubbles.breathe(mut b: Bubbles, i: u64, mouth: math.Vec3, vel: math.Vec3,
     if began { Breath.Out } else if drawing { Breath.In } else { Breath.Hold }
 }
 
-pub fn Bubbles.step(mut b: Bubbles, clock: f64, dt: f32) {
+pub fn Bubbles.step(mut b: Bubbles, gate: rules.Gate, clock: f64, dt: f32) {
     b.data.clear()
     let t = clock.to_f32()
     let k = 1.0 - std.f32.exp(-5.0 * dt)
     for p in mut b.all {
-        let water = to_v3(rules.swell(rules.P3 { x: p.at.x.to_f64(), y: p.at.y.to_f64(), z: p.at.z.to_f64() }, clock))
+        let water = water_at(gate, p.at, clock)
         // Small ones dawdle, big ones zigzag up.
         let rise = 0.55 + p.r * 13.0
         let zig = std.f32.sin(t * 7.0 + p.phase) * p.r * 9.0

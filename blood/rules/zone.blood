@@ -349,5 +349,8 @@ pub fn Reef.cannery_row() -> Reef {
     let rocks = RockGrid.build(boulders)
     let r = Reef { ground, boulders, rocks, kelp: [] }
     plant_kelp(pl, mut r)
+    // Last, so that everything before it lies where the TypeScript game has it.
+    raise_ruins(r.ground, mut r.boulders)
+    r.rocks = RockGrid.build(r.boulders)
     r
 }

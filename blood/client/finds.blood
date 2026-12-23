@@ -143,6 +143,28 @@ fn Mesh.look(mut m: Mesh, item: rules.Item, f: Frame, lit: f32) {
         .LingcodSwab => m.vial(f, 0xc8c0a0, lit)
         .CabezonSwab => m.vial(f, 0xa8b888, lit)
         .SealionSwab => m.vial(f, 0xe0b8a8, lit)
+        .SardineTin => {
+            m.block(Frame { at: f.out(v3(0.0, 0.07, 0.0)), ..f }, v3(0.25, 0.06, 0.17), shiny(0xa8aca4, 0xd8f0f0, lit * 0.8))
+            m.block(Frame { at: f.out(v3(0.0, 0.135, 0.0)), ..f }, v3(0.21, 0.006, 0.13), shiny(0xb8482c, 0xff9060, lit))
+            m.slug(Frame { at: f.out(v3(0.0, 0.09, 0.0)), side: f.ahead, ahead: f.side, up: f.up }, 0.045, 0.15, shiny(0xe8d8a0, 0xfff0c0, lit))
+        }
+        .DrilledClam => {
+            m.lump(f, v3(0.0, 0.07, 0.0), v3(0.25, 0.095, 0.21), Skin { mottle: 0.5, ..shiny(0xc8b494, 0xffe8c0, lit * 0.7) })
+            for i in 0..4 { m.lump(f, v3(0.0, 0.085, 0.02 - i.to_f32() * 0.035), v3(0.21 - i.to_f32() * 0.035, 0.085, 0.15 - i.to_f32() * 0.02), shiny(if i % 2 == 0 { 0xa88c6c } else { 0xdccbb0 }, 0xffe8c0, lit * 0.6)) }
+            m.lump(f, v3(0.09, 0.145, 0.05), v3(0.022, 0.02, 0.022), Skin.plain(0x080604))
+        }
+        .SiltCore => {
+            m.tube([rib(f.out(v3(-0.26, 0.09, 0.0)), 0.085, 0.085), rib(f.out(v3(0.26, 0.09, 0.0)), 0.085, 0.085)], f.up, Skin { color: rgb(0x9ab0ac), glow: rgb(0x90c0c0).scale(0.06 + lit * 0.4) })
+            // The silt lies in it in even bands.
+            for i in 0..9 { m.tube([rib(f.out(v3(-0.225 + i.to_f32() * 0.05, 0.09, 0.0)), 0.09, 0.09), rib(f.out(v3(-0.20 + i.to_f32() * 0.05, 0.09, 0.0)), 0.09, 0.09)], f.up, shiny(0x5c5442, 0xc0b890, lit * 0.5)) }
+            for x in [-0.28f32, 0.28] { m.lump(f, v3(x, 0.09, 0.0), v3(0.035, 0.10, 0.10), shiny(0xb38a3c, 0xffe0a0, lit)) }
+        }
+        .WornBolt => {
+            let steel = shiny(0xc4ccd0, 0xd8f0ff, lit)
+            m.tube([rib(f.out(v3(-0.23, 0.09, 0.0)), 0.0, 0.0), rib(f.out(v3(-0.22, 0.09, 0.0)), 0.05, 0.05), rib(f.out(v3(0.18, 0.09, 0.0)), 0.05, 0.05)], f.up, steel)
+            for i in 0..6 { m.tube([rib(f.out(v3(-0.20 + i.to_f32() * 0.032, 0.09, 0.0)), 0.05, 0.05), rib(f.out(v3(-0.19 + i.to_f32() * 0.032, 0.09, 0.0)), 0.059, 0.059), rib(f.out(v3(-0.18 + i.to_f32() * 0.032, 0.09, 0.0)), 0.05, 0.05)], f.up, steel) }
+            m.tube([rib(f.out(v3(0.17, 0.09, 0.0)), 0.0, 0.0), rib(f.out(v3(0.18, 0.09, 0.0)), 0.115, 0.115), rib(f.out(v3(0.28, 0.09, 0.0)), 0.115, 0.115), rib(f.out(v3(0.29, 0.09, 0.0)), 0.0, 0.0)], f.up, steel)
+        }
         .Ammonite => {
             m.lump(f, v3(0.0, 0.03, 0.0), v3(0.36, 0.11, 0.30), Skin { mottle: 0.4, ..shiny(0xc8c0ac, 0xffe0a0, lit * 0.5) })
             // A coil lying in the stone, ribbed, tightening to its heart.

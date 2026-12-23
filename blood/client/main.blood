@@ -12,6 +12,8 @@ struct Game {
     shafts: Shafts
     /// The rare and named gear whose bell has rung, by id.
     rung: Vec<u16>
+    surge: Surge
+    shoal: Shoal
     /// How each animal is drawn and heard, in the dive's order.
     creatures: Vec<Creature>
     flesh: Mesh
@@ -102,6 +104,8 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32) -> u64 needs { 
         bubbles
         shafts: Shafts.open()
         rung: []
+        surge: Surge.open()
+        shoal: Shoal.new()
         flesh: Mesh.new()
         hud: Hud.open(roman, italic)
         keys: Keys {}
@@ -255,6 +259,8 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
     }
     g.hurt = std.f32.max(g.hurt - dt * 1.6, 0.0)
     g.gadgets.step(dt)
+    let (loud, side) = g.heard(rules.GATE.at_height(-6.0), 26.0)
+    g.surge.sound(g.dive.gate, g.dive.clock, if g.dive.divers[g.me].aboard { 0.0 } else { loud }, side)
     g.listen()
 }
 
@@ -391,6 +397,10 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 Speaker.play(g.gadgets.shared, 0.9, 1.0, 0.0)
                 g.hud.tell(if by == g.me { "You are sharing your air." } else { "Your buddy is sharing their air with you." }, PAPER, 3.0)
             }
+            .Opened => {
+                Speaker.play(g.voices.opened, 1.0, 1.0, 0.0)
+                g.hud.tell("The valve is open. The surge goes through the wall now, and the gap is calm.", PAPER, 5.0)
+            }
             .Again => {
                 g.was = g.dive.bodies()
                 g.focus = to_v3(g.dive.divers[g.me].body.at)
@@ -511,6 +521,18 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         let top = to_v3(s.at.at_height(0.0))
         if camera.sees(top.add(v3(0.0, -4.0, 0.0)), 6.0) { g.flesh.station_line(top, g.reef.floor_at(s.at).y.to_f32(), clock.to_f32()) }
     }
+    let valve = to_v3(rules.valve_at(g.reef))
+    if camera.sees(valve, 2.0) { g.flesh.wheel(valve, g.dive.gate.open.to_f32(), if g.dive.target(g.me) is .Valve { 0.5 + std.f32.sin(clock.to_f32() * 6.0) * 0.2 } else { 0.0 }) }
+    if camera.sees(to_v3(rules.GATE.at_height(-6.0)), 11.0) { g.surge.streak(mut g.flesh, g.dive.gate, clock, dt) }
+    for i in 0u64..2 {
+        if !g.dive.divers[1 - i].swimming() || !g.dive.on_line(1 - i) || g.dive.holds(1 - i).is_some() { continue }
+        g.flesh.lifeline(to_v3(bodies[i].at), to_v3(bodies[1 - i].at), clock.to_f32())
+        break
+    }
+    if Shoal.near(camera) {
+        g.shoal.step(movers, clock, dt)
+        g.flesh.shoal(g.shoal)
+    }
     // The one your key reaches, or else the nearest.
     let near: Option<u64> = match g.dive.target(g.me) {
         .Calm { beast } => .Some(beast)
@@ -519,8 +541,9 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.forest.step(me.at, movers, clock, dt)
     g.forest.lay_out(me.at, camera)
     g.plankton.ring(g.gadgets)
-    g.plankton.step(at, movers, clock, dt)
-    g.bubbles.step(clock, dt)
+    g.plankton.step(at, movers, g.dive.gate, clock, dt)
+    if camera.sees(to_v3(rules.GATE.at_height(-6.0)), 12.0) { g.surge.step(mut g.bubbles, g.dive.gate, g.reef, clock, dt) }
+    g.bubbles.step(g.dive.gate, clock, dt)
     Gpu.fill(g.view.flesh, g.flesh.verts, g.flesh.index)
 
     let other = 1 - g.me

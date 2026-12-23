@@ -12,16 +12,19 @@ pub fn heights(h: u64, mut out: [f32]) -> u32 {
     })
 }
 
-/// Seven numbers a boulder: x, y, z, r, sy, rot, seed.
+/// Seven numbers a boulder: x, y, z, r, sy, rot, seed. The ruins stand only in this game, and come last.
 @export("parity_boulders")
 pub fn boulders(h: u64, mut out: [f64]) -> u32 {
     std.hot.with_box<rules.Reef, u32>(h, { r =>
+        let n: u64 = 0
         for i in 0..r.boulders.len() {
             let b = r.boulders[i]
+            if b.stone == rules.Stone.Built { break }
+            n += 1
             let row: [f64; 7] = [b.at.x, b.at.y, b.at.z, b.r, b.sy, b.rot, b.seed.to_f64()]
             for k in 0..7 { out[i * 7 + k] = row[k] }
         }
-        r.boulders.len().to_u32()
+        n.to_u32()
     })
 }
 

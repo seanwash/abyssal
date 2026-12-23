@@ -37,6 +37,8 @@ pub struct Voices {
     /// A lamp first reaching rare gear, and a named piece.
     pub rare: u32
     pub named: u32
+    /// The Surge Gate's valve seating open.
+    pub opened: u32
 }
 
 struct Tape { s: Vec<f32>, rng: rules.Rng }
@@ -144,6 +146,11 @@ pub fn Voices.open() -> Voices needs { Speaker } {
     let logged = Tape.new(0.9)
     logged.hiss(0.0, 0.12, 0.3, 0.9, 0.10, 1.0)
     logged.tone(0.07, 0.8, 784.0, 784.0, 0.13, 0.15, 0.0, Swell { attack: 0.008, fade: 5.0 })
+    let opened = Tape.new(3.0)
+    opened.tone(0.0, 1.6, 92.0, 61.0, 0.34, 0.9, 0.012, Swell { attack: 0.02, hold: 0.3, fade: 2.6 })
+    opened.hiss(0.0, 2.8, 0.01, 0.16, 0.9, 0.7)
+    opened.tone(0.5, 2.4, note(12.0), note(12.0), 0.12, 0.3, 0.002, Swell { attack: 0.2, hold: 0.6, fade: 1.8 })
+    opened.tone(0.62, 2.3, note(19.0), note(19.0), 0.09, 0.3, 0.002, Swell { attack: 0.2, hold: 0.6, fade: 1.8 })
     let sea = Tape.new(8.0)
     sea.hiss(0.0, 8.0, 0.002, 0.016, 1.5, 0.0)
     // The last second fades into the first, so the sea comes round without a seam.
@@ -171,6 +178,7 @@ pub fn Voices.open() -> Voices needs { Speaker } {
         logged: Speaker.load(logged.s, false)
         rare: Speaker.load(peal([659.25, 987.77]), false)
         named: Speaker.load(peal([440.0, 659.25, 880.0, 1108.73, 1318.51]), false)
+        opened: Speaker.load(opened.s, false)
     }
 }
 
