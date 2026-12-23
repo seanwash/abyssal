@@ -48,6 +48,10 @@ pub fn Health.glow(h: Health, flare: f32) -> math.Vec3 {
 pub struct Words {
     pub latin: str
     pub name: str
+    /// News: it was lying hidden, and shows itself.
+    pub found: str
+    /// How to come within earshot of it.
+    pub closer: str
     /// When it is calmed for good.
     pub calm: str
     /// While it is too worked up to hear its song.
@@ -65,10 +69,11 @@ pub struct Creature {
     /// The note being heard, so each sounds once, and whether its wind-up has been.
     humming: Option<u64>
     winding: bool
+    hidden: bool
 }
 
 pub fn Creature.new(b: rules.Beast) -> Creature needs { Gpu, Speaker } {
-    Creature { health: Health {}, form: Form.new(b), voice: voice_of(b), humming: .None, winding: false }
+    Creature { health: Health {}, form: Form.new(b), voice: voice_of(b), humming: .None, winding: false, hidden: b.hidden() }
 }
 
 /// Moves its body to `at`, where it is drawn this frame.
@@ -91,4 +96,11 @@ pub fn Creature.sing(mut c: Creature, b: rules.Beast, loud: f32, side: f32) need
     let winding = winding_up(b)
     if winding && !c.winding { Speaker.play(c.voice.winding, loud, 1.0, side) }
     c.winding = winding
+}
+
+/// Whether it has just come out of hiding.
+pub fn Creature.came_out(mut c: Creature, b: rules.Beast) -> bool {
+    let out = c.hidden && !b.hidden()
+    c.hidden = b.hidden()
+    out
 }

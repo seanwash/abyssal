@@ -138,6 +138,8 @@ pub fn Fish.draw_eggs(f: Fish) needs { Gpu } { Gpu.draw(f.eggs, 1) }
 pub fn lingcod_words() -> Words {
     Words {
         latin: "Ophiodon elongatus", name: "Lingcod"
+        found: ""
+        closer: "Swim closer to calm"
         calm: "It settles over its eggs."
         busy: "It’s coiling: slip aside. It keeps your place in the song"
         sung: "Its song, whole. It settles back toward its eggs."

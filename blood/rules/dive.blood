@@ -138,11 +138,12 @@ pub fn Dive.away(d: Dive, me: u64, b: Beast) -> f64 {
     hyp3(to.x, to.y * 0.5, to.z)
 }
 
-/// The animal nearest diver `me`, calm or not.
+/// The animal nearest diver `me`, calm or not, of those that can be seen.
 pub fn Dive.nearest(d: Dive, me: u64) -> Option<u64> {
     let best = Option<u64>.None
     let near: f64 = 1.0e9
     for i in 0..d.beasts.len() {
+        if d.beasts[i].hidden() { continue }
         let far = d.away(me, d.beasts[i])
         if far < near {
             best = .Some(i)
@@ -166,7 +167,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
     for i in 0..d.beasts.len() {
         let b = d.beasts[i]
         let far = d.away(me, b)
-        if b.calm || far >= near || far >= EARSHOT { continue }
+        if b.calm || b.hidden() || far >= near || far >= b.nature().earshot { continue }
         best = Target.Calm { beast: i }
         near = far
     }

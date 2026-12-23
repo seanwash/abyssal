@@ -4,7 +4,8 @@ namespace client
 
 const AROUND: u32 = 12
 
-/// How a tube looks: its colour, how much it glows with that glow's colour, and its rim's light.
+/// How a tube looks: its colour, how much it glows with that glow's colour, and how mottled it is
+/// from 0 to 1. From 1 to 2 it takes on the paint of the rock it lies on.
 @derive(Copy) pub struct Skin { pub color: math.Vec3, pub glow: math.Vec3, pub mottle: f32 = 0.0 }
 
 pub fn Skin.plain(c: u32) -> Skin { Skin { color: rgb(c), glow: math.Vec3.ZERO } }

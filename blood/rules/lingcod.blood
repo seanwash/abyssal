@@ -2,7 +2,7 @@
 /// lunges and bites. The lunge commits late in the coil, so a diver who reads the coil slips aside.
 namespace rules
 
-const LINGCOD: Nature = Nature { hull: Hull { r: 0.5, h: 0.3 }, notice: 6.5 }
+const LINGCOD: Nature = Nature { hull: Hull { r: 0.5, h: 0.3 }, notice: 6.5, earshot: 7.0, forgets: 0.04 }
 const COIL: f64 = 0.55
 /// How far into the coil it stops following its prey and commits to where the lunge goes.
 const COMMIT: f64 = 0.7

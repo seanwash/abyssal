@@ -190,10 +190,10 @@ fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
         return (if b.notes()[b.song.answered].beat == rules.Beat.Long { "Hold [Space] until the bar fills" } else { "Tap [Space] for the dot" }, false)
     }
     let to = b.body.at.less(d.divers[me].body.at)
-    if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < rules.EARSHOT {
+    if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < b.nature().earshot {
         return (if to.y < 0.0 { "Sink [J] to its depth to calm it" } else { "Rise [K] to its depth to calm it" }, false)
     }
-    ("Swim closer to calm", false)
+    (near.words.closer.clone(), false)
 }
 
 /// What the key does to the find it reaches.

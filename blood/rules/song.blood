@@ -10,8 +10,6 @@ namespace rules
 pub fn tap(pitch: f64) -> Note { Note { beat: Beat.Short, pitch } }
 pub fn hold(pitch: f64) -> Note { Note { beat: Beat.Long, pitch } }
 
-/// How far a song carries. Height counts half, since it is the hardest distance to judge.
-pub const EARSHOT: f64 = 7.0
 /// Seconds a note lasts, the gap after it, and the rest before the song comes round again.
 const SHORT: f64 = 0.20
 const LONG: f64 = 0.74
