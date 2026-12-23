@@ -15,6 +15,7 @@ pub struct Log {
     pub finds: Vec<Find>
     pub trips: u32
     known: Vec<Known>
+    board: Board
     /// Lines a newer game wrote, kept for it.
     strange: Vec<str>
     /// Counts changes, so the server knows when to save it and tell the divers.
@@ -25,7 +26,7 @@ pub struct Log {
     pub kept: Kept
 }
 
-pub fn Log.new() -> Log { Log { finds: [], trips: 0, known: [], strange: [], version: 1, fresh: 0, climber: 0, kept: .Nowhere } }
+pub fn Log.new() -> Log { Log { finds: [], trips: 0, known: [], board: Board.new(), strange: [], version: 1, fresh: 0, climber: 0, kept: .Nowhere } }
 
 /// Whether the party has this for good, so the reef no longer does.
 fn Log.done_with(l: Log, item: Item) -> bool {
@@ -66,6 +67,7 @@ pub fn Log.write(l: Log) -> str {
         out.push("\n")
     }
     for k in l.known { out.push("knows ${k.who} ${k.kind}\n") }
+    l.board.write(mut out)
     for line in l.strange { out.push("$line\n") }
     out
 }
@@ -99,7 +101,7 @@ fn Log.read_line(mut l: Log, words: [str]) -> Option<bool> {
         l.finds.push(Find { item, by, trip: count_of(words[2])? })
     } else if words[0] == "knows" && words.len() == 3 {
         l.learn(words[1], words[2])
-    } else {
+    } else if !l.board.read_line(words) {
         return .Some(false)
     }
     .Some(true)
@@ -116,11 +118,12 @@ pub struct Shelf {
     pub fresh: Vec<Item>
     pub yours: bool
     pub kept: Kept
+    pub case: Case
 }
 
 pub fn Dive.shelf(d: Dive, seat: u64) -> Shelf {
     let l = d.log
-    let s = Shelf { entries: [], trips: l.trips, fresh: [], yours: l.climber == seat, kept: l.kept }
+    let s = Shelf { entries: [], trips: l.trips, fresh: [], yours: l.climber == seat, kept: l.kept, case: d.case(seat) }
     for item in Item.values() {
         let e = Entry { item, count: 0, trip: 0, yours: false, theirs: false }
         for f in l.finds {

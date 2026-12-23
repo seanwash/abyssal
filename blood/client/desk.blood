@@ -6,13 +6,13 @@ namespace client
 /// A page of the station's screen. To add one, give it a line here; the compiler then asks for its
 /// key in `Page.tab`, what its keys do in `Desk.press`, and its picture in `Hud.draw_station`. Keep
 /// what it remembers in a field of `Desk`.
-@derive(Copy, Eq, std.Enum) pub enum Page { Shelf }
+@derive(Copy, Eq, std.Enum) pub enum Page { Shelf, Board }
 
 /// The key that opens a page and closes it again, and what the screen calls it.
 pub struct Tab { pub code: str, pub words: str }
 
 /// The page's tab. The shelf has none: it is what the others close to.
-pub fn Page.tab(p: Page) -> Option<Tab> { match p { .Shelf => .None } }
+pub fn Page.tab(p: Page) -> Option<Tab> { match p { .Shelf => .None, .Board => .Some(Tab { code: "KeyC", words: "[C] Case board" }) } }
 
 /// What became of a key pressed at the station.
 @derive(Copy) pub enum Press { Unused, Taken, Chose { choice: rules.Choice } }
@@ -27,6 +27,7 @@ pub fn Page.tab(p: Page) -> Option<Tab> { match p { .Shelf => .None } }
     pick: u64 = 0
     /// Whether you climbed out to it, or only joined here.
     climbed: bool = false
+    board: Pinboard = Pinboard {}
 }
 
 /// Someone climbed out: the last trip's finds are shown again from the first, the note on that one.
@@ -51,10 +52,12 @@ pub fn Desk.press(mut k: Desk, s: rules.Shelf, code: str) -> Press {
         }
     }
     if code == "Escape" {
+        // A clue being carried goes back first.
+        if k.page == Page.Board && k.board.put_back() { return .Taken }
         k.page = Page.Shelf
         return .Taken
     }
-    match k.page { .Shelf => k.press_shelf(s, code) }
+    match k.page { .Shelf => k.press_shelf(s, code), .Board => k.press_board(s, code) }
 }
 
 /// The shelf's keys: A and D read along it, and R begins a new evening.
@@ -75,8 +78,8 @@ pub fn Desk.step(mut k: Desk, s: rules.Shelf, dt: f32) -> bool {
     true
 }
 
-/// Sets `words` in lines no longer than `width`, `down` apart.
-fn Hud.wrapped(mut h: Hud, words: str, x: f32, y: f32, width: f32, down: f32, set: Set) {
+/// Sets `words` in lines no longer than `width`, `down` apart, and returns the last one's baseline.
+fn Hud.wrapped(mut h: Hud, words: str, x: f32, y: f32, width: f32, down: f32, set: Set) -> f32 {
     let line = ""
     let at = y
     for word in words.split(" ") {
@@ -89,7 +92,8 @@ fn Hud.wrapped(mut h: Hud, words: str, x: f32, y: f32, width: f32, down: f32, se
             line = longer
         }
     }
-    let _ = h.left(line, x, at, set)
+    h.left(line, x, at, set)
+    at
 }
 
 /// Who brought a find back.
@@ -171,10 +175,16 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
     h.fill(mid - 60.0, 138.0, 120.0, 1.0, RULE)
     let tabs = ""
     for p in Page.values() {
-        if p.tab() is .Some(t) { tabs.push(if k.page == p { "    [Esc] Back to the shelf" } else { "    ${t.words}" }) }
+        if p.tab() is .Some(t) { tabs.push(if k.page == p { if k.board.carrying() { "    [C] Back to the shelf" } else { "    [Esc] Back to the shelf" } } else { "    ${t.words}" }) }
     }
     h.right(tabs, x + 1010.0, 125.0, Set { size: 16.0, face: Face.Italic })
-    match k.page { .Shelf => h.shelf_page(d, s, k, x) }
+    match k.page {
+        .Shelf => {
+            h.right(board_news(d, me, s), x + 1010.0, 145.0, Set { size: 15.0, face: Face.Italic, ink: GOLD })
+            h.shelf_page(d, s, k, x)
+        }
+        .Board => h.board_page(d, me, s, k.board, x)
+    }
 
     let foot = h.h - 38.0
     h.fill(x, foot - 24.0, 1010.0, 1.0, RULE)

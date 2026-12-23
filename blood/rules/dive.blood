@@ -96,6 +96,7 @@ pub fn Dive.join(mut d: Dive, reef: Reef, i: u64) { d.divers[i] = Diver { here: 
 /// Seats diver `who`, known by that name in the log. A party that has logged something meets at the
 /// station, where its shelf is, and a new one starts in the water.
 pub fn Dive.seat(mut d: Dive, reef: Reef, i: u64, who: str) {
+    if d.who[i] != who { d.forget_marks(i) }
     d.who[i] = who.clone()
     d.join(reef, i)
     d.divers[i].aboard = d.log.trips > 0

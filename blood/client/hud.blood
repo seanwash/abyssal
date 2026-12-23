@@ -16,7 +16,7 @@ const NIGHT: Ink = Ink { r: 0.008, g: 0.043, b: 0.063, a: 0.60 }
 pub fn Ink.fade(i: Ink, k: f32) -> Ink { Ink { a: i.a * k, ..i } }
 
 /// What each shape's shader does; the order is the one in `INK_FS`.
-@derive(Copy) enum Shape { Fill, Letter, Diamond, Shade, Key, Pill }
+@derive(Copy) enum Shape { Fill, Letter, Diamond, Shade, Key, Pill, Line }
 
 pub struct Hud {
     letters: Letters
@@ -73,7 +73,7 @@ pub fn Hud.missed(mut h: Hud, beat: rules.Beat) {
 }
 
 fn Hud.shape(mut h: Hud, x: f32, y: f32, w: f32, tall: f32, shape: Shape, ink: Ink) {
-    let kind: f32 = match shape { .Fill => 0.0, .Letter => 1.0, .Diamond => 2.0, .Shade => 3.0, .Key => 4.0, .Pill => 5.0 }
+    let kind: f32 = match shape { .Fill => 0.0, .Letter => 1.0, .Diamond => 2.0, .Shade => 3.0, .Key => 4.0, .Pill => 5.0, .Line => 6.0 }
     for v in [x, y, w, tall, 0.0, 0.0, w, tall, ink.r, ink.g, ink.b, ink.a, kind] { h.data.push(v) }
 }
 fn Hud.fill(mut h: Hud, x: f32, y: f32, w: f32, tall: f32, ink: Ink) { h.shape(x, y, w, tall, Shape.Fill, ink) }

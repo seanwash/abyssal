@@ -1,0 +1,304 @@
+/// The case board: what the party's clues mean, worked out at the station. A logged clue waits loose
+/// until a diver pins it to the question it bears on. Once a question has every clue it needs, each
+/// diver marks the answer they believe, and it is settled when everyone marks the same one. An answer
+/// the clues rule out is struck with the reason, and the others stay open.
+///
+/// Every word and number of the case is here: the clues, then the questions, then the page's end.
+/// A clue says what a diver saw. What it means is for the divers to say.
+namespace rules
+
+/// Nitrate in micromoles a litre: over the Urchin Barren, then farther and farther out along the
+/// Anchovy Line.
+pub const NITRATE: [u64; 4] = [4, 12, 21, 34]
+/// Millions of years ago: the youngest and oldest of the bay's fossil beds, and the last ammonite.
+pub const BEDS: [u64; 2] = [3, 17]
+pub const LAST_AMMONITE: u64 = 66
+
+fn nitrate_clue(i: u64) -> Facts {
+    let (place, note) = [
+        ("Urchin Barren", "Taken over the grazed rock. An ordinary reading for the season."),
+        ("Anchovy Line, near", "Taken where the line leaves the kelp. A little high."),
+        ("Anchovy Line, middle", "Taken farther out along the line. The water is no colder here than in the kelp."),
+        ("Anchovy Line, far", "Taken at the last of the line before the dark, the farthest out toward Moss Landing."),
+    ][i]
+    Facts { latin: "Nitrate, ${NITRATE[i]} μmol/L", name: "Water sample, $place", rank: .Sample, note: note.clone() }
+}
+
+fn bloom_clue() -> Facts {
+    Facts {
+        latin: "Pseudo-nitzschia australis", name: "Water sample, bloom diatoms", rank: .Sample
+        note: "Murky brown water from the far end of the Anchovy Line, thick with diatoms. This kind can make domoic acid."
+    }
+}
+
+fn anchovy_clue() -> Facts {
+    Facts {
+        latin: "Engraulis mordax", name: "Northern anchovy", rank: .Sample
+        note: "One of many lying along the line. Its gut is packed with brown diatoms."
+    }
+}
+
+fn sealion_clue() -> Facts {
+    Facts {
+        latin: "Zalophus californianus, serum", name: "Blood serum from the sick sea lion", rank: .Sample
+        note: "Well fed and unhurt, yet seizing, its head weaving side to side. Its serum holds domoic acid, which attacks the nerves."
+    }
+}
+
+/// Page one leaves the sick fish unexplained, so neither guard's swab bears on a question yet: the
+/// bloom's poison harms sea lions but not fish.
+fn lingcod_clue() -> Facts {
+    Facts {
+        latin: "Ophiodon elongatus, mucus", name: "Swab from the calmed lingcod", rank: .Sample
+        note: "Taken once it settled. No wound and no parasite."
+    }
+}
+fn cabezon_clue() -> Facts {
+    let apart = std.f64.round(hyp2(CABEZON_NEST.u - LINGCOD_NEST.u, CABEZON_NEST.v - LINGCOD_NEST.v)).to_u64()
+    Facts {
+        latin: "Scorpaenichthys marmoratus, mucus", name: "Swab from the calmed cabezon", rank: .Sample
+        note: "Taken once it settled. Its mouth is turquoise inside, as in every cabezon. A lingcod, just as sick, guards its own nest $apart m to the west."
+    }
+}
+
+fn ammonite_clue() -> Facts {
+    Facts {
+        latin: "Ammonoidea", name: "Ammonite, out of place", rank: .Evidence, pry: true
+        note: "Ammonites died out with the dinosaurs, $LAST_AMMONITE million years ago. This one’s ribs are sharp, and the pale rock around it doesn’t match McAbee’s granite."
+    }
+}
+
+/// The page's questions, in the order they stand on it. To add one, give it a line here and its
+/// puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite }
+
+pub struct Answer {
+    /// What saves call it.
+    name: str
+    pub text: str
+    /// What in the clues rules it out. The one without this is the one they bear out.
+    pub against: Option<str>
+}
+
+pub struct Puzzle {
+    pub ask: str
+    /// The clues that bear on it. All of them have to be pinned before its answers open.
+    pub needs: Vec<Item>
+    pub answers: Vec<Answer>
+    /// What the page says once it is answered.
+    pub close: str
+}
+
+fn wrong(name: str, text: str, against: str) -> Answer { Answer { name: name.clone(), text: text.clone(), against: .Some(against.clone()) } }
+fn right(name: str, text: str) -> Answer { Answer { name: name.clone(), text: text.clone(), against: .None } }
+
+pub fn Question.puzzle(q: Question) -> Puzzle {
+    match q {
+        .Nitrate => Puzzle {
+            ask: "Where is the nitrate coming from?"
+            needs: [.NitrateBarren, .NitrateAnchovy1, .NitrateAnchovy2, .NitrateAnchovy3]
+            answers: [
+                wrong("barren", "Off the Urchin Barren, now its kelp is gone", "Then the barren would read highest. It reads ${NITRATE[0]}."),
+                right("moss_landing", "From somewhere out toward Moss Landing"),
+                wrong("upwelling", "Up from the deep, with the season’s cold water", "Upwelling brings cold water. The line got no colder as the nitrate climbed."),
+            ]
+            close: "It climbs from ${NITRATE[1]} to ${NITRATE[3]} along the Anchovy Line, while the barren reads an ordinary ${NITRATE[0]}. The source lies out toward Moss Landing."
+        }
+        .Sickness => Puzzle {
+            ask: "What is making the sea lion sick?"
+            needs: [.BloomSample, .Anchovy, .SealionSwab]
+            answers: [
+                wrong("hunger", "Hunger, with the urchins eating the kelp", "The sea lion was well fed, and hunger puts no domoic acid in its blood."),
+                wrong("wasting", "The wasting disease that took the sea stars", "Wasting is a disease of sea stars. Sea lions don’t catch it."),
+                right("bloom", "Poison from the bloom"),
+            ]
+            close: "The bloom’s diatoms make domoic acid. Anchovies eat the diatoms, and sea lions eat the anchovies."
+        }
+        .Ammonite => Puzzle {
+            ask: "How did an ammonite get here?"
+            needs: [.Ammonite]
+            answers: [
+                right("hauled", "In a load of rock from somewhere else"),
+                wrong("beds", "Out of the bay’s own fossil beds", "The beds around the bay are ${BEDS[0]} to ${BEDS[1]} million years old. Ammonites were gone $LAST_AMMONITE million years ago."),
+                wrong("surf", "Down the coast, rolled along by storm surf", "Surf would have worn it smooth. Its ribs are sharp."),
+            ]
+            close: "No fossil bed around the bay is old enough to hold it, and the pale rock isn’t McAbee’s. Somebody hauled it in and dumped it."
+        }
+    }
+}
+
+pub const PAGE_TITLE: str = "What is wrong with the bay?"
+/// What the page says once every question on it is answered.
+pub const PAGE_END: str = "Something out toward Moss Landing may be feeding the bloom, and someone is dumping rock in the bay. The next page asks who."
+
+/// An answer the party settled on, right or wrong, and who agreed on it.
+struct Verdict { question: Question, answer: u64, by: Vec<str> }
+
+/// The answer the diver in seat `who` believes, until everyone agrees on one. Marks are not saved.
+@derive(Copy) struct Mark { who: u64, question: Question, answer: u64 }
+
+/// The board as a party's log keeps it.
+pub struct Board { pins: Vec<Item>, verdicts: Vec<Verdict>, marks: Vec<Mark> }
+
+fn Board.new() -> Board { Board { pins: [], verdicts: [], marks: [] } }
+
+/// The pins and settled answers as lines of the log's file.
+fn Board.write(b: Board, mut out: str) {
+    for item in b.pins { out.push("pin ${item.name()}\n") }
+    for v in b.verdicts {
+        out.push("settled ${v.question.name()} ${v.question.puzzle().answers[v.answer].name}")
+        for who in v.by { out.push(" $who") }
+        out.push("\n")
+    }
+}
+
+/// Takes in one of those lines. Returns whether it was one this game knows.
+fn Board.read_line(mut b: Board, words: [str]) -> bool {
+    if words[0] == "pin" && words.len() == 2 && Item.from_name(words[1]) is .Some(item) {
+        b.pins.push(item)
+        return true
+    }
+    if words[0] != "settled" || words.len() < 4 { return false }
+    let .Some(question) = Question.from_name(words[1]) else { return false }
+    let answers = question.puzzle().answers
+    for i in 0..answers.len() {
+        if answers[i].name != words[2] { continue }
+        b.verdicts.push(Verdict { question, answer: i, by: [who.clone() for who in words[3..]] })
+        return true
+    }
+    false
+}
+
+/// A settled answer, and whether you or your buddy had a hand in it.
+@derive(Copy) pub struct Settled { pub question: Question, pub answer: u64, pub yours: bool, pub theirs: bool }
+
+/// An answer you or your buddy has marked.
+@derive(Copy) pub struct Marked { pub question: Question, pub answer: u64, pub yours: bool }
+
+/// The board as one diver sees it.
+pub struct Case { pub pins: Vec<Item>, pub settled: Vec<Settled>, pub marks: Vec<Marked> }
+
+fn Dive.case(d: Dive, seat: u64) -> Case {
+    let b = d.log.board
+    let c = Case { pins: b.pins.clone(), settled: [], marks: [Marked { question: m.question, answer: m.answer, yours: m.who == seat } for m in b.marks] }
+    for v in b.verdicts {
+        let s = Settled { question: v.question, answer: v.answer, yours: false, theirs: false }
+        for who in v.by { if who == d.who[seat] { s.yours = true } else { s.theirs = true } }
+        c.settled.push(s)
+    }
+    c
+}
+
+/// How many clues a question needs before its answers open.
+pub fn Case.missing(c: Case, q: Question) -> u64 {
+    let n: u64 = 0
+    for item in q.puzzle().needs { if !c.pins.contains(item) { n += 1 } }
+    n
+}
+
+/// The answer the clues bear out, once the party has settled on it.
+pub fn Case.solved(c: Case, q: Question) -> Option<Settled> {
+    let answers = q.puzzle().answers
+    for s in c.settled { if s.question == q && answers[s.answer].against.is_none() { return .Some(s) } }
+    .None
+}
+
+/// Whether the party has settled on this answer and seen it ruled out.
+pub fn Case.struck(c: Case, q: Question, answer: u64) -> bool {
+    for s in c.settled { if s.question == q && s.answer == answer { return q.puzzle().answers[answer].against.is_some() } }
+    false
+}
+
+/// Whether divers can mark this answer now.
+pub fn Case.open(c: Case, q: Question, answer: u64) -> bool {
+    answer < q.puzzle().answers.len() && c.missing(q) == 0 && c.solved(q).is_none() && !c.struck(q, answer)
+}
+
+/// The answer you have marked to `q`, or your buddy has.
+pub fn Case.marked(c: Case, q: Question, yours: bool) -> Option<u64> {
+    for m in c.marks { if m.question == q && m.yours == yours { return .Some(m.answer) } }
+    .None
+}
+
+/// Whether every question on the page is answered.
+pub fn Case.closed(c: Case) -> bool {
+    for q in Question.values() { if c.solved(q).is_none() { return false } }
+    true
+}
+
+/// The logged clues not pinned yet.
+pub fn Shelf.loose(s: Shelf) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for e in s.entries {
+        for q in Question.values() { if q.puzzle().needs.contains(e.item) && !s.case.pins.contains(e.item) { out.push(e.item) } }
+    }
+    out
+}
+
+/// Pins a loose clue to the question it bears on, for the diver in seat `who`. The board only offers
+/// what can be done, so a choice that can't be was overtaken by the buddy's and needs no word.
+fn Dive.pin(mut d: Dive, who: u64, item: Item, q: Question) -> Option<Refusal> {
+    if q.puzzle().needs.contains(item) && d.shelf(who).loose().contains(item) {
+        d.log.board.pins.push(item)
+        d.log.version += 1
+    }
+    .None
+}
+
+/// Whether the diver in seat `i` has a say. In the water they still do, so an answer waits for them
+/// to climb out. Everyone here is a person; a bot must not count.
+fn Dive.has_say(d: Dive, i: u64) -> bool { d.divers[i].here }
+
+/// Marks the answer the diver in seat `who` believes, in place of their last to that question, and
+/// settles it once everyone has marked the same.
+fn Dive.mark(mut d: Dive, who: u64, q: Question, answer: u64) -> Option<Refusal> {
+    if !d.case(who).open(q, answer) { return .None }
+    d.log.board.marks.retain { m => m.who != who || m.question != q }
+    d.log.board.marks.push(Mark { who, question: q, answer })
+    d.log.version += 1
+    let by: Vec<str> = []
+    for i in 0u64..2 {
+        if !d.has_say(i) { continue }
+        if d.case(i).marked(q, true) != .Some(answer) { return .None }
+        by.push(d.who[i].clone())
+    }
+    d.log.board.marks.retain { m => m.question != q }
+    d.log.board.verdicts.push(Verdict { question: q, answer, by })
+    .None
+}
+
+/// Someone new sits in seat `i`, so what the last diver there marked no longer stands.
+fn Dive.forget_marks(mut d: Dive, i: u64) {
+    d.log.board.marks.retain { m => m.who != i }
+    d.log.version += 1
+}
+
+fn Case.write(c: Case, mut p: Pen) {
+    p.byte(c.pins.len().to_u8())
+    for item in c.pins { p.byte(item.tag().to_u8()) }
+    p.byte(c.settled.len().to_u8())
+    for s in c.settled {
+        p.byte(s.question.tag().to_u8())
+        p.byte(s.answer.to_u8())
+        p.byte((if s.yours { 1u8 } else { 0 }) + (if s.theirs { 2u8 } else { 0 }))
+    }
+    p.byte(c.marks.len().to_u8())
+    for m in c.marks {
+        p.byte(m.question.tag().to_u8())
+        p.byte(m.answer.to_u8())
+        p.byte(if m.yours { 1 } else { 0 })
+    }
+}
+
+fn read_case(mut r: std.bytes.Reader) -> Option<Case> {
+    let c = Case { pins: [], settled: [], marks: [] }
+    for _i in 0..r.u8()? { c.pins.push(Item.at(r.u8()?.to_u64())?) }
+    for _i in 0..r.u8()? {
+        let question = Question.at(r.u8()?.to_u64())?
+        let answer = r.u8()?.to_u64()
+        let whose = r.u8()?
+        c.settled.push(Settled { question, answer, yours: whose & 1 != 0, theirs: whose & 2 != 0 })
+    }
+    for _i in 0..r.u8()? { c.marks.push(Marked { question: Question.at(r.u8()?.to_u64())?, answer: r.u8()?.to_u64(), yours: r.u8()? == 1 }) }
+    .Some(c)
+}
