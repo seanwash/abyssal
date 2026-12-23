@@ -265,7 +265,8 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 if by == g.me { g.hud.missed(if rules.LINGCOD_SONG[note].beat == rules.Beat.Long { rules.Beat.Short } else { rules.Beat.Long }) }
                 Speaker.play(g.voices.sour, if by == g.me { 0.8 } else { 0.3 }, 1.0, 0.0)
             }
-            .Sung { .. } => {
+            .Sung { by } => {
+                if by == g.me { g.hud.learned = true }
                 g.fish.gold = 1.0
                 if !g.dive.ling.is_calm() {
                     Speaker.play(g.voices.settled, 0.9, 1.0, 0.0)

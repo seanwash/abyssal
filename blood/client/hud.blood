@@ -35,6 +35,8 @@ pub struct Hud {
     /// The wrong note just played, and how much it still shows, 1 to 0.
     slip: rules.Beat
     slipped: f32
+    /// Whether you have finished the song once, after which only a wrong press is put into words.
+    pub learned: bool
 }
 
 pub fn Hud.open(roman: [u8], italic: [u8]) -> Hud needs { Gpu } {
@@ -56,6 +58,7 @@ pub fn Hud.open(roman: [u8], italic: [u8]) -> Hud needs { Gpu } {
         hints: 30.0
         slip: rules.Beat.Rest
         slipped: 0.0
+        learned: false
     }
 }
 
@@ -167,10 +170,11 @@ fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, y: f32, clock: f32)
 struct Caption { kick: str = "", title: str = "", sub: str = "", act: str = "", alarm: bool = false }
 
 /// What the action key does to the lingcod now, or how to get in reach of it.
-fn lingcod_act(d: rules.Dive, me: u64) -> (str, bool) {
+fn lingcod_act(d: rules.Dive, me: u64, learned: bool) -> (str, bool) {
     let diver = d.divers[me]
     if d.calming == rules.Calming.Song && d.target(me) is rules.Target.Calm {
         if d.ling.busy() { return ("It’s coiling: slip aside. It keeps your place in the song", true) }
+        if learned { return ("Play its song back with [Space]", false) }
         return (if rules.LINGCOD_SONG[d.ling.song.answered].beat == rules.Beat.Long { "Hold [Space] until the bar fills" } else { "Tap [Space] for the dot" }, false)
     }
     if d.target(me) is rules.Target.Calm {
@@ -191,7 +195,7 @@ fn lingcod_act(d: rules.Dive, me: u64) -> (str, bool) {
     ("Swim closer to calm", false)
 }
 
-fn caption(d: rules.Dive, me: u64, hints: bool) -> Caption {
+fn caption(d: rules.Dive, me: u64, hints: bool, learned: bool) -> Caption {
     let diver = d.divers[me]
     let other = d.divers[1 - me]
     if diver.down {
@@ -210,7 +214,7 @@ fn caption(d: rules.Dive, me: u64, hints: bool) -> Caption {
         if d.ling.is_calm() {
             return Caption { kick: "CALM", title: "Ophiodon elongatus", sub: "Lingcod", act: "It settles over its eggs. Press [R] to dive again" }
         }
-        let (act, alarm) = lingcod_act(d, me)
+        let (act, alarm) = lingcod_act(d, me, learned)
         return Caption { kick: "SICK ANIMAL", title: "Ophiodon elongatus", sub: "Lingcod", act, alarm }
     }
     if diver.air < 25.0 { return Caption { act: "Air is low: rise to the surface to refill.", alarm: true } }
@@ -270,7 +274,7 @@ fn Hud.song(mut h: Hud, at: math.Vec3, cam: Camera, notes: [rules.Note], s: Sing
         if next {
             let long = notes[i].beat == rules.Beat.Long
             if long && s.growing > 0.0 { h.shape(x, y - NOTE / 2.0, NOTE + (w - NOTE) * s.growing, NOTE, Shape.Pill, SUNG) }
-            let word = if slip > 0.0 { if h.slip == rules.Beat.Long { "just a tap" } else { "hold longer" } } else if long { "hold" } else { "tap" }
+            let word = if h.learned && slip <= 0.0 { "" } else if slip > 0.0 { if h.slip == rules.Beat.Long { "just a tap" } else { "hold longer" } } else if long { "hold" } else { "tap" }
             let _ = h.middle(word, x + w / 2.0, y - 26.0, Set { size: 22.0, face: Face.Italic, ink: if slip > 0.0 { ALARM } else { PAPER } })
         }
         x += w + NOTE_GAP
@@ -351,7 +355,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     for i in 0u64..2 {
         if d.divers[i].here && d.divers[i].down { h.meter(r.divers[i].add(v3(0.0, 0.9, 0.0)), r.camera, d.divers[i].revive.to_f32(), AIR) }
     }
-    h.caption(caption(d, r.me, h.hints > 0.0), me.stroke.act)
+    h.caption(caption(d, r.me, h.hints > 0.0, h.learned), me.stroke.act)
     if h.news_left > 0.0 {
         let news = h.news.clone()
         let ink = h.news_ink.fade(std.f32.min(1.0, h.news_left * 2.0))
