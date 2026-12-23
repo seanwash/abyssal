@@ -136,7 +136,7 @@ test "a ping brings back the first two notes of a song in its reach, once a song
     d.tap_key(reef, 0)
     assert d.beasts[0].song.answered == 0
     d.divers[0].reload = 0.0
-    d.divers[0].body.at = d.beasts[0].body.at.plus(P3 { x: 12.0, y: 2.0, z: 0.0 })
+    d.divers[0].body.at = d.beasts[0].body.at.plus(P3 { x: 12.0, y: 4.0, z: 0.0 })
     d.tap_key(reef, 0)
     assert d.beasts[0].song.answered == 2
     let calm = d.beasts[0].meter
@@ -307,5 +307,60 @@ test "mid-seizure the sea lion takes a ping but never a harpoon, and a medic kee
             d.wait_beside(reef, 2.0)
             assert d.beasts[i].meter == 0.5
         }
+    }
+}
+
+test "gear quickens a kit, carries a ping farther, keeps a turned animal off longer and speeds a medic" {
+    let reef = Reef.cannery_row()
+    let far: [bool; 2] = [false, false]
+    let off: [f64; 2] = [0.0, 0.0]
+    let shared: [f64; 2] = [0.0, 0.0]
+    let revived: [f64; 2] = [0.0, 0.0]
+    for g in 0u64..2 {
+        let d = party(reef, .Sonar, .Medic)
+        if g == 1 { for stat in [Stat.Reload, Stat.Ping, Stat.Harpoon, Stat.Medic] { d.divers[0].build.add(Perk { stat, amount: 25 }) } }
+        let geared = 1.0 + 0.25 * g.to_f64()
+        // Past the usual reach of 15 m, and within a quarter more.
+        d.divers[0].body.at = d.beasts[0].body.at.plus(P3 { x: 0.0, y: 5.0, z: 16.0 })
+        d.ping(0)
+        far[g] = d.beasts[0].song.answered == 2
+        assert near(d.divers[0].reload, PING_WAIT / geared, 1.0e-9)
+
+        d.divers[0].kit = .Some(Kit.Harpoon)
+        d.divers[0].reload = 0.0
+        d.provoke()
+        d.turn_aside(0, 0)
+        off[g] = d.beasts[0].cooldown
+        assert near(d.divers[0].reload, REEL / geared, 1.0e-9)
+
+        d.divers[0].kit = .Some(Kit.Medic)
+        d.divers[1].air = 10.0
+        d.share_air(1, 0, 0.5)
+        shared[g] = d.divers[1].air - 10.0
+        revived[g] = d.divers[0].revive_speed()
+    }
+    assert !far[0] && far[1]
+    assert near(off[1] / off[0], 1.25, 1.0e-9)
+    assert near(shared[1] / shared[0], 1.25, 1.0e-9)
+    assert near(revived[1] / revived[0], 1.25, 1.0e-9)
+}
+
+test "with the Dolphin's Melon every ping soothes an animal that is not worked up, but never calms it for good" {
+    let reef = Reef.cannery_row()
+    for melon in [false, true] {
+        let d = party(reef, .Sonar, .Medic)
+        d.divers[0].build.powers[Power.Dolphin.tag()] = melon
+        d.divers[0].body.at = d.beasts[0].body.at.plus(P3 { x: 0.0, y: 5.0, z: 10.0 })
+        d.ping(0)
+        let once = d.beasts[0].meter
+        d.ping(0)
+        assert near(d.beasts[0].meter - once, if melon { 0.2 } else { 0.0 }, 1.0e-9)
+        d.provoke()
+        let before = d.beasts[0].meter
+        d.ping(0)
+        assert d.beasts[0].meter == before
+        d.beasts[0].mind = .Lingcod(.Guard)
+        for _i in 0..12 { d.ping(0) }
+        assert !d.beasts[0].calm && d.beasts[0].meter < 0.96
     }
 }

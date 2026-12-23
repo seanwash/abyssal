@@ -17,6 +17,9 @@ const TURNED: f64 = 2.6
 const SHY: f64 = 6.5
 pub const PING_REACH: f64 = 15.0
 const PING_WAIT: f64 = 3.0
+/// Calm that a ping gives an animal when its diver wears the Dolphin's Melon, and the most it can bring one to.
+const MELON: f64 = 0.2
+const MELON_MOST: f64 = 0.95
 /// Notes of a song that a ping brings back.
 const ECHO: u64 = 2
 /// How fast a medic nearby lets an animal be roused, as a share of the usual.
@@ -36,7 +39,7 @@ const SHARE_KEEP: f64 = 25.0
 pub fn Diver.carries(v: Diver, kit: Kit) -> bool { v.kit == .Some(kit) }
 
 fn Diver.buddy_reach(v: Diver) -> f64 { if v.carries(.Medic) { MEDIC_REACH } else { BUDDY_RANGE } }
-fn Diver.revive_speed(v: Diver) -> f64 { if v.carries(.Medic) { MEDIC_SPEED } else { 1.0 } }
+fn Diver.revive_speed(v: Diver) -> f64 { (if v.carries(.Medic) { MEDIC_SPEED } else { 1.0 }) * (1.0 + v.build.share(.Medic)) }
 
 /// Whether diver `me`'s buddy carries `kit`.
 pub fn Dive.buddy_carries(d: Dive, me: u64, kit: Kit) -> bool { d.divers[1 - me].here && d.divers[1 - me].carries(kit) }
@@ -90,14 +93,14 @@ fn Dive.use_kit(mut d: Dive, i: u64) {
 /// had one ready. What it hits is the caller's to say: an animal is only turned aside.
 fn Dive.fire(mut d: Dive, by: u64, reel: f64) -> bool {
     if !d.divers[by].carries(.Harpoon) || d.divers[by].reload > 0.0 { return false }
-    d.divers[by].reload = reel
+    d.divers[by].reload = reel / (1.0 + d.divers[by].build.share(.Reload))
     true
 }
 
 /// A blunt bolt crosses animal `i`'s nose, and it shies away and breaks off. It keeps its place in the song.
 fn Dive.turn_aside(mut d: Dive, i: u64, by: u64) {
     if !d.fire(by, REEL) { return }
-    d.beasts[i].back_off(TURNED)
+    d.beasts[i].back_off(TURNED * (1.0 + d.divers[by].build.share(.Harpoon)))
     let away = d.beasts[i].body.at.less(d.divers[by].body.at)
     d.beasts[i].body.vel = P3 { x: away.x, y: away.y * 0.3, z: away.z }.unit().times(SHY)
     d.events.push(Event.Turned { beast: i, by })
@@ -106,13 +109,16 @@ fn Dive.turn_aside(mut d: Dive, i: u64, by: u64) {
 /// A sonar ping from diver `by`. It finds what lies hidden, and each sick animal in reach sends back the
 /// first notes of its song, as if `by` had played them. The finds it names are the browser's to show.
 fn Dive.ping(mut d: Dive, by: u64) {
-    d.divers[by].reload = PING_WAIT
+    let gear = d.divers[by].build
+    let reach = PING_REACH * (1.0 + gear.share(.Ping))
+    d.divers[by].reload = PING_WAIT / (1.0 + gear.share(.Reload))
     d.events.push(Event.Pinged { by })
     let at = d.divers[by].body.at
     for i in 0..d.beasts.len() {
         let b = d.beasts[i]
-        if b.calm || b.body.at.dist(at) > PING_REACH { continue }
+        if b.calm || b.body.at.dist(at) > reach { continue }
         b.find()
+        if gear.has(.Dolphin) && !b.busy() { b.meter = std.f64.max(b.meter, std.f64.min(MELON_MOST, b.meter + MELON)) }
         let known = std.num.min(ECHO, b.notes().len() - 1)
         if b.song.answered >= known {
             d.beasts[i] = b
@@ -150,7 +156,7 @@ fn Dive.shares_first(d: Dive, me: u64) -> bool { d.can_share(me) && (d.divers[me
 fn Dive.share_air(mut d: Dive, who: u64, by: u64, dt: f64) {
     if !d.divers[by].giving { d.events.push(Event.Shared { who, by }) }
     d.divers[by].giving = true
-    let give = std.f64.min(SHARE_RATE * dt, d.divers[by].air - SHARE_KEEP)
+    let give = std.f64.min(SHARE_RATE * (1.0 + d.divers[by].build.share(.Medic)) * dt, d.divers[by].air - SHARE_KEEP)
     d.divers[by].air -= give
     d.divers[who].air += give
 }

@@ -1,0 +1,625 @@
+/// Lost dive gear: what a piece changes for whoever wears it, how one is rolled, where the tide
+/// uncovers it, and the locker a party keeps it in. No piece is made from an animal: calming one
+/// frees gear snagged on it, and a piece named for a species borrows what that species does.
+namespace rules
+
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Slot { Tank, Fins, Lamp, Rig }
+@derive(Copy, Eq) pub enum Tier { Tuned, Rare, Named }
+
+/// What a line on a piece changes. Saves hold these, slots and powers by name.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Stat { Air, Depth, Guard, Swim, Calm, Reload, Harpoon, Ping, Medic, Light, Luck, Bag, Aura }
+
+/// The rule of the dive that a named piece changes.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Power { ElephantSeal, Siphonophore, Killdeer, Mola, Midshipman, Dolphin, Otter, Oystercatcher }
+
+/// One line on a piece: percent of a stat, or whole bag slots.
+@derive(Copy, Eq) pub struct Perk { pub stat: Stat, pub amount: i32 }
+
+/// A stat's words, for more of it and for less, the least and most one line rolls, and what a tuned
+/// piece with it is called.
+struct StatFacts { prefix: str, gain: str, less: str, low: i32, high: i32 }
+
+fn Stat.facts(s: Stat) -> StatFacts {
+    match s {
+        .Air => StatFacts { prefix: "Unhurried", gain: "less air used", less: "more air used", low: 5, high: 12 }
+        .Depth => StatFacts { prefix: "Midnight", gain: "less extra air used by depth", less: "more extra air used by depth", low: 15, high: 35 }
+        .Guard => StatFacts { prefix: "Barnacled", gain: "less air lost to bites and shocks", less: "more air lost to bites and shocks", low: 10, high: 22 }
+        .Swim => StatFacts { prefix: "Mackerel", gain: "faster swimming", less: "slower swimming", low: 3, high: 8 }
+        .Calm => StatFacts { prefix: "Gentle", gain: "faster calming", less: "slower calming", low: 8, high: 18 }
+        .Reload => StatFacts { prefix: "Quick", gain: "faster harpoon and sonar", less: "slower harpoon and sonar", low: 10, high: 22 }
+        .Harpoon => StatFacts { prefix: "Barbed", gain: "stronger harpoon", less: "weaker harpoon", low: 15, high: 40 }
+        .Ping => StatFacts { prefix: "Echoing", gain: "farther, longer sonar", less: "shorter sonar", low: 15, high: 35 }
+        .Medic => StatFacts { prefix: "Kindly", gain: "faster reviving and passing air", less: "slower reviving and passing air", low: 20, high: 45 }
+        .Light => StatFacts { prefix: "Moonlit", gain: "farther lamp", less: "shorter lamp", low: 10, high: 22 }
+        .Luck => StatFacts { prefix: "Beachcomber’s", gain: "better gear found", less: "worse gear found", low: 12, high: 30 }
+        .Bag => StatFacts { prefix: "Deep-pocketed", gain: "bag slot", less: "fewer bag slot", low: 1, high: 1 }
+        .Aura => StatFacts { prefix: "Schooling", gain: "less air used by your buddy nearby", less: "more air used by your buddy nearby", low: 8, high: 16 }
+    }
+}
+
+/// Whether nothing reads it yet: plating is something only a drone has. It is not found until then.
+fn Power.waits(p: Power) -> bool { p is .Oystercatcher }
+
+/// The line in words, such as "12% faster calming".
+pub fn Perk.words(p: Perk) -> str {
+    let facts = p.stat.facts()
+    let n = p.amount.abs()
+    let words = if p.amount < 0 { facts.less.clone() } else { facts.gain.clone() }
+    if p.stat != Stat.Bag { return "$n% $words" }
+    "${if p.amount > 0 { "+" } else { "" }}$n $words${if n > 1 { "s" } else { "" }}"
+}
+
+struct SlotFacts { makes: [str; 3], main: Stat, extra: Vec<Stat> }
+
+/// Each slot's makes, its main stat, and the extra lines it can roll.
+fn Slot.facts(s: Slot) -> SlotFacts {
+    match s {
+        .Tank => SlotFacts { makes: ["Steel 72", "Aluminum 80", "Twin 45s"], main: .Air, extra: [.Depth, .Guard, .Swim, .Medic, .Aura] }
+        .Fins => SlotFacts { makes: ["Rubber Fins", "Split Fins", "Long Blades"], main: .Swim, extra: [.Air, .Guard, .Reload, .Calm] }
+        .Lamp => SlotFacts { makes: ["Dive Torch", "Canister Light", "Helmet Lamp"], main: .Light, extra: [.Calm, .Luck, .Ping, .Depth, .Aura] }
+        .Rig => SlotFacts { makes: ["Harness", "Backplate", "Dive Vest"], main: .Guard, extra: [.Harpoon, .Reload, .Bag, .Medic, .Ping, .Luck] }
+    }
+}
+
+/// What a power costs its wearer, and what taking it off gives back.
+struct Toll { on: str, off: str }
+
+pub struct PowerFacts {
+    pub name: str
+    slot: Slot
+    perks: Vec<Perk>
+    /// All it does, good and bad.
+    pub power: str
+    pub note: str
+    /// What a diver loses by taking it off, unless its lines say so already.
+    lost: str = ""
+    toll: Option<Toll> = Option<Toll>.None
+}
+
+pub fn Power.facts(p: Power) -> PowerFacts {
+    match p {
+        .ElephantSeal => PowerFacts {
+            name: "Elephant Seal’s Breath", slot: .Tank, perks: [Perk { stat: .Air, amount: 10 }]
+            power: "Depth costs you no extra air. The surface refills you half as fast."
+            note: "Northern elephant seals dive deeper than a kilometre and a half, with only two or three minutes at the surface between dives."
+            toll: .Some(Toll { on: "the surface refills you half as fast", off: "the surface refills you twice as fast" })
+        }
+        .Siphonophore => PowerFacts {
+            name: "Siphonophore’s Thread", slot: .Tank, perks: [Perk { stat: .Air, amount: 8 }, Perk { stat: .Aura, amount: 12 }]
+            power: "While your buddy is near, your air and theirs even out."
+            note: "A siphonophore is a colony strung along one stem. What some of its members catch feeds them all."
+            lost: "your air and your buddy’s no longer even out"
+            toll: .Some(Toll { on: "a nearby buddy with less air draws on yours", off: "no buddy draws on your air" })
+        }
+        .Killdeer => PowerFacts {
+            name: "Killdeer’s Feint", slot: .Fins, perks: [Perk { stat: .Swim, amount: 6 }, Perk { stat: .Guard, amount: 10 }]
+            power: "Animals and machines go for you before your buddy, and their hits cost you a third less."
+            note: "A killdeer drags a wing as if it were broken, to lead danger away from its nest."
+            lost: "hits cost you half as much again"
+            toll: .Some(Toll { on: "animals and machines go for you first", off: "animals and machines stop going for you first" })
+        }
+        .Mola => PowerFacts {
+            name: "Mola’s Bask", slot: .Fins, perks: [Perk { stat: .Swim, amount: 5 }]
+            power: "Surfacing fills your tank at once. Back below, you swim a quarter faster for 12 seconds."
+            note: "Ocean sunfish lie at the surface to warm up again between dives into cold water."
+            lost: "no instant fill or burst of speed from surfacing"
+        }
+        .Midshipman => PowerFacts {
+            name: "Midshipman’s Hum", slot: .Lamp, perks: [Perk { stat: .Light, amount: 12 }, Perk { stat: .Calm, amount: 12 }]
+            power: "An animal you have been calming never slips back while it waits, and a wrong note costs half as much."
+            note: "The plainfin midshipman wears rows of small lights. The male can hum for an hour at a stretch, and guards the eggs until they hatch."
+            lost: "calm slips back, and wrong notes cost double"
+        }
+        .Dolphin => PowerFacts {
+            name: "Dolphin’s Melon", slot: .Lamp, perks: [Perk { stat: .Light, amount: 10 }, Perk { stat: .Ping, amount: 20 }]
+            power: "Your sonar pings soothe every sick animal they reach. You still finish calming it by hand."
+            note: "A dolphin’s clicks leave through its melon, the fatty forehead that helps shape them into a beam."
+            lost: "your pings no longer soothe animals"
+        }
+        .Otter => PowerFacts {
+            name: "Otter’s Pocket", slot: .Rig, perks: [Perk { stat: .Bag, amount: 3 }, Perk { stat: .Air, amount: -10 }]
+            power: "Three more finds in your bag, and the weight of them."
+            note: "A sea otter keeps food, and often a favourite rock, in the loose skin under its arm."
+        }
+        .Oystercatcher => PowerFacts {
+            name: "Oystercatcher’s Chisel", slot: .Rig, perks: [Perk { stat: .Guard, amount: 12 }, Perk { stat: .Harpoon, amount: 15 }]
+            power: "Your harpoon goes through plating from any side."
+            note: "The black oystercatcher works the rocks at low tide, prying mussels open and knocking limpets loose with a bill like a chisel."
+            lost: "plating stops your harpoon again"
+        }
+    }
+}
+
+/// A rare piece's name is one of each.
+const FIRST: [str; 12] = ["Kelp", "Harbor", "Fog", "Tide", "Lantern", "Granite", "Moon", "Sardine", "Pelican", "Whaler’s", "Current", "Silver"]
+const SECOND: [str; 12] = ["Whisper", "Vigil", "Drift", "Promise", "Hush", "Compass", "Song", "Keeper", "Errand", "Mercy", "Watch", "Wake"]
+
+/// How rare a piece is, with what names it.
+@derive(Copy, Eq) pub enum Title { Tuned, Rare { first: u64, second: u64 }, Named { power: Power } }
+
+const MOST_PERKS: u64 = 4
+const NO_PERK: Perk = Perk { stat: Stat.Air, amount: 0 }
+
+/// A piece of gear, wherever it is. The main line comes first, then `count - 1` extra ones.
+@derive(Copy) pub struct Piece {
+    pub id: u16 = 0
+    pub slot: Slot = Slot.Tank
+    make: u64 = 0
+    pub title: Title = Title.Tuned
+    perks: [Perk; 4] = [NO_PERK; 4]
+    count: u64 = 0
+}
+
+pub fn Piece.tier(p: Piece) -> Tier { match p.title { .Tuned => .Tuned, .Rare { .. } => .Rare, .Named { .. } => .Named } }
+pub fn Piece.lines(p: Piece) -> Vec<Perk> {
+    let out: Vec<Perk> = []
+    for i in 0..p.count { out.push(p.perks[i]) }
+    out
+}
+/// What kind of tank, fins, lamp or rig it is.
+pub fn Piece.kind(p: Piece) -> str { p.slot.facts().makes[p.make].clone() }
+pub fn Piece.name(p: Piece) -> str {
+    match p.title {
+        .Tuned => "${p.perks[1].stat.facts().prefix} ${p.kind()}"
+        .Rare { first, second } => "${FIRST[first]} ${SECOND[second]}"
+        .Named { power } => power.facts().name.clone()
+    }
+}
+
+fn Piece.with(mut p: Piece, perk: Perk) {
+    p.perks[p.count] = perk
+    p.count += 1
+}
+
+/// The chance of a named piece, and of a rare or named one, before luck, and the most luck can make them.
+const NAMED_CHANCE: f64 = 0.06
+const FINE_CHANCE: f64 = 0.30
+const MOST_NAMED: f64 = 0.25
+const MOST_FINE: f64 = 0.80
+
+/// A whole number below `n`, each as likely.
+fn Rng.below(mut r: Rng, n: u64) -> u64 { std.num.min((r.next() * n.to_f64()).to_u64(), n - 1) }
+
+fn Rng.perk(mut r: Rng, stat: Stat) -> Perk {
+    let facts = stat.facts()
+    Perk { stat, amount: std.f64.round(facts.low.to_f64() + r.next() * (facts.high - facts.low).to_f64()).to_i32() }
+}
+
+/// A new piece, without its id. `luck` raises the odds of the finer tiers, as a share of the usual
+/// ones, and a `fine` one, such as a machine's salvage, is never tuned. A named piece is one the
+/// party does not have, by `owned`, until it has them all.
+fn roll(mut rng: Rng, luck: f64, fine: bool, owned: [bool; 8]) -> Piece {
+    let better = 1.0 + std.f64.max(luck, 0.0)
+    let most = std.f64.min(MOST_FINE, FINE_CHANCE * better)
+    // Rolling only among the tiers allowed keeps named against rare at the same odds.
+    let r = rng.next() * (if fine { most } else { 1.0 })
+    if r < std.f64.min(MOST_NAMED, NAMED_CHANCE * better) {
+        let left: Vec<Power> = []
+        let all: Vec<Power> = []
+        for p in Power.values() {
+            if p.waits() { continue }
+            all.push(p)
+            if !owned[p.tag()] { left.push(p) }
+        }
+        let power = if left.len() > 0 { left[rng.below(left.len())] } else { all[rng.below(all.len())] }
+        let facts = power.facts()
+        let p = Piece { slot: facts.slot, make: rng.below(3), title: .Named { power } }
+        for k in facts.perks { p.with(k) }
+        return p
+    }
+    let slot = Slot.values()[rng.below(4)]
+    let facts = slot.facts()
+    let p = Piece { slot, make: rng.below(3), title: if r < most { .Rare { first: rng.below(12), second: rng.below(12) } } else { .Tuned } }
+    p.with(rng.perk(facts.main))
+    let left = facts.extra.clone()
+    for _i in 0..(if p.title is .Tuned { 1u64 } else { 3 }) {
+        let stat = left[rng.below(left.len())]
+        p.with(rng.perk(stat))
+        left.retain { s => s != stat }
+    }
+    p
+}
+
+/// A family of finds. Once the party has logged every one, both divers have its boon.
+pub struct Family { pub name: str, pub items: Vec<Item>, pub boon: Perk }
+
+pub fn families() -> Vec<Family> {
+    [
+        Family { name: "Kelp grazers", items: [.UrchinTest, .TurbanSnail, .AbaloneShell], boon: Perk { stat: .Swim, amount: 5 } },
+        Family { name: "Patients", items: [.SealionSwab, .LingcodSwab, .CabezonSwab], boon: Perk { stat: .Calm, amount: 10 } },
+        Family { name: "Reef portraits", items: [.OpalescentNudibranch, .SeaLemon, .WolfEel, .SunflowerStar], boon: Perk { stat: .Luck, amount: 20 } },
+    ]
+}
+
+/// How many of the family's finds are among `logged`.
+pub fn Family.found(f: Family, logged: [Item]) -> u64 {
+    let n: u64 = 0
+    for item in f.items { for l in logged { if l == item {
+        n += 1
+        break
+    } } }
+    n
+}
+
+/// Everything a diver wears and the party's boons, added up.
+@derive(Copy) pub struct Build { sums: [i32; 13] = [0; 13], powers: [bool; 8] = [false; 8] }
+
+fn Build.add(mut b: Build, p: Perk) { b.sums[p.stat.tag()] += p.amount }
+fn Build.put_on(mut b: Build, p: Piece) {
+    for k in p.lines() { b.add(k) }
+    if p.title is .Named { power } { b.powers[power.tag()] = true }
+}
+/// How much of a stat, as a share: 0.12 for 12%.
+pub fn Build.share(b: Build, s: Stat) -> f64 { b.sums[s.tag()].to_f64() / 100.0 }
+pub fn Build.has(b: Build, p: Power) -> bool { b.powers[p.tag()] }
+/// How many finds the bag holds.
+pub fn Build.room(b: Build) -> u64 { BAG + std.num.max(b.sums[Stat.Bag.tag()], 0).to_u64() }
+/// How much of a stat this build feels: the seal's tank spares all of the extra air that depth uses.
+fn Build.felt_of(b: Build, s: Stat) -> i32 { if s is .Depth && b.has(.ElephantSeal) { 100 } else { b.sums[s.tag()] } }
+/// One thing a change of gear does for its diver, or costs them.
+pub struct Swing { pub words: str, pub good: bool }
+
+/// All that changing from the gear of `from` to this would gain and lose.
+pub fn Build.swings(b: Build, from: Build) -> Vec<Swing> {
+    let out: Vec<Swing> = []
+    for stat in Stat.values() {
+        let amount = b.felt_of(stat) - from.felt_of(stat)
+        if amount != 0 { out.push(Swing { words: Perk { stat, amount }.words(), good: amount > 0 }) }
+    }
+    for p in Power.values() {
+        let on = b.has(p)
+        if on == from.has(p) { continue }
+        let facts = p.facts()
+        if facts.toll is .Some(t) { out.push(Swing { words: if on { t.on } else { t.off }, good: !on }) }
+        if !on && facts.lost.len() > 0 { out.push(Swing { words: facts.lost, good: false }) }
+    }
+    out
+}
+/// What wearing only this piece adds up to.
+pub fn Piece.build(p: Piece) -> Build {
+    let b = Build {}
+    b.put_on(p)
+    b
+}
+
+/// What is left of a cost after `share` is taken off it: never less than two fifths.
+fn spared(share: f64) -> f64 { 1.0 - std.f64.min(0.6, share) }
+
+/// How near a buddy has to be for gear that helps them both, and how fast air moves to even theirs out.
+const TOGETHER: f64 = 8.0
+const EVEN_RATE: f64 = 12.0
+/// How much faster a diver swims after basking, and for how many seconds.
+const BASK_SPEED: f64 = 0.25
+const BASK_TIME: f64 = 12.0
+
+/// How fast a diver swims, as a multiple of the usual.
+pub fn Diver.pace(d: Diver) -> f64 { 1.0 + d.build.share(.Swim) + (if d.bask > 0.0 && !d.at_surface() { BASK_SPEED } else { 0.0 }) }
+
+/// Fills a diver's tank at the surface for `dt`.
+fn Diver.refill(mut d: Diver, dt: f64) {
+    if d.build.has(.Mola) {
+        d.air = AIR_MAX
+        d.bask = BASK_TIME
+        return
+    }
+    d.air = std.f64.min(AIR_MAX, d.air + SURFACE_REFILL * (if d.build.has(.ElephantSeal) { 0.5 } else { 1.0 }) * dt)
+}
+
+/// How much of the air a bite or shock would cost a diver it still does.
+fn Build.felt(b: Build) -> f64 { spared(b.share(.Guard)) * (if b.has(.Killdeer) { 0.6666666666666666 } else { 1.0 }) }
+
+/// The air diver `i` uses in a second below. Deeper water is denser breath.
+fn Dive.air_used(d: Dive, i: u64) -> f64 {
+    let v = d.divers[i]
+    let deep = if v.build.has(.ElephantSeal) { 0.0 } else { 1.0 - std.f64.min(0.8, v.build.share(.Depth)) }
+    let buddys = if d.together() { d.divers[1 - i].build.share(.Aura) } else { 0.0 }
+    (0.75 + std.f64.max(0.0, -v.body.at.y) * 0.06 * deep) * spared(v.build.share(.Air) + buddys)
+}
+
+fn Dive.together(d: Dive) -> bool { d.divers[0].swimming() && d.divers[1].swimming() && d.divers[0].body.at.dist(d.divers[1].body.at) < TOGETHER }
+
+/// With Siphonophore's Thread on either diver, air flows from the fuller tank to the emptier.
+fn Dive.even_out(mut d: Dive, dt: f64) {
+    if !d.together() || !d.divers[0].build.has(.Siphonophore) && !d.divers[1].build.has(.Siphonophore) { return }
+    let gap = (d.divers[0].air - d.divers[1].air) / 2.0
+    let flow = std.f64.clamp(gap, -EVEN_RATE * dt, EVEN_RATE * dt)
+    d.divers[0].air -= flow
+    d.divers[1].air += flow
+}
+
+/// Where the tide can uncover gear, from the shallows out to the deep end of the Anchovy Line.
+const TIDE: [Uv; 22] = [
+    Uv { u: 104.0, v: -20.0 }, Uv { u: 116.0, v: -14.0 }, Uv { u: 120.0, v: -2.0 }, Uv { u: 114.0, v: 14.0 }, Uv { u: 104.0, v: 6.0 },
+    Uv { u: 94.0, v: -8.0 }, Uv { u: 84.0, v: 10.0 }, Uv { u: 76.0, v: -10.0 }, Uv { u: 66.0, v: 8.0 }, Uv { u: 54.0, v: -4.0 },
+    Uv { u: 38.0, v: 12.0 }, Uv { u: 26.0, v: -4.0 }, Uv { u: 12.0, v: 8.0 }, Uv { u: 10.0, v: -10.0 }, Uv { u: -6.0, v: -14.0 },
+    Uv { u: -14.0, v: 9.0 }, Uv { u: -26.0, v: 20.0 }, Uv { u: -46.0, v: 12.0 }, Uv { u: 70.0, v: 26.0 }, Uv { u: 84.0, v: 42.0 },
+    Uv { u: 98.0, v: 56.0 }, Uv { u: 110.0, v: 64.0 },
+]
+/// How many pieces the tide keeps out at once.
+const TIDE_PIECES: u64 = 6
+/// How far from a creature its gear comes loose, toward the diver who freed it.
+const FREED: f64 = 1.2
+
+/// Whether this is one of the tide's places in the haul.
+fn Loot.of_tide(l: Loot) -> bool { l.thing is .Gear { .. } && l.from.is_none() }
+
+/// Keeps a place in the haul for each piece the tide has out, then one for each animal's. `left` is
+/// what the tide had out before.
+fn Dive.lay_gear(mut d: Dive, left: [Loot]) {
+    let none = Loot { thing: .Gear { piece: Piece {} }, lot: .Away, at: P3.ZERO, home: P3.ZERO }
+    for i in 0..TIDE_PIECES { d.haul.push(if i < left.len() { left[i] } else { none }) }
+    for i in 0..d.beasts.len() { if d.beasts[i].leaves().is_some() { d.haul.push(Loot { from: .Some(i), ..none }) } }
+}
+
+/// The better finds of the luckier diver.
+fn Dive.luck(d: Dive) -> f64 {
+    let best: f64 = 0.0
+    for v in d.divers { if v.here { best = std.f64.max(best, v.build.share(.Luck)) } }
+    best
+}
+
+/// Rolls a piece this party has no other of.
+fn Dive.roll_piece(mut d: Dive, luck: f64, fine: bool) -> Piece {
+    let had: Vec<Piece> = []
+    for p in d.log.locker.pieces { had.push(p) }
+    for l in d.haul { if l.thing is .Gear { piece } && l.lot != Lot.Away { had.push(piece) } }
+    let owned: [bool; 8] = [false; 8]
+    for p in had { if p.title is .Named { power } { owned[power.tag()] = true } }
+    let piece = roll(mut d.chance, luck, fine, owned)
+    let id: u16 = 0
+    while id == 0 || had.any({ p => p.id == id }) { id = d.chance.below(65536).to_u16() }
+    Piece { id, ..piece }
+}
+
+/// Where gear uncovered at `place` rests: on the floor, or on the boulder over it.
+fn Reef.rest_at(r: Reef, place: Uv) -> P3 {
+    let at = place.at_height(0.0)
+    P3 { y: r.surface_at(at.x, at.z, SURFACE_Y) + REST_HEIGHT, ..at }
+}
+
+/// The tide replaces each piece taken since the last dive, somewhere new, as diver `i` goes in.
+/// While their buddy is still in the water it waits. The deeper a place, the better its gear.
+fn Dive.uncover(mut d: Dive, reef: Reef, i: u64) {
+    if d.divers[1 - i].here && !d.divers[1 - i].aboard { return }
+    for k in 0..d.haul.len() {
+        if !d.haul[k].of_tide() || d.haul[k].lot != Lot.Away { continue }
+        let free: Vec<P3> = []
+        for place in TIDE {
+            let at = reef.rest_at(place)
+            if !d.haul.any({ l => l.of_tide() && l.lot == Lot.Lying && l.at.dist(at) < 1.5 }) { free.push(at) }
+        }
+        let at = free[d.chance.below(free.len())]
+        let piece = d.roll_piece(d.luck() + std.f64.max(0.0, (-at.y - 5.0) / 8.0), false)
+        d.haul[k] = Loot { thing: .Gear { piece }, lot: .Lying, at, home: at, ..d.haul[k] }
+    }
+}
+
+/// The gear snagged on creature `i` comes loose for diver `by`, once an evening. A machine's is `fine`.
+fn Dive.free_gear(mut d: Dive, i: u64, by: u64, fine: bool) {
+    for k in 0..d.haul.len() {
+        let l = d.haul[k]
+        if l.from != .Some(i) || !(l.thing is .Gear { .. }) || l.lot != Lot.Away { continue }
+        let from = d.beasts[i].body.at
+        let to = d.divers[by].body.at.less(from)
+        let far = hyp2(to.x, to.z)
+        // No diver can reach the top of an animal's rock, so there it falls at the edge.
+        let off = if d.beasts[i].nature().ashore { ROCK_EDGE } else { FREED }
+        let step = if far > 0.01 { off / far } else { 0.0 }
+        let at = P3 { x: from.x + to.x * step, y: from.y, z: from.z + to.z * step }
+        let piece = d.roll_piece(d.luck(), fine)
+        d.haul[k] = Loot { thing: .Gear { piece }, lot: .Lying, at, home: at, fall: -0.2, held_off: .Some(by), ..l }
+        d.events.push(Event.Left { find: k })
+    }
+}
+
+/// That diver `who` wears a piece.
+struct Worn { who: str, id: u16 }
+
+/// A party's gear: every piece it has brought back, and who wears what.
+pub struct Locker {
+    pieces: Vec<Piece>
+    worn: Vec<Worn>
+    /// How many of the pieces, all at the end, the last trip brought.
+    fresh: u64
+}
+
+fn Locker.new() -> Locker { Locker { pieces: [], worn: [], fresh: 0 } }
+
+fn Locker.find(l: Locker, id: u16) -> Option<Piece> {
+    for p in l.pieces { if p.id == id { return .Some(p) } }
+    .None
+}
+fn Locker.wearer(l: Locker, id: u16) -> Option<str> {
+    for w in l.worn { if w.id == id { return .Some(w.who.clone()) } }
+    .None
+}
+
+/// Takes off whatever `who` wears in this piece's slot, and takes the piece off whoever has it on.
+fn Locker.clear(mut l: Locker, piece: Piece, who: str) {
+    let kept: Vec<Worn> = []
+    for w in l.worn {
+        let same = match l.find(w.id) { .Some(p) => p.slot == piece.slot, .None => true }
+        if w.id != piece.id && !(w.who == who && same) { kept.push(w.clone()) }
+    }
+    l.worn = kept
+}
+
+/// Diver `i` puts piece `id` on, in place of what they wear there, or takes it off. A piece left on
+/// a diver who has gone is free to take.
+fn Dive.wear(mut d: Dive, i: u64, id: u16) -> Option<Refusal> {
+    let .Some(piece) = d.log.locker.find(id) else { return .Some(.NoPiece) }
+    let who = d.who[i].clone()
+    let on = d.log.locker.wearer(id)
+    if on is .Some(w) && w != who && d.divers[1 - i].here && w == d.who[1 - i] { return .Some(.Worn) }
+    d.log.locker.clear(piece, who)
+    if on != .Some(who.clone()) { d.log.locker.worn.push(Worn { who, id }) }
+    d.log.version += 1
+    d.divers[i].build = d.build_of(i)
+    .None
+}
+
+/// Gives piece `id` away for good.
+fn Dive.give_away(mut d: Dive, id: u16) -> Option<Refusal> {
+    if d.log.locker.find(id).is_none() { return .Some(.NoPiece) }
+    if d.log.locker.wearer(id).is_some() { return .Some(.Worn) }
+    let l = d.log.locker.clone()
+    let kept: Vec<Piece> = []
+    for k in 0..l.pieces.len() {
+        if l.pieces[k].id != id { kept.push(l.pieces[k]) } else if k + l.fresh >= l.pieces.len() { l.fresh -= 1 }
+    }
+    d.log.locker = Locker { pieces: kept, worn: l.worn.clone(), fresh: l.fresh }
+    d.log.version += 1
+    .None
+}
+
+/// What diver `i` wears and the party's boons add up to.
+fn Dive.build_of(d: Dive, i: u64) -> Build {
+    let b = Build {}
+    for w in d.log.locker.worn { if w.who == d.who[i] { if d.log.locker.find(w.id) is .Some(p) { b.put_on(p) } } }
+    let logged: Vec<Item> = []
+    for f in d.log.finds { logged.push(f.item) }
+    for f in families() { if f.found(logged) == f.items.len() { b.add(f.boon) } }
+    b
+}
+
+/// Who has a piece on, to the diver looking.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Holder { Nobody, You, Buddy, Gone }
+@derive(Copy) pub struct Hung { pub piece: Piece, pub by: Holder }
+/// The locker as one diver's screen shows it, oldest first. The last `fresh` came with the last trip.
+pub struct Rack { pub hung: Vec<Hung>, pub fresh: u64 }
+
+fn Dive.rack(d: Dive, seat: u64) -> Rack {
+    let l = d.log.locker
+    let r = Rack { hung: [], fresh: l.fresh }
+    for piece in l.pieces {
+        let by = match l.wearer(piece.id) {
+            .None => Holder.Nobody
+            .Some(w) => if w == d.who[seat] { Holder.You } else if d.divers[1 - seat].here && w == d.who[1 - seat] { Holder.Buddy } else { Holder.Gone }
+        }
+        r.hung.push(Hung { piece, by })
+    }
+    r
+}
+
+/// The locker's lines in the party's log: `gear`, an id, a slot, a make, a title and each stat, and
+/// `wears`, a diver and an id.
+fn Locker.write(l: Locker, mut out: str) {
+    for p in l.pieces {
+        let title = match p.title {
+            .Tuned => "tuned"
+            .Rare { first, second } => "rare:${FIRST[first]}:${SECOND[second]}"
+            .Named { power } => "named:${power.name()}"
+        }
+        out.push("gear ${p.id} ${p.slot.name()} ${p.kind().replace(" ", "_")} $title")
+        for k in p.lines() { out.push(" ${k.stat.name()}:${k.amount}") }
+        out.push("\n")
+    }
+    for w in l.worn { out.push("wears ${w.who} ${w.id}\n") }
+}
+
+fn place_of(names: [str], word: str) -> Option<u64> {
+    for i in 0..names.len() { if names[i].replace(" ", "_") == word { return .Some(i) } }
+    .None
+}
+
+fn read_title(word: str) -> Option<Title> {
+    let parts = word.split(":")
+    if word == "tuned" { return .Some(.Tuned) }
+    if parts[0] == "named" && parts.len() == 2 { return .Some(.Named { power: Power.from_name(parts[1])? }) }
+    if parts[0] != "rare" || parts.len() != 3 { return .None }
+    .Some(.Rare { first: place_of(FIRST, parts[1])?, second: place_of(SECOND, parts[2])? })
+}
+
+fn read_gear(words: [str]) -> Option<Piece> {
+    if words.len() < 6 || words.len() > 5 + MOST_PERKS { return .None }
+    let id = count_of(words[1])?
+    let slot = Slot.from_name(words[2])?
+    let p = Piece { id: id.to_u16(), slot, make: place_of(slot.facts().makes, words[3])?, title: read_title(words[4])? }
+    for i in 5..words.len() {
+        let parts = words[i].split(":")
+        if parts.len() != 2 { return .None }
+        let less = parts[1].starts_with("-")
+        let much = count_of(if less { parts[1][1..].clone() } else { parts[1].clone() })?
+        if much > 100 { return .None }
+        let n = much.to_i32()
+        p.with(Perk { stat: Stat.from_name(parts[0])?, amount: if less { -n } else { n } })
+    }
+    // A tuned piece is named for its second line.
+    if id == 0 || id > 65535 || p.title is .Tuned && p.count < 2 { return .None }
+    .Some(p)
+}
+
+/// Takes in a line of gear, or of who wears it. Returns whether it made sense. One that did not is
+/// kept in the file but is not in the locker.
+fn Locker.read_line(mut l: Locker, words: [str]) -> bool {
+    if words[0] == "gear" {
+        let .Some(p) = read_gear(words) else { return false }
+        if l.find(p.id).is_some() { return false }
+        l.pieces.push(p)
+        return true
+    }
+    if words[0] != "wears" || words.len() != 3 { return false }
+    let .Some(id) = count_of(words[2]) else { return false }
+    let .Some(p) = l.find(id.to_u16()) else { return false }
+    if id > 65535 { return false }
+    l.clear(p, words[1])
+    l.worn.push(Worn { who: words[1].clone(), id: p.id })
+    true
+}
+
+/// What gear says on the wire. Amounts are sent `OFFSET` higher, so a drawback fits a byte.
+const OFFSET: i32 = 100
+
+fn Piece.write(p: Piece, mut pen: Pen) {
+    let (first, second) = match p.title { .Tuned => (0u64, 0u64), .Rare { first, second } => (first, second), .Named { power } => (power.tag(), 0u64) }
+    let tier: u8 = match p.tier() { .Tuned => 0, .Rare => 1, .Named => 2 }
+    for b in [(p.id / 256).to_u8(), (p.id % 256).to_u8(), p.slot.tag().to_u8(), p.make.to_u8(), tier, first.to_u8(), second.to_u8(), p.count.to_u8()] { pen.byte(b) }
+    for k in p.lines() {
+        pen.byte(k.stat.tag().to_u8())
+        pen.byte((k.amount + OFFSET).to_u8())
+    }
+}
+fn read_piece(mut r: std.bytes.Reader) -> Option<Piece> {
+    let id = r.u8()?.to_u16() * 256 + r.u8()?.to_u16()
+    let slot = Slot.at(r.u8()?.to_u64())?
+    let make = r.u8()?.to_u64()
+    let tier = r.u8()?
+    let first = r.u8()?.to_u64()
+    let second = r.u8()?.to_u64()
+    if make > 2 || first > 11 || second > 11 { return .None }
+    let p = Piece { id, slot, make, title: if tier == 0 { .Tuned } else if tier == 1 { .Rare { first, second } } else { .Named { power: Power.at(first)? } } }
+    let count = r.u8()?.to_u64()
+    if count > MOST_PERKS { return .None }
+    for _i in 0..count { p.with(Perk { stat: Stat.at(r.u8()?.to_u64())?, amount: r.u8()?.to_i32() - OFFSET }) }
+    .Some(p)
+}
+
+fn Build.write(b: Build, mut pen: Pen) {
+    for n in b.sums { pen.byte(std.num.clamp(n + OFFSET, 0, 255).to_u8()) }
+    let bits: u8 = 0
+    for has in b.powers { bits = bits * 2 + (if has { 1u8 } else { 0 }) }
+    pen.byte(bits)
+}
+fn read_build(mut r: std.bytes.Reader) -> Option<Build> {
+    let b = Build {}
+    for i in 0..b.sums.len() { b.sums[i] = r.u8()?.to_i32() - OFFSET }
+    let bits = r.u8()?
+    for i in 0..b.powers.len() { b.powers[i] = bits & (128u8 >> i.to_u8()) != 0 }
+    .Some(b)
+}
+
+fn Rack.write(r: Rack, mut pen: Pen) {
+    pen.out.push_u32_le(r.hung.len().to_u32())
+    pen.byte(r.fresh.to_u8())
+    for h in r.hung {
+        h.piece.write(mut pen)
+        pen.byte(h.by.tag().to_u8())
+    }
+}
+fn read_rack(mut r: std.bytes.Reader) -> Option<Rack> {
+    let n = r.u32_le()?
+    let rack = Rack { hung: [], fresh: r.u8()?.to_u64() }
+    for _i in 0..n { rack.hung.push(Hung { piece: read_piece(mut r)?, by: Holder.at(r.u8()?.to_u64())? }) }
+    if rack.fresh > rack.hung.len() { return .None }
+    .Some(rack)
+}

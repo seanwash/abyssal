@@ -16,25 +16,26 @@ fn Dive.wait_beside(mut d: Dive, reef: Reef, seconds: f64) {
     }
 }
 
-test "a diver at the surface can bag what the sea lion leaves, whichever side they calmed it from" {
+test "a diver at the surface can bag the find and the gear the sea lion leaves, whichever side they calmed it from" {
     let reef = Reef.cannery_row()
     // From the corner by the breakwater, south, west and north; the breakwater stands to the east.
     for from in [uv(129.4, -7.5), uv(127.0, -9.5), uv(124.5, -8.5), uv(124.5, -6.0), uv(125.0, -3.5), uv(127.5, -2.5)] {
         let d = evening(reef)
         d.divers[0].body.at = from.at_height(-0.9)
         d.calm_for_good(d.sealion_at(), 0)
-        // They swim up to it, and only then hold the key.
-        for step in 0..150 {
+        // They swim up to each, and only then hold the key.
+        for step in 0..300 {
             for l in d.haul {
-                if l.item != Item.SealionSwab { continue }
+                if l.from != .Some(d.sealion_at()) || l.lot != Lot.Lying { continue }
                 let to = l.at.less(d.divers[0].body.at)
                 let way = P3 { y: 0.0, ..to }.unit()
-                d.move_diver(reef, 0, if step < 110 { Stroke { x: way.x, y: 1.0, z: way.z } } else { Stroke { y: 1.0, act: true } }, d.clock)
+                d.move_diver(reef, 0, if step % 150 < 110 { Stroke { x: way.x, y: 1.0, z: way.z } } else { Stroke { y: 1.0, act: true } }, d.clock)
+                break
             }
             d.fight(reef, DT)
         }
-        assert d.bag(0).len() == 1
-        assert d.bag(0)[0] == Item.SealionSwab
+        assert d.bag(0).len() == 2
+        assert d.bag(0).any({ t => t is .Gear { .. } })
     }
 }
 

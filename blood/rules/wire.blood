@@ -3,7 +3,7 @@
 namespace rules
 
 /// Bumped when messages change, so an old page is told to reload instead of misreading.
-pub const WIRE: u8 = 7
+pub const WIRE: u8 = 9
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
@@ -40,6 +40,10 @@ fn beat_of(bits: u8) -> Beat { if bits == 1 { Beat.Short } else if bits == 2 { B
 pub fn Choice.write(c: Choice) -> Vec<u8> {
     let row: [u64; 3] = match c {
         .Evening => [0, 0, 0]
+        .Pin { item, question } => [1, item.tag(), question.tag()]
+        .Mark { question, answer } => [2, question.tag(), answer]
+        .Wear { piece } => [10, (piece / 256).to_u64(), (piece % 256).to_u64()]
+        .GiveAway { piece } => [11, (piece / 256).to_u64(), (piece % 256).to_u64()]
         .Kit { kit } => [3, kit.tag(), 0]
     }
     [WIRE, row[0].to_u8(), row[1].to_u8(), row[2].to_u8()]
@@ -50,6 +54,10 @@ pub fn Choice.read(b: [u8]) -> Option<Choice> {
     if b.len() != 4 || b[0] != WIRE { return .None }
     match b[1] {
         0 => .Some(.Evening)
+        1 => .Some(.Pin { item: Item.at(b[2].to_u64())?, question: Question.at(b[3].to_u64())? })
+        2 => .Some(.Mark { question: Question.at(b[2].to_u64())?, answer: b[3].to_u64() })
+        10 => .Some(.Wear { piece: b[2].to_u16() * 256 + b[3].to_u16() })
+        11 => .Some(.GiveAway { piece: b[2].to_u16() * 256 + b[3].to_u16() })
         3 => .Some(.Kit { kit: Kit.at(b[2].to_u64())? })
         _ => .None
     }
@@ -98,17 +106,25 @@ fn Pen.event(mut p: Pen, e: Event) {
     for x in row { p.byte(x.to_u8()) }
 }
 
-/// A find as it lies now. Only one an animal left can be anywhere but the spot both sides know.
+/// A find as it lies now. Only gear and one an animal left can be anywhere but the spot both sides know.
 fn Pen.loot(mut p: Pen, l: Loot) {
     p.byte(match l.lot { .Away => 0, .Lying => 1, .Bagged { by } => 2 + by.to_u8() })
     p.byte((l.work * 255.0).to_u8())
-    if l.from.is_some() { p.p3(l.at) }
+    if l.thing is .Gear { piece } {
+        if l.lot == Lot.Away { return }
+        p.p3(l.at)
+        piece.write(mut p)
+    } else if l.from.is_some() { p.p3(l.at) }
 }
 fn read_loot(mut r: std.bytes.Reader, mut l: Loot) -> Option<()> {
     let lot = r.u8()?
     l.lot = if lot == 0 { .Away } else if lot == 1 { .Lying } else { .Bagged { by: (lot - 2).to_u64() } }
     l.work = r.u8()?.to_f64() / 255.0
-    if l.from.is_some() { l.at = read_p3(mut r)? }
+    if l.thing is .Gear { .. } {
+        if lot == 0 { return .Some(()) }
+        l.at = read_p3(mut r)?
+        l.thing = .Gear { piece: read_piece(mut r)? }
+    } else if l.from.is_some() { l.at = read_p3(mut r)? }
     .Some(())
 }
 
@@ -124,11 +140,16 @@ fn Pen.shelf(mut p: Pen, s: Shelf) {
         p.out.push_u32_le(e.trip)
         p.byte((if e.yours { 1u8 } else { 0 }) + (if e.theirs { 2u8 } else { 0 }))
     }
+    s.case.write(mut p)
+    s.gear.write(mut p)
 }
 fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     let trips = r.u32_le()?
     let flags = r.u8()?
-    let s = Shelf { trips, yours: flags & 1 != 0, kept: if flags & 2 != 0 { .Saved } else if flags & 4 != 0 { .Failed } else { .Nowhere }, fresh: [], entries: [] }
+    let s = Shelf {
+        trips, yours: flags & 1 != 0, kept: if flags & 2 != 0 { .Saved } else if flags & 4 != 0 { .Failed } else { .Nowhere }, fresh: [], entries: []
+        case: Case { pins: [], settled: [], marks: [] }, gear: Rack { hung: [], fresh: 0 }
+    }
     for _i in 0..r.u8()? { s.fresh.push(Item.at(r.u8()?.to_u64())?) }
     for _i in 0..r.u8()? {
         let item = Item.at(r.u8()?.to_u64())?
@@ -137,6 +158,8 @@ fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
         let whose = r.u8()?
         s.entries.push(Entry { item, count, trip, yours: whose & 1 != 0, theirs: whose & 2 != 0 })
     }
+    s.case = read_case(mut r)?
+    s.gear = read_rack(mut r)?
     .Some(s)
 }
 
@@ -158,6 +181,8 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
         p.num(v.revive)
         p.byte(match v.kit { .Some(kit) => kit.tag().to_u8(), .None => NO_ONE })
         p.num(v.reload)
+        v.build.write(mut p)
+        p.num(v.bask)
     }
     p.byte(d.beasts.len().to_u8())
     for b in d.beasts { p.beast(b) }
@@ -210,7 +235,9 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
         d.divers[i] = Diver {
             here: flags & 1 != 0, down: flags & 2 != 0, aboard: flags & 8 != 0, kept: flags & 16 != 0, giving: flags & 32 != 0, body
             stroke: Stroke { x: s.x, y: s.y, z: s.z, act: flags & 4 != 0 }
-            air: read_num(mut r)?, revive: read_num(mut r)?, kit: Kit.at(r.u8()?.to_u64()), reload: read_num(mut r)?
+            air: read_num(mut r)?, revive: read_num(mut r)?
+            kit: Kit.at(r.u8()?.to_u64()), reload: read_num(mut r)?
+            build: read_build(mut r)?, bask: read_num(mut r)?
         }
     }
     if r.u8()?.to_u64() != d.beasts.len() { return .None }

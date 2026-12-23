@@ -1,0 +1,178 @@
+/// What the case board promises the two divers.
+namespace rules
+
+/// Diver A at the station with every clue on the shelf, and nobody with them.
+fn at_the_board(reef: Reef) -> Dive {
+    let l = Log.new()
+    let finds: Vec<Find> = []
+    for q in Question.values() { for item in q.puzzle().needs { finds.push(Find { item, by: [A.clone()], trip: 1 }) } }
+    l.take(move finds, 0)
+    let d = Dive.new(reef, move l)
+    d.seat(reef, 0, A)
+    d
+}
+
+fn Dive.pin_all(mut d: Dive, reef: Reef, q: Question) {
+    for item in q.puzzle().needs { d.choose(reef, 0, .Pin { item, question: q }) }
+}
+
+/// The place of the answer the clues bear out, and of one they rule out.
+fn right_answer(q: Question) -> u64 {
+    let answers = q.puzzle().answers
+    for i in 0..answers.len() { if answers[i].against.is_none() { return i } }
+    999
+}
+fn wrong_answer(q: Question) -> u64 { if right_answer(q) == 0 { 1 } else { 0 } }
+
+test "every clue page one needs lies on the reef or is left by an animal" {
+    let d = Dive.new(Reef.cannery_row(), Log.new())
+    let nowhere = ""
+    for q in Question.values() {
+        for item in q.puzzle().needs {
+            let there = false
+            for l in d.haul { if l.thing is .Find { item: i } && i == item { there = true } }
+            if !there { nowhere.push("${item.name()} ") }
+        }
+    }
+    assert nowhere == ""
+}
+
+test "a clue only pins once, where it bears, and answers open when the last one is up" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    let q = Question.Nitrate
+    let right = right_answer(q)
+    d.choose(reef, 0, .Pin { item: .NitrateBarren, question: .Sickness })
+    assert d.shelf(0).case.pins.len() == 0
+    for item in [Item.NitrateBarren, Item.NitrateBarren, Item.NitrateAnchovy1, Item.NitrateAnchovy2] { d.choose(reef, 0, .Pin { item, question: q }) }
+    assert d.shelf(0).case.pins.len() == 3
+    d.choose(reef, 0, .Mark { question: q, answer: right })
+    assert d.shelf(0).case.settled.len() == 0
+    d.choose(reef, 0, .Pin { item: .NitrateAnchovy3, question: q })
+    d.choose(reef, 0, .Mark { question: q, answer: right })
+    assert d.shelf(0).case.solved(q).is_some()
+}
+
+test "a clue nobody has logged can't be pinned" {
+    let reef = Reef.cannery_row()
+    let d = Dive.new(reef, Log.new())
+    d.seat(reef, 0, A)
+    d.divers[0].aboard = true
+    d.choose(reef, 0, .Pin { item: .Ammonite, question: .Ammonite })
+    assert d.shelf(0).case.pins.len() == 0
+}
+
+test "alone, one diver can work out the whole page, wrong answers and all" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    for q in Question.values() {
+        d.pin_all(reef, q)
+        assert !d.shelf(0).case.closed()
+        d.choose(reef, 0, .Mark { question: q, answer: wrong_answer(q) })
+        assert d.shelf(0).case.struck(q, wrong_answer(q))
+        assert !d.shelf(0).case.open(q, wrong_answer(q))
+        d.choose(reef, 0, .Mark { question: q, answer: right_answer(q) })
+    }
+    assert d.shelf(0).case.closed()
+}
+
+test "two divers settle an answer only when both mark the same one" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.seat(reef, 1, B)
+    let q = Question.Ammonite
+    let (right, wrong) = (right_answer(q), wrong_answer(q))
+    d.pin_all(reef, q)
+    let told = d.log.version
+    d.choose(reef, 0, .Mark { question: q, answer: right })
+    assert d.log.version > told
+    assert d.shelf(1).case.marked(q, false) == .Some(right)
+    d.choose(reef, 1, .Mark { question: q, answer: wrong })
+    assert d.shelf(0).case.settled.len() == 0
+    d.choose(reef, 1, .Mark { question: q, answer: right })
+    let s = d.shelf(1).case.solved(q) ?? Settled { question: q, answer: 9, yours: false, theirs: false }
+    assert s.answer == right && s.yours && s.theirs
+    assert d.shelf(0).case.marks.len() == 0
+}
+
+test "an answer waits for a buddy in the water, and a buddy who leaves holds nothing up" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.seat(reef, 1, B)
+    d.divers[1].aboard = false
+    let q = Question.Ammonite
+    d.pin_all(reef, q)
+    d.choose(reef, 0, .Mark { question: q, answer: right_answer(q) })
+    d.choose(reef, 1, .Mark { question: q, answer: right_answer(q) })
+    assert d.shelf(0).case.solved(q).is_none()
+    d.leave(1)
+    d.choose(reef, 0, .Mark { question: q, answer: right_answer(q) })
+    assert d.shelf(0).case.solved(q).is_some()
+}
+
+test "a mark stands while its diver reloads, but not for someone else in that seat" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.seat(reef, 1, B)
+    let q = Question.Ammonite
+    d.pin_all(reef, q)
+    d.choose(reef, 1, .Mark { question: q, answer: right_answer(q) })
+    d.leave(1)
+    d.seat(reef, 1, B)
+    assert d.shelf(0).case.marked(q, false).is_some()
+    d.leave(1)
+    let told = d.log.version
+    d.seat(reef, 1, "diver-c")
+    assert d.shelf(0).case.marked(q, false).is_none()
+    assert d.log.version > told
+}
+
+test "taking the seats in a new party leaves nothing to save" {
+    let reef = Reef.cannery_row()
+    let d = Dive.new(reef, Log.new())
+    let saved = d.log.version
+    d.seat(reef, 0, A)
+    d.seat(reef, 1, B)
+    d.leave(1)
+    d.seat(reef, 1, "diver-c")
+    assert d.log.version == saved
+}
+
+test "a saved board keeps pins and settled answers, but no marks" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.pin_all(reef, .Ammonite)
+    d.pin_all(reef, .Nitrate)
+    d.choose(reef, 0, .Mark { question: .Ammonite, answer: wrong_answer(.Ammonite) })
+    d.seat(reef, 1, B)
+    d.choose(reef, 0, .Mark { question: .Nitrate, answer: right_answer(.Nitrate) })
+    let text = "${d.log.write()}pin moon_jelly\nsettled machine navy diver-a\n"
+    let back = Dive.new(reef, Log.read(text) ?? Log.new())
+    assert back.log.write() == text
+    back.seat(reef, 0, A)
+    let c = back.shelf(0).case
+    assert c.pins.len() == 5
+    assert c.struck(.Ammonite, wrong_answer(.Ammonite))
+    assert c.settled[0].yours && !c.settled[0].theirs
+    assert c.marks.len() == 0
+}
+
+test "the board reads the same after crossing the wire" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.seat(reef, 1, B)
+    d.pin_all(reef, .Ammonite)
+    d.pin_all(reef, .Nitrate)
+    for who in 0u64..2 { d.choose(reef, who, .Mark { question: .Ammonite, answer: wrong_answer(.Ammonite) }) }
+    let c = Choice.read(Choice.write(.Mark { question: .Nitrate, answer: 2 })) ?? Choice.Evening
+    d.choose(reef, 1, c)
+    let far = Dive.new(reef, Log.new())
+    let got = Option<Shelf>.None
+    if far.read(d.write(0, 7, true)) is .Some(told) { got = told.shelf.clone() }
+    assert got.is_some()
+    let s = got ?? far.shelf(0)
+    assert s.case.pins.len() == 5
+    assert s.case.struck(.Ammonite, wrong_answer(.Ammonite))
+    assert s.case.marked(.Nitrate, false) == .Some(2)
+    assert s.case.marked(.Nitrate, true).is_none()
+}

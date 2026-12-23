@@ -21,8 +21,8 @@ const sounds = [];
 const programs = [];
 const meshes = [];
 const targets = [{ fb: null }];
-/** The longest message or address the page can pass in. */
-const SCRATCH = 8192;
+/** The longest message or address the page can pass in. A party's whole locker comes in one. */
+const SCRATCH = 65_536;
 const utf8 = new TextDecoder();
 let wasm;
 /** The WebSocket to the party's dive, and what to do with what it brings. */
@@ -281,7 +281,8 @@ const start = async () => {
   const game = wasm.abyssal_open(
     scratch,
     lend(location.search),
-    ...fonts.flat()
+    ...fonts.flat(),
+    Math.random() * 2 ** 32
   );
   heard = (bytes) => {
     u8(scratch, SCRATCH).set(bytes);

@@ -86,7 +86,7 @@ fn arc(x: f32, y: f32, r: f32, a: f32, b: f32) -> Vec<(f32, f32)> {
 }
 
 /// A kit's figure, drawn like the engravings in a book of plates, about `x, y`.
-fn Hud.figure(mut h: Hud, kit: rules.Kit, x: f32, y: f32, ink: Ink, clock: f32) {
+fn Hud.kit_figure(mut h: Hud, kit: rules.Kit, x: f32, y: f32, ink: Ink, clock: f32) {
     match kit {
         .Harpoon => {
             // A pole gun, its bolt padded at the tip, with the line looping back to the reel.
@@ -155,7 +155,7 @@ fn Hud.kit_page(mut h: Hud, d: rules.Dive, me: u64, open: f32, x: f32) {
         h.fill(left, top, wide, tall, if yours { ink.fade(0.10) } else { PAPER.fade(0.03) })
         h.frame(left, top, wide, tall, if yours { ink } else { RULE })
         if yours { h.frame(left + 4.0, top + 4.0, wide - 8.0, tall - 8.0, ink.fade(0.45)) }
-        h.figure(kit, mid, top + 98.0, ink.fade(seen), if yours { open } else { 0.8 })
+        h.kit_figure(kit, mid, top + 98.0, ink.fade(seen), if yours { open } else { 0.8 })
         let said = pitch(kit)
         let _ = h.middle(said.name, mid, top + 206.0, Set { size: 29.0, ink: PAPER.fade(seen) })
         let _ = h.middle(said.gist, mid, top + 229.0, Set { size: 17.0, face: Face.Italic, ink: ink.fade(seen) })
@@ -183,8 +183,8 @@ fn Desk.press_kit(k: Desk, d: rules.Dive, me: u64, code: str) -> Press {
     .Chose { choice: .Kit { kit: kits[at] } }
 }
 
-/// A ping spreading from where it was sent, and a bolt crossing to what it was fired at.
-@derive(Copy) struct Wave { at: math.Vec3, age: f32 }
+/// A ping spreading from where it was sent, `more` times as far and long as the usual, and a bolt crossing to what it was fired at.
+@derive(Copy) struct Wave { at: math.Vec3, more: f32, age: f32 }
 @derive(Copy) struct Shot { to: math.Vec3, age: f32 }
 
 /// Seconds a ping takes to cross its reach, and that it goes on naming finds.
@@ -220,9 +220,9 @@ pub fn Gadgets.open() -> Gadgets needs { Speaker } {
     Gadgets { waves: [.None, .None], shots: [.None, .None], sent: Speaker.load(ping.s, false), fired: Speaker.load(shot.s, false), shared: Speaker.load(shared.s, false) }
 }
 
-/// Diver `by` pinged from `at`.
-fn Gadgets.ping(mut g: Gadgets, by: u64, at: math.Vec3, loud: f32) needs { Speaker } {
-    g.waves[by] = .Some(Wave { at, age: 0.0 })
+/// Diver `by`, who is `v`, pinged from where they are.
+fn Gadgets.ping(mut g: Gadgets, by: u64, v: rules.Diver, loud: f32) needs { Speaker } {
+    g.waves[by] = .Some(Wave { at: to_v3(v.body.at), more: (1.0 + v.build.share(.Ping)).to_f32(), age: 0.0 })
     Speaker.play(g.sent, loud, 1.0, 0.0)
 }
 
@@ -234,14 +234,14 @@ fn Gadgets.fire(mut g: Gadgets, by: u64, to: math.Vec3, loud: f32) needs { Speak
 
 fn Gadgets.step(mut g: Gadgets, dt: f32) {
     for i in 0u64..2 {
-        if g.waves[i] is .Some(w) { g.waves[i] = if w.age + dt > NAMED { .None } else { .Some(Wave { age: w.age + dt, ..w }) } }
+        if g.waves[i] is .Some(w) { g.waves[i] = if w.age + dt > NAMED * w.more { .None } else { .Some(Wave { age: w.age + dt, ..w }) } }
         if g.shots[i] is .Some(s) { g.shots[i] = if s.age + dt > SHOT_TIME { .None } else { .Some(Shot { age: s.age + dt, ..s }) } }
     }
 }
 
 fn Wave.radius(w: Wave) -> f32 {
     let k = 1.0 - std.f32.min(w.age / SPREAD_TIME, 1.0)
-    rules.PING_REACH.to_f32() * (1.0 - k * k)
+    rules.PING_REACH.to_f32() * w.more * (1.0 - k * k)
 }
 
 /// Whether a ping has reached `at` and still names what is there.
