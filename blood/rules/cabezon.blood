@@ -11,6 +11,9 @@ const CABEZON: Nature = Nature { hull: Hull { r: 0.4, h: 0.14 }, notice: 8.0, ea
 const PERCHES: [Uv; 3] = [Uv { u: 0.2, v: -0.8 }, Uv { u: -2.2, v: 0.9 }, Uv { u: 2.5, v: -0.5 }]
 /// A diver this near finds him by being bitten.
 const AMBUSH: f64 = 2.2
+/// How fast he comes round, in radians a second: rearing or swimming, and shuffling on his perch.
+const WHIP: f64 = 6.0
+const SHUFFLE: f64 = 2.6
 /// How near him a diver is felt, and how far he strikes.
 const FEELS: f64 = 5.5
 /// How fast he flushes from pale to full red, a second: for each diver being there at all, and
@@ -152,7 +155,7 @@ fn Dive.cabezon_step(mut d: Dive, mut l: Beast, c: Cabezon, reef: Reef, prey: Op
             let mark = aim
             if ready < SET { if l.prey is .Some(i) { mark = d.heading(l, i, (1.0 - ready) / rate + l.body.at.dist(aim) / DASH) } }
             let to = mark.less(l.body.at)
-            l.face(to, 14.0, dt)
+            l.turn(to, 14.0, WHIP, dt)
             l.body.vel = l.body.vel.toward(P3 { y: 0.55, ..to.unit().times(-0.35) }, ease(6.0, dt))
             now.flush = 1.0
             let wound = ready + dt * rate
@@ -190,7 +193,7 @@ fn Dive.cabezon_step(mut d: Dive, mut l: Beast, c: Cabezon, reef: Reef, prey: Op
         }
         .Slip { left } => {
             l.dart(rest, 4.5, 6.0, dt)
-            l.face(l.body.vel, 8.0, dt)
+            l.turn(l.body.vel, 8.0, WHIP, dt)
             now.doing = if left <= dt || l.body.at.dist(rest) < 0.35 { .Perch } else { .Slip { left: left - dt } }
         }
     }
@@ -200,7 +203,14 @@ fn Dive.cabezon_step(mut d: Dive, mut l: Beast, c: Cabezon, reef: Reef, prey: Op
 
 /// Turns on his perch toward `d`, lying level.
 fn Beast.settle(mut l: Beast, d: P3, response: f64, dt: f64) {
-    l.face(P3 { y: 0.0, ..d }, response, dt)
+    l.turn(P3 { y: 0.0, ..d }, response, SHUFFLE, dt)
+}
+
+/// Turns toward `d` at no more than `most` radians a second, so he is seen to come round.
+fn Beast.turn(mut l: Beast, d: P3, response: f64, most: f64, dt: f64) {
+    let was = l.body.yaw
+    l.face(d, response, dt)
+    l.body.yaw = was + std.f64.clamp(l.body.yaw - was, -most * dt, most * dt)
 }
 
 /// Bites the first diver his head reaches, and shoves them along the strike.

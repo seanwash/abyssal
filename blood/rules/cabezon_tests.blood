@@ -91,3 +91,22 @@ test "three of its songs calm it, and a browser reads the same animal the server
     }
     assert d.beasts[CAB].calm
 }
+
+test "it comes round to a diver behind it instead of snapping" {
+    let reef = Reef.cannery_row()
+    for doing in [Ambush.Lurk, Ambush.Perch] {
+        let d = by_the_cabezon(reef, 1.5)
+        d.beasts[CAB].mind = .Cabezon(Cabezon { doing })
+        let at = d.divers[0].body.at.less(d.beasts[CAB].body.at)
+        d.beasts[CAB].body.yaw = std.f64.atan2(-at.x, -at.z)
+        let turned: f64 = 0.0
+        for _i in 0..90 {
+            let was = d.beasts[CAB].body.yaw
+            let _ = d.cross(reef, 0.0, DT)
+            let step = wrap_angle(d.beasts[CAB].body.yaw - was).abs()
+            assert step < 0.25
+            turned += step
+        }
+        assert turned > 2.0
+    }
+}
