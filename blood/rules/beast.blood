@@ -148,7 +148,10 @@ fn Dive.calm_for_good(mut d: Dive, i: u64, by: u64) {
     d.beasts[i].prey = .None
     d.events.push(Event.Calmed { beast: i, by })
     d.leave_find(i)
-    d.free_gear(i, by, false)
+    match d.beasts[i].reward() {
+        .Some(power) => d.free_reward(i, by, power)
+        .None => d.free_gear(i, by, false)
+    }
 }
 
 /// Whoever played a note of animal `i`'s song has learned it, and knows it from others of its kind.

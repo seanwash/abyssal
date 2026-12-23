@@ -91,15 +91,15 @@ pub fn Dive.reach(d: Dive, i: u64, find: u64) -> Reach {
     let body = d.divers[i].body
     let to = d.haul[find].at.less(body.at)
     let far = to.length()
-    if far > FIND_REACH { return .Far }
+    if far > d.divers[i].reach(FIND_REACH) { return .Far }
     let ahead = (to.x * std.f64.sin(body.yaw) + to.z * std.f64.cos(body.yaw)) / std.f64.max(1.0e-6, hyp3(to.x, to.y * 0.5, to.z))
-    if ahead < 0.2 && far > FIND_AROUND { .Behind } else { .Within }
+    if ahead < 0.2 && far > d.divers[i].reach(FIND_AROUND) { .Behind } else { .Within }
 }
 
 /// The find diver `me`'s key reaches, and how far it is.
 fn Dive.find_near(d: Dive, me: u64) -> Option<(u64, f64)> {
     let best = Option<(u64, f64)>.None
-    let near = FIND_REACH
+    let near = d.divers[me].reach(FIND_REACH)
     for i in 0..d.haul.len() {
         if d.haul[i].lot != Lot.Lying || d.haul[i].held_off == .Some(me) { continue }
         let far = d.haul[i].at.dist(d.divers[me].body.at)
@@ -117,7 +117,7 @@ pub fn Dive.find_past_reach(d: Dive, me: u64) -> Option<u64> {
     let near: f64 = 4.5
     for i in 0..d.haul.len() {
         let to = d.haul[i].at.less(at)
-        if d.haul[i].lot != Lot.Lying || hyp2(to.x, to.z) > FIND_REACH || to.length() > near { continue }
+        if d.haul[i].lot != Lot.Lying || hyp2(to.x, to.z) > d.divers[me].reach(FIND_REACH) || to.length() > near { continue }
         best = .Some(i)
         near = to.length()
     }
@@ -156,6 +156,16 @@ pub fn Dive.bag_full(d: Dive, i: u64) -> bool { d.bag(i).len() >= d.divers[i].bu
 /// Whether `thing` comes loose only with both divers on it. A buddy counts wherever they are, even at
 /// the station. A diver with nobody in the other seat can pry it alone.
 pub fn Dive.takes_both(d: Dive, thing: Thing) -> bool { thing.pry() && d.divers[0].here && d.divers[1].here }
+
+/// The find diver `i` has a grip on: one that has to be pried, while they hold the key on it and
+/// swim nowhere. Read afresh each step, so letting go or swimming frees them at once.
+fn Dive.grip(d: Dive, i: u64, stroke: Stroke) -> Option<u64> {
+    if !stroke.act || stroke.x != 0.0 || stroke.y != 0.0 || stroke.z != 0.0 { return .None }
+    match d.target(i) {
+        .Bag { find } => if d.haul[find].thing.pry() { .Some(find) } else { .None }
+        _ => .None
+    }
+}
 
 fn Dive.work_loose(mut d: Dive, i: u64, on: [bool; 2], dt: f64) {
     let l = d.haul[i]

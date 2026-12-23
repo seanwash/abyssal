@@ -15,6 +15,16 @@ const DRAG_GROWS: f64 = 0.62
 const LIFT_DRAG: f64 = 1.8
 const LIFT_DRAG_GROWS: f64 = 0.9
 const TURN_RESPONSE: f64 = 8.0
+/// The share of the swell a diver still feels with a grip on something, so they sway but stay.
+const SWAY: f64 = 0.2
+/// How fast a grip stops a diver.
+const GRIP_RESPONSE: f64 = 10.0
+/// A grip draws a diver in to this far from what they hold, or back off the top of it, at this many
+/// metres a second.
+const ARM: f64 = 1.0
+const DRAW_IN: f64 = 0.5
+/// How far in front of a diver what they hold should be, so that they face it.
+const CLEAR: f64 = 0.4
 const CEILING: f64 = -0.9
 const PASSES: u32 = 3
 
@@ -166,5 +176,24 @@ pub fn swim(reef: Reef, mut s: Body, stroke: Stroke, pace: f64, clock: f64, dt: 
     s.vel.x += (stroke.x * thrust - drag_along * hx - drag_side * hz) * dt
     s.vel.z += (stroke.z * thrust - drag_along * hz + drag_side * hx) * dt
     s.vel.y += (stroke.y * lift - ry * (LIFT_DRAG + LIFT_DRAG_GROWS * ry.abs())) * dt
+    drift(reef, mut s, DIVER, dt)
+}
+
+/// Advances a diver by one step with a grip on something at `hold`: they turn to face it and sway in
+/// place, whatever the swell does.
+fn cling(reef: Reef, mut s: Body, hold: P3, clock: f64, dt: f64) {
+    let to = hold.less(s.at)
+    let flat = hyp2(to.x, to.z)
+    // Right over it, every sway would turn them about.
+    if flat > 0.25 { s.yaw = wrap_angle(s.yaw + wrap_angle(std.f64.atan2(to.x, to.z) - s.yaw) * ease(TURN_RESPONSE, dt)) }
+    let goal = swell(s.at, clock).times(SWAY)
+    let ahead = P3 { x: std.f64.sin(s.yaw), y: 0.0, z: std.f64.cos(s.yaw) }
+    if to.length() > ARM { goal = goal.plus(to.unit().times(DRAW_IN)) }
+    // On top of it, they back off until it is in front of them.
+    else if to.dot(ahead) < CLEAR { goal = goal.less(ahead.times(DRAW_IN)) }
+    // Caught at once if they were gliding off, or they would be out of reach before they slowed.
+    let off = std.f64.min(0.0, s.vel.dot(to.unit()))
+    s.vel = s.vel.less(to.unit().times(off))
+    s.vel = s.vel.toward(goal, ease(GRIP_RESPONSE, dt))
     drift(reef, mut s, DIVER, dt)
 }

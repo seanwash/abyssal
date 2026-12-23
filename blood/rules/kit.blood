@@ -38,7 +38,7 @@ const SHARE_KEEP: f64 = 25.0
 
 pub fn Diver.carries(v: Diver, kit: Kit) -> bool { v.kit == .Some(kit) }
 
-fn Diver.buddy_reach(v: Diver) -> f64 { if v.carries(.Medic) { MEDIC_REACH } else { BUDDY_RANGE } }
+fn Diver.buddy_reach(v: Diver) -> f64 { v.reach(if v.carries(.Medic) { MEDIC_REACH } else { BUDDY_RANGE }) }
 fn Diver.revive_speed(v: Diver) -> f64 { (if v.carries(.Medic) { MEDIC_SPEED } else { 1.0 }) * (1.0 + v.build.share(.Medic)) }
 
 /// Whether diver `me`'s buddy carries `kit`.
@@ -135,7 +135,7 @@ fn Dive.ping(mut d: Dive, by: u64) {
 
 /// Whether a medic is near enough to animal `b` to keep its calm from slipping.
 pub fn Dive.tended(d: Dive, b: Beast) -> bool {
-    for i in 0u64..2 { if d.divers[i].swimming() && d.divers[i].carries(.Medic) && d.away(i, b) < b.nature().earshot { return true } }
+    for i in 0u64..2 { if d.divers[i].swimming() && d.divers[i].carries(.Medic) && d.heard_by(i, b) { return true } }
     false
 }
 
@@ -144,7 +144,7 @@ pub fn Dive.tended(d: Dive, b: Beast) -> bool {
 fn Dive.can_share(d: Dive, me: u64) -> bool {
     let v = d.divers[me]
     let other = d.divers[1 - me]
-    if !v.carries(.Medic) || !other.swimming() || v.body.at.dist(other.body.at) >= MEDIC_REACH || v.air <= SHARE_KEEP { return false }
+    if !v.carries(.Medic) || !other.swimming() || v.body.at.dist(other.body.at) >= v.buddy_reach() || v.air <= SHARE_KEEP { return false }
     if v.giving { v.air > other.air } else { other.air < SHARE_BELOW && v.air > other.air + SHARE_GAP }
 }
 
