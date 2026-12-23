@@ -3,9 +3,14 @@
 namespace rules
 
 const LINGCOD: Nature = Nature { hull: Hull { r: 0.5, h: 0.3 }, notice: 6.5, earshot: 7.0, forgets: 0.04, follows: 4.0 }
+/// Seconds it coils before a lunge.
 const COIL: f64 = 0.55
-/// How far into the coil it stops following its prey and commits to where the lunge goes.
-const COMMIT: f64 = 0.7
+/// Seconds into the coil it stops following its prey and commits to where the lunge goes.
+const COMMIT: f64 = 0.385
+/// How much longer it coils the first time for a diver who came not knowing its song, and how much
+/// of that goes with each strike.
+pub const LINGERS: f64 = 0.8
+const HASTENS: f64 = 0.08
 const BITE_AIR: f64 = 12.0
 /// How far above the floor it hunts, and above its nest it rises after a diver who sings to it.
 const HUNTS: f64 = 3.0
@@ -13,7 +18,7 @@ const RISES: f64 = 5.0
 /// How far from its nest it goes for a singer. It hears none beyond.
 const ROAMS: f64 = 12.0
 /// How near its nest it comes back to before it goes for a singer out of its reach again, and how
-/// fast it then swims, so that no diver can sing while backing away from it.
+/// fast it then swims. One who keeps backing away and plays every note right can still go unbitten.
 const TENDS: f64 = 4.0
 const CHASES: f64 = 6.0
 
@@ -21,7 +26,7 @@ const CHASES: f64 = 6.0
 @derive(Copy) pub enum Lingcod {
     Guard,
     Stalk,
-    Coil { left: f64, aim: P3 },
+    Coil { left: f64, whole: f64, aim: P3 },
     Lunge { left: f64, bitten: bool },
     Recover { left: f64 },
 }
@@ -40,10 +45,13 @@ pub fn Lingcod.busy(l: Lingcod) -> bool { l is .Coil { .. } || l is .Lunge { .. 
 /// How far wound up its lunge is, 0 to 1.
 pub fn Lingcod.charge(l: Lingcod) -> f64 {
     match l {
-        .Coil { left, .. } => 1.0 - left / COIL
+        .Coil { left, whole, .. } => 1.0 - left / whole
         _ => 0.0
     }
 }
+
+/// How much longer than usual it is coiling, in seconds.
+pub fn Lingcod.lingering(l: Lingcod) -> f64 { if l is .Coil { whole, .. } { whole - COIL } else { 0.0 } }
 
 /// Whether `at` is farther from its nest than it guards. Only a singer draws it so far.
 fn Beast.afield(l: Beast, at: P3) -> bool { at.dist(l.home) > LINGCOD.notice }
@@ -86,12 +94,16 @@ fn Dive.lingcod_step(mut d: Dive, mut l: Beast, doing: Lingcod, reef: Reef, prey
             goal.y = std.f64.min(at.y, most)
             l.glide(reef, goal, if l.afield(at) { CHASES } else { 2.4 }, 3.0, dt)
             l.face(at.less(l.body.at), 6.0, dt)
-            if l.body.at.dist(at) < 3.2 && l.cooldown <= 0.0 { l.mind = .Lingcod(.Coil { left: COIL, aim: at }) }
+            if l.body.at.dist(at) < 3.2 && l.cooldown <= 0.0 {
+                let whole = COIL + l.lingers(LINGERS, HASTENS)
+                l.strikes += 1
+                l.mind = .Lingcod(.Coil { left: whole, whole, aim: at })
+            }
         }
-        .Coil { left, aim } => {
+        .Coil { left, whole, aim } => {
             let now = left - dt
             let mark = aim
-            if prey is .Some(at) { if 1.0 - now / COIL < COMMIT { mark = at } }
+            if prey is .Some(at) { if whole - now < COMMIT { mark = at } }
             let to = mark.less(l.body.at)
             l.face(to, 10.0, dt)
             // Draws back as it winds up.
@@ -100,7 +112,7 @@ fn Dive.lingcod_step(mut d: Dive, mut l: Beast, doing: Lingcod, reef: Reef, prey
                 l.body.vel = to.unit().times(9.0)
                 l.mind = .Lingcod(.Lunge { left: 0.32, bitten: false })
             } else {
-                l.mind = .Lingcod(.Coil { left: now, aim: mark })
+                l.mind = .Lingcod(.Coil { left: now, whole, aim: mark })
             }
         }
         .Lunge { left, bitten } => {
@@ -148,6 +160,7 @@ fn Lingcod.write(l: Lingcod, mut p: Pen) {
     }
     p.byte(doing)
     p.num(left)
+    if l is .Coil { whole, .. } { p.num(whole) }
 }
 
 fn read_lingcod(mut r: std.bytes.Reader, at: P3) -> Option<Lingcod> {
@@ -156,7 +169,7 @@ fn read_lingcod(mut r: std.bytes.Reader, at: P3) -> Option<Lingcod> {
     .Some(match doing {
         0 => .Guard
         1 => .Stalk
-        2 => .Coil { left, aim: at }
+        2 => .Coil { left, whole: read_num(mut r)?, aim: at }
         3 => .Lunge { left, bitten: false }
         4 => .Recover { left }
         _ => return .None

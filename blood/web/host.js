@@ -222,6 +222,18 @@ const imports = {
     it.connect(new GainNode(ears, { gain })).connect(place).connect(master);
     it.start();
   },
+  ear_play_from(id, gain, pan, from) {
+    if (ears.state !== "running") {
+      return;
+    }
+    const it = new AudioBufferSourceNode(ears, { buffer: sounds[id].buffer });
+    const level = new GainNode(ears, { gain: 0 });
+    // A sound begun partway in would click.
+    level.gain.linearRampToValueAtTime(gain, ears.currentTime + 0.015);
+    const place = new StereoPannerNode(ears, { pan });
+    it.connect(level).connect(place).connect(master);
+    it.start(0, from);
+  },
   wire_call(p, n) {
     const at = new URL(`dive/${text(p, n)}/${diver()}`, location.href);
     at.protocol = at.protocol.replace("http", "ws");

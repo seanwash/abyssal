@@ -34,12 +34,12 @@ pub fn words_of(b: rules.Beast) -> Words {
     }
 }
 
-/// Whether it is winding up to strike, or seizing.
-fn winding_up(b: rules.Beast) -> bool {
+/// While it winds up to strike, or seizes, how many seconds longer than usual it takes.
+fn winding_up(b: rules.Beast) -> Option<f64> {
     match b.mind {
-        .Lingcod(doing) => doing is .Coil { .. }
-        .Cabezon(c) => c.doing is .Rear { .. }
-        .Sealion(doing) => doing.busy()
+        .Lingcod(doing) => if doing is .Coil { .. } { .Some(doing.lingering()) } else { .None }
+        .Cabezon(c) => if c.doing is .Rear { .. } { .Some(0.0) } else { .None }
+        .Sealion(doing) => if doing.busy() { .Some(0.0) } else { .None }
     }
 }
 

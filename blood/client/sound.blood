@@ -7,6 +7,8 @@ pub extern service Speaker {
     fn load(samples: [f32], round: bool) -> u32 = "ear_load";
     /// `rate` 2 plays it an octave up. `pan` is -1 for the left ear to 1 for the right.
     fn play(sound: u32, gain: f32, rate: f32, pan: f32) -> () = "ear_play";
+    /// Starts it `from` seconds in.
+    fn play_from(sound: u32, gain: f32, pan: f32, from: f32) -> () = "ear_play_from";
     fn mute(on: bool) -> () = "ear_mute";
 }
 

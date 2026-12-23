@@ -40,6 +40,9 @@ const DRAW: f64 = 2.0
     pub known: [bool; 2] = [false, false]
     /// Whether a diver whose gear keeps its calm from slipping back has played to it.
     kept: bool = false
+    /// Whether each diver came to this dive not knowing its song, and how often it has wound up to strike.
+    pub green: [bool; 2] = [false, false]
+    strikes: u64 = 0
     /// Seconds it still goes for each diver for having sung to it.
     sang: [f64; 2] = [0.0, 0.0]
 }
@@ -154,8 +157,15 @@ fn Beast.share(b: Beast, by: u64) -> f64 {
     if drawn { DRAW } else { 1.0 }
 }
 
+/// How many seconds longer than usual it winds up this time: `most` the first time for a diver who
+/// came not knowing its song, and `less` shorter each time after.
+fn Beast.lingers(b: Beast, most: f64, less: f64) -> f64 {
+    let green = match b.prey { .Some(i) => b.green[i], .None => false }
+    if green { std.f64.max(0.0, most - less * b.strikes.to_f64()) } else { 0.0 }
+}
+
 /// The same animal as it was before anyone came, to divers who still know its song.
-fn Beast.anew(b: Beast) -> Beast { Beast { known: b.known, ..b.fresh() } }
+fn Beast.anew(b: Beast) -> Beast { Beast { known: b.known, green: b.green, ..b.fresh() } }
 
 fn Dive.calm_for_good(mut d: Dive, i: u64, by: u64) {
     d.beasts[i].calm = true
