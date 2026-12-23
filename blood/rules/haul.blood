@@ -157,6 +157,16 @@ pub fn Dive.bag_full(d: Dive, i: u64) -> bool { d.bag(i).len() >= d.divers[i].bu
 /// the station. A diver with nobody in the other seat can pry it alone.
 pub fn Dive.takes_both(d: Dive, thing: Thing) -> bool { thing.pry() && d.divers[0].here && d.divers[1].here }
 
+/// The find diver `i` has a grip on: one that has to be pried, while they hold the key on it and
+/// swim nowhere. Read afresh each step, so letting go or swimming frees them at once.
+fn Dive.grip(d: Dive, i: u64, stroke: Stroke) -> Option<u64> {
+    if !stroke.act || stroke.x != 0.0 || stroke.y != 0.0 || stroke.z != 0.0 { return .None }
+    match d.target(i) {
+        .Bag { find } => if d.haul[find].thing.pry() { .Some(find) } else { .None }
+        _ => .None
+    }
+}
+
 fn Dive.work_loose(mut d: Dive, i: u64, on: [bool; 2], dt: f64) {
     let l = d.haul[i]
     let pry = l.thing.pry()
