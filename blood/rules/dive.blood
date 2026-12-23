@@ -287,9 +287,11 @@ pub fn Dive.step_alone(mut d: Dive, reef: Reef, me: u64, stroke: Stroke) {
 pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
     d.events.clear()
     if d.wiped > 0.0 {
-        d.wiped -= dt
+        // A diver at the station need not wait it out: diving in puts their buddy back in too.
+        let dives = d.divers.any({ v => v.here && v.aboard && v.stroke.beat != Beat.Rest })
+        d.wiped = if dives { 0.0 } else { d.wiped - dt }
         if d.wiped <= 0.0 { d.restart(reef) }
-        return
+        if !dives { return }
     }
     d.clock += dt
     for i in 0u64..2 { if d.divers[i].swimming() { d.breathe(i, dt) } }
