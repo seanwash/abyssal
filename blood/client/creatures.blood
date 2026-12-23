@@ -43,6 +43,9 @@ fn winding_up(b: rules.Beast) -> Option<f64> {
     }
 }
 
+/// Once it is set to strike, how many seconds longer than usual it holds there.
+fn holding(b: rules.Beast) -> f64 { if b.mind is .Cabezon(c) { c.holding() } else { 0.0 } }
+
 /// Moves its body on. Returns how far it is through its swimming, for its glow to breathe with.
 fn Creature.move_form(mut c: Creature, b: rules.Beast, at: math.Vec3, dt: f32) -> f32 {
     let beat: f32 = 0.0

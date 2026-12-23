@@ -43,6 +43,9 @@ pub fn Health.glow(h: Health, flare: f32) -> math.Vec3 {
     /// Seconds of that sound before the wind-up as it usually is. A longer wind-up starts that much
     /// earlier in the sound, so the end of the sound is always the strike.
     pub lead: f64 = 0.0
+    /// What it sounds while it holds, set to strike, for longer than usual, and the longest it does.
+    /// The sound ends with the strike.
+    pub held: Option<(u32, f64)> = Option<(u32, f64)>.None
     /// Its song played whole, for when it is calmed for good.
     pub calmed: u32
     /// Metres its voice carries.
@@ -74,11 +77,12 @@ pub struct Creature {
     /// The note being heard, so each sounds once, and whether its wind-up has been.
     humming: Option<u64>
     winding: bool
+    holding: bool
     hidden: bool
 }
 
 pub fn Creature.new(b: rules.Beast) -> Creature needs { Gpu, Speaker } {
-    Creature { health: Health {}, form: Form.new(b), voice: voice_of(b), humming: .None, winding: false, hidden: b.hidden() }
+    Creature { health: Health {}, form: Form.new(b), voice: voice_of(b), humming: .None, winding: false, holding: false, hidden: b.hidden() }
 }
 
 /// Moves its body to `at`, where it is drawn this frame.
@@ -103,6 +107,11 @@ pub fn Creature.sing(mut c: Creature, b: rules.Beast, loud: f32, side: f32) need
         if !c.winding { Speaker.play_from(c.voice.winding, loud, side, std.f64.max(0.0, c.voice.lead - longer).to_f32()) }
     }
     c.winding = winding.is_some()
+    let longer = holding(b)
+    if longer > 0.0 && !c.holding {
+        if c.voice.held is .Some((sound, most)) { Speaker.play_from(sound, loud, side, std.f64.max(0.0, most - longer).to_f32()) }
+    }
+    c.holding = longer > 0.0
 }
 
 /// Whether it has just come out of hiding.

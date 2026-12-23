@@ -110,3 +110,40 @@ test "it comes round to a diver behind it instead of snapping" {
         assert turned > 2.0
     }
 }
+
+/// How long he rears before each of his first `strikes` at diver 0, held where they are.
+fn Dive.rears(mut d: Dive, reef: Reef, strikes: u64) -> Vec<f64> {
+    let held = d.divers[0].body
+    let rears: Vec<f64> = []
+    let since: f64 = 0.0
+    for _i in 0..3000 {
+        d.divers[0].body = held
+        d.divers[0].air = AIR_MAX
+        d.fight(reef, DT)
+        let rearing = if d.beasts[CAB].mind is .Cabezon(c) { c.charge() > 0.0 } else { false }
+        if rearing { since += DT } else if since > 0.0 {
+            rears.push(since)
+            since = 0.0
+            if rears.len() == strikes { break }
+        }
+    }
+    rears
+}
+
+test "it bursts from hiding as fast for everyone, then rears longer for a diver who comes not knowing its song" {
+    let reef = Reef.cannery_row()
+    let took: Vec<Vec<f64>> = []
+    for knows in [false, true] {
+        let log = Log.new()
+        if knows { log.learn("sam", "cabezon") }
+        let d = Dive.new(reef, move log)
+        d.seat(reef, 0, "sam")
+        d.divers[0].aboard = false
+        d.divers[0].body.at = uv(CABEZON_NEST.u + 0.2, CABEZON_NEST.v - 2.2).at_height(-9.0)
+        took.push(d.rears(reef, 4))
+    }
+    assert took[0].len() == 4 && took[1].len() == 4
+    assert took[0][0] == took[1][0]
+    assert took[0][1] > took[1][1] + 0.4
+    for i in 2..4 { assert took[0][i] < took[0][i - 1] && took[0][i] > took[1][i] + 0.2 }
+}
