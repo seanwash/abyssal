@@ -1,0 +1,93 @@
+/// What a diver can rely on when they meet the cabezon.
+namespace rules
+
+const CAB: u64 = 1
+
+/// A lone diver `south` metres south of the cabezon and level with its strike.
+fn by_the_cabezon(reef: Reef, south: f64) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    d.join(reef, 0)
+    let nest = CABEZON_NEST
+    d.divers[0].body.at = uv(nest.u + 0.2, nest.v - 0.8 - south).at_height(-9.0)
+    d
+}
+
+/// Swims `right` across the screen for `seconds`. Returns the bites that landed.
+fn Dive.cross(mut d: Dive, reef: Reef, right: f64, seconds: f64) -> u64 {
+    let bites: u64 = 0
+    for _i in 0..(seconds / DT).to_u64() {
+        d.step_alone(reef, 0, Stroke { x: right * SQRT1_2, z: -right * SQRT1_2 })
+        for e in d.events { if e is .Bite { .. } { bites += 1 } }
+    }
+    bites
+}
+
+/// A diver at full speed across the front of him, at the moment he picks his spot.
+fn as_he_picks(reef: Reef) -> Dive {
+    let d = by_the_cabezon(reef, 3.2)
+    d.divers[0].body.at = uv(CABEZON_NEST.u - 4.5, CABEZON_NEST.v - 4.0).at_height(-9.0)
+    let _ = d.cross(reef, 1.0, 1.0)
+    d.beasts[CAB].mind = .Cabezon(Cabezon { doing: .Perch, flush: 0.99 })
+    for _i in 0..90 {
+        let _ = d.cross(reef, 1.0, DT)
+        if d.beasts[CAB].mind is .Cabezon(c) { if c.committed() { break } }
+    }
+    d
+}
+
+test "nothing points to the cabezon until a diver is almost on it, and it is never lost again" {
+    let reef = Reef.cannery_row()
+    let d = by_the_cabezon(reef, 3.0)
+    let _ = d.cross(reef, 0.0, 3.0)
+    assert d.beasts[CAB].hidden()
+    assert d.target(0) is .Nothing
+    assert d.nearest(0) != .Some(CAB)
+    d.divers[0].body.at = uv(CABEZON_NEST.u + 0.2, CABEZON_NEST.v - 2.2).at_height(-9.0)
+    assert d.cross(reef, 0.0, 1.5) == 1
+    assert !d.beasts[CAB].hidden()
+    assert d.nearest(0) == .Some(CAB)
+    // Not even when everyone runs out of air and starts again.
+    d.divers[0].air = 0.0
+    let _ = d.cross(reef, 0.0, WIPE_RESET + 1.0)
+    assert d.divers[0].swimming()
+    assert !d.beasts[CAB].hidden()
+}
+
+test "its strike lands on a diver who keeps going and misses one who turns back" {
+    let reef = Reef.cannery_row()
+    let on = as_he_picks(reef)
+    assert on.cross(reef, 1.0, 1.2) == 1
+    let back = as_he_picks(reef)
+    assert back.cross(reef, -1.0, 1.2) == 0
+    assert !back.beasts[CAB].busy()
+}
+
+test "swimming hard rouses it sooner than hanging still" {
+    let reef = Reef.cannery_row()
+    let waits: [f64; 2] = [0.0, 0.0]
+    for i in 0u64..2 {
+        let d = by_the_cabezon(reef, 3.2)
+        d.beasts[CAB].mind = .Cabezon(Cabezon { doing: .Perch })
+        while !d.beasts[CAB].busy() && waits[i] < 20.0 {
+            let way: f64 = if i == 0 { 0.0 } else if (waits[i] / 0.5).floor().to_u64() % 2 == 0 { 1.0 } else { -1.0 }
+            let _ = d.cross(reef, way, DT)
+            waits[i] += DT
+        }
+    }
+    assert waits[0] > waits[1] * 2.0
+}
+
+test "three of its songs calm it, and a browser reads the same animal the server wrote" {
+    let reef = Reef.cannery_row()
+    let d = by_the_cabezon(reef, 3.0)
+    d.beasts[CAB].mind = .Cabezon(Cabezon { doing: .Perch })
+    for _round in 0..3 {
+        for n in cabezon_song() { d.answer(CAB, 0, n.beat) }
+        let far = Dive.new(reef, Log.new())
+        assert far.read(d.write(0, 0, false)).is_some()
+        assert far.beasts[CAB].hidden() == d.beasts[CAB].hidden()
+        assert far.beasts[CAB].busy() == d.beasts[CAB].busy()
+        assert (far.beasts[CAB].meter - d.beasts[CAB].meter).abs() < 0.0001
+    }
+    assert d.beasts[CAB].calm
+}
