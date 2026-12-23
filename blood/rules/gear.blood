@@ -327,18 +327,22 @@ fn Build.felt(b: Build) -> f64 { spared(b.share(.Guard)) * (if b.has(.Killdeer) 
 /// How many times farther Octopus's Reach reaches.
 const LONGER: f64 = 1.5
 
-/// How far diver's hands reach, where `usual` is as far as without gear.
-fn Diver.reach(d: Diver, usual: f64) -> f64 { usual * (if d.build.has(.Octopus) { LONGER } else { 1.0 }) }
+/// How far a diver's hands and song reach, where `usual` is as far as without gear.
+pub fn Diver.reach(d: Diver, usual: f64) -> f64 { usual * (if d.build.has(.Octopus) { LONGER } else { 1.0 }) }
 
-/// How far a boulder has to stand off the way between them for a song to carry past usual earshot.
-const LANE_AFAR: f64 = 1.0
+/// How far a boulder has to stand off the way between them for the cabezon to lunge past it.
+const LUNGE_LANE: f64 = 1.0
 
-/// Whether gear can make diver `me`'s song carry farther to animal `b`: only from where the animal
-/// could still get at them, with no boulder between, so that none is calmed from safety.
-/// One ashore goes for nobody, so nothing between them matters.
-fn Dive.hears_afar(d: Dive, me: u64, b: Beast) -> bool {
+/// Whether gear carries diver `me`'s song on to animal `b` from past its usual earshot. The cabezon
+/// lunges only so far, so its song carries only to where a lunge could still reach the singer.
+fn Dive.carries(d: Dive, me: u64, b: Beast) -> bool {
     let at = d.divers[me].body.at
-    b.threatens_afar(at) && (b.nature().ashore || !d.shelters.any({ rock => !rock.clear_of(b.body.at, at, LANE_AFAR) }))
+    match b.mind {
+        .Cabezon(_) => at.dist(b.home) <= CABEZON.notice && at.dist(b.body.at) < 5.0
+            && !d.shelters.any({ rock => !rock.clear_of(b.body.at, at, LUNGE_LANE) })
+        .Lingcod(_) => true
+        .Sealion(_) => true
+    }
 }
 
 /// The air diver `i` uses in a second below. Deeper water is denser breath.

@@ -448,19 +448,25 @@ test "wherever Octopus's Reach carries a song, the cabezon still gets at a diver
     }
 }
 
-test "Octopus's Reach carries a song to a lingcod gone after a buddy, but only from where it minds the singer" {
+test "wherever Octopus's Reach carries a song to the lingcod, it still bites whoever sings from there" {
     let reef = Reef.cannery_row()
-    for (away, heard) in [(5.5f64, true), (7.0, false)] {
+    let places: u64 = 0
+    for far in [7.5f64, 8.8, 10.2] { for turn in 0..10 { for up in [0.3f64, 2.7, 5.1] {
         let d = evening(reef)
-        let home = d.beasts[0].home
-        d.beasts[0].body.at = home.plus(P3 { x: 3.0, y: 1.0, z: -3.0 })
-        d.divers[0].body.at = home.plus(P3 { x: -away * SQRT1_2, y: 1.0, z: away * SQRT1_2 })
-        assert d.target(0) is .Nothing
-        d.dress(0, named(7, .Octopus))
-        assert (d.target(0) is .Calm { .. }) == heard
         d.divers[1].aboard = true
-        if heard { assert d.gets_at(reef) }
-    }
+        let (s, c) = std.f64.sin_cos(turn.to_f64() * 0.6283)
+        let at = d.beasts[LING].body.at.plus(P3 { x: c * far, y: up, z: s * far })
+        d.divers[0].body = Body { at, vel: P3.ZERO, yaw: 0.0 }
+        collide(reef, mut d.divers[0].body, DIVER, at)
+        if d.target(0) is .Calm { .. } { continue }
+        d.dress(0, named(7, .Octopus))
+        if !(d.target(0) is .Calm { .. }) { continue }
+        places += 1
+        let (notes, bites) = d.sing_from(reef, 14.0)
+        assert notes > 0
+        assert bites[0] > 0
+    } } }
+    assert places > 10
 }
 
 test "Octopus's Reach soothes the sea lion from half as far again" {

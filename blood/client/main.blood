@@ -508,7 +508,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         .None => .None
     }
     let spoken: Option<Near> = match near {
-        .Some(i) if g.singing_to() == .Some(i) || g.dive.away(g.me, g.dive.beasts[i]) < std.f64.max(g.dive.beasts[i].nature().earshot, 7.0) + 1.0 => .Some(Near { beast: i, words: words_of(g.dive.beasts[i]), learned: g.dive.beasts[i].known[g.me] })
+        .Some(i) if g.dive.away(g.me, g.dive.beasts[i]) < std.f64.max(g.dive.divers[g.me].reach(g.dive.beasts[i].nature().earshot), 7.0) + 1.0 => .Some(Near { beast: i, words: words_of(g.dive.beasts[i]), learned: g.dive.beasts[i].known[g.me] })
         _ => .None
     }
     g.hud.draw(g.dive, Reading {

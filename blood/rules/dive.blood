@@ -188,8 +188,8 @@ pub fn Dive.walled_off(d: Dive, me: u64, b: Beast) -> bool {
 /// could get at, so that nobody calms it from safety.
 fn Dive.heard_by(d: Dive, me: u64, b: Beast) -> bool {
     let far = d.away(me, b)
-    if !b.threatens(d.divers[me].body.at) || d.walled_off(me, b) { return false }
-    far < b.nature().earshot || far < d.divers[me].reach(b.nature().earshot) && d.hears_afar(me, b)
+    let usual = b.nature().earshot
+    far < d.divers[me].reach(usual) && b.threatens(d.divers[me].body.at) && !d.walled_off(me, b) && (far < usual || d.carries(me, b))
 }
 
 /// The animal nearest diver `me`, calm or not, of those that can be seen.
