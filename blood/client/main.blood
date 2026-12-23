@@ -426,7 +426,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         beasts.push(to_v3(body.at))
         movers.push(Mover { at: to_v3(body.at), vel: to_v3(body.vel), r: (b.nature().hull.r * 1.1).to_f32() })
         g.creatures[i].step(b, beasts[i], dt)
-        g.flesh.creature(g.creatures[i])
+        // Chrome waits a frame for every 16 MB of shapes it is sent, so only bodies on screen are sent.
+        if camera.sees(beasts[i], 4.0) { g.flesh.creature(g.creatures[i]) }
     }
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
     let named: Vec<u64> = []
