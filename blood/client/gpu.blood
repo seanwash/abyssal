@@ -1,0 +1,57 @@
+/// The graphics card, as `web/host.js` lends it. A mesh, program or target is a number it hands out.
+namespace client
+
+pub extern service Gpu {
+    fn program(vertex: [u8], fragment: [u8]) -> u32 = "gpu_program";
+    /// Selects a program and sets its globals, the `G` array every shader reads.
+    fn use_program(program: u32, globals: [f32]) -> () = "gpu_use";
+    /// `layout` is how many floats each vertex attribute takes, in order from location 0.
+    fn mesh(layout: [u8]) -> u32 = "gpu_mesh";
+    fn fill(mesh: u32, verts: [f32], index: [u32]) -> () = "gpu_fill";
+    /// Per-instance attributes, from location 8.
+    fn instances(mesh: u32, layout: [u8], data: [f32]) -> () = "gpu_instances";
+    fn draw(mesh: u32, instances: u32) -> () = "gpu_draw";
+    fn target(w: u32, h: u32, color: bool, depth: bool, shadow: bool) -> u32 = "gpu_target";
+    fn drop_target(target: u32) -> () = "gpu_drop";
+    /// Starts drawing into a target, cleared; 0 is the screen.
+    fn pass(target: u32, r: f32, g: f32, b: f32) -> () = "gpu_pass";
+    fn texture(unit: u32, target: u32, depth: bool) -> () = "gpu_texture";
+    fn state(additive: bool, depth_test: bool, depth_write: bool) -> () = "gpu_state";
+}
+
+pub fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+pub fn to_v3(p: rules.P3) -> math.Vec3 { v3(p.x.to_f32(), p.y.to_f32(), p.z.to_f32()) }
+
+/// A colour written 0xRRGGBB, as linear light.
+pub fn rgb(c: u32) -> math.Vec3 {
+    let part = [(c >> 16) & 255, (c >> 8) & 255, c & 255]
+    v3(
+        std.f32.pow(part[0].to_f32() / 255.0, 2.2),
+        std.f32.pow(part[1].to_f32() / 255.0, 2.2),
+        std.f32.pow(part[2].to_f32() / 255.0, 2.2),
+    )
+}
+
+/// Triangles being built, all vertices of one layout.
+pub struct Mesh { pub verts: Vec<f32>, pub index: Vec<u32>, pub count: u32 }
+
+pub fn Mesh.new() -> Mesh { Mesh { verts: [], index: [], count: 0 } }
+pub fn Mesh.clear(mut m: Mesh) {
+    m.verts.clear()
+    m.index.clear()
+    m.count = 0
+}
+pub fn Mesh.v3(mut m: Mesh, p: math.Vec3) {
+    m.verts.push(p.x)
+    m.verts.push(p.y)
+    m.verts.push(p.z)
+}
+/// Joins a grid of `rows` by `cols` vertices, starting at vertex `first`.
+pub fn Mesh.grid(mut m: Mesh, first: u32, rows: u32, cols: u32) {
+    for r in 0..rows - 1 {
+        for c in 0..cols - 1 {
+            let a = first + r * cols + c
+            for i in [a, a + 1, a + cols, a + 1, a + cols + 1, a + cols] { m.index.push(i) }
+        }
+    }
+}

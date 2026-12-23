@@ -1,0 +1,36 @@
+/// The keys, the same ones the TypeScript game binds.
+namespace client
+
+@derive(Copy) pub struct Keys {
+    pub forward: bool = false
+    pub back: bool = false
+    pub left: bool = false
+    pub right: bool = false
+    pub rise: bool = false
+    pub sink: bool = false
+    pub act: bool = false
+}
+
+/// Records a key by its `KeyboardEvent.code`. Returns whether the game uses it.
+pub fn Keys.press(mut k: Keys, code: str, down: bool) -> bool {
+    if code == "KeyW" || code == "ArrowUp" { k.forward = down }
+    else if code == "KeyS" || code == "ArrowDown" { k.back = down }
+    else if code == "KeyA" || code == "ArrowLeft" { k.left = down }
+    else if code == "KeyD" || code == "ArrowRight" { k.right = down }
+    else if code == "KeyK" { k.rise = down }
+    else if code == "KeyJ" { k.sink = down }
+    else if code == "Space" { k.act = down }
+    else { return false }
+    true
+}
+
+fn axis(plus: bool, minus: bool) -> f64 { (if plus { 1.0f64 } else { 0.0 }) - (if minus { 1.0f64 } else { 0.0 }) }
+
+/// The stroke the held keys ask for: W swims up the screen, which is north.
+pub fn Keys.stroke(k: Keys) -> rules.Stroke {
+    let f = axis(k.forward, k.back)
+    let r = axis(k.right, k.left)
+    let len = std.f64.max(rules.hyp2(f, r), 1.0)
+    let s = rules.SQRT1_2 / len
+    rules.Stroke { x: (r - f) * s, y: axis(k.rise, k.sink), z: (-f - r) * s, act: k.act }
+}

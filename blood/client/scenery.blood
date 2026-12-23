@@ -1,0 +1,121 @@
+/// The reef as meshes: the floor in chunks, so only those on screen are drawn, and four shapes of
+/// boulder drawn many times over.
+namespace client
+
+const CHUNK: u64 = 40
+const ROCK_SIDE: u32 = 13
+
+struct Chunk { mesh: u32, at: math.Vec3 }
+
+pub struct Scenery { floor: Vec<Chunk>, rocks: [u32; 4], data: Vec<f32> }
+
+fn build_chunk(g: rules.Ground, ci: u64, cj: u64) -> Chunk needs { Gpu } {
+    let m = Mesh.new()
+    let w = std.num.min(CHUNK, g.nu - 1 - ci) + 1
+    let h = std.num.min(CHUNK, g.nv - 1 - cj) + 1
+    for j in cj..cj + h {
+        for i in ci..ci + w {
+            let k = j * g.nu + i
+            let map = rules.uv(g.u0 + i.to_f64() * g.step, g.v0 + j.to_f64() * g.step)
+            m.v3(to_v3(map.at_height(g.height[k].to_f64())))
+            let west = g.height[if i > 0 { k - 1 } else { k }]
+            let east = g.height[if i + 1 < g.nu { k + 1 } else { k }]
+            let south = g.height[if j > 0 { k - g.nu } else { k }]
+            let north = g.height[if j + 1 < g.nv { k + g.nu } else { k }]
+            m.v3(to_v3(rules.uv((west - east).to_f64(), (south - north).to_f64()).at_height(1.0)).normalize_or_zero())
+            let c = g.makeup[k]
+            m.v3(v3(c.reef, c.barren, c.fill))
+        }
+    }
+    m.grid(0, h.to_u32(), w.to_u32())
+    let mesh = Gpu.mesh([3u8, 3, 3])
+    Gpu.fill(mesh, m.verts, m.index)
+    let mid = (cj + h / 2) * g.nu + ci + w / 2
+    let map = rules.uv(g.u0 + (ci + w / 2).to_f64() * g.step, g.v0 + (cj + h / 2).to_f64() * g.step)
+    Chunk { mesh, at: to_v3(map.at_height(g.height[mid].to_f64())) }
+}
+
+/// A point on a boulder's skin in direction `d`: broken by noise at three scales.
+fn rock_skin(d: math.Vec3, seed: u32) -> math.Vec3 {
+    let x = d.x.to_f64()
+    let y = d.y.to_f64()
+    let z = d.z.to_f64()
+    let s = seed.to_f64()
+    let a = rules.value_noise(x * 1.3 + y * 0.7 + s, z * 1.3 - y * 0.5, seed) - 0.5
+    let b = rules.value_noise(x * 3.7 + s * 0.3, z * 3.7 + y * 2.1, seed + 3) - 0.5
+    let c = rules.value_noise(x * 8.1 - z * 2.0, y * 8.1 + x, seed + 9) - 0.5
+    d.scale((1.0 + a * 0.5 + b * 0.2 + c * 0.06).to_f32())
+}
+
+/// A cube's faces blown out into a sphere, then broken into a boulder.
+fn build_rock(seed: u32) -> u32 needs { Gpu } {
+    let m = Mesh.new()
+    for face in 0u32..6 {
+        let sign: f32 = if face % 2 == 0 { 1.0 } else { -1.0 }
+        for j in 0..=ROCK_SIDE {
+            for i in 0..=ROCK_SIDE {
+                let a = (i.to_f32() / ROCK_SIDE.to_f32() * 2.0 - 1.0) * sign
+                let b = j.to_f32() / ROCK_SIDE.to_f32() * 2.0 - 1.0
+                let d = match face / 2 {
+                    0 => v3(sign, b, -a)
+                    1 => v3(b, sign, -a)
+                    _ => v3(a, b, sign)
+                }
+                let n = d.normalize_or_zero()
+                let p = rock_skin(n, seed)
+                let e1 = v3(n.y, n.z, n.x).cross(n).normalize_or_zero()
+                let e2 = n.cross(e1)
+                let p1 = rock_skin(n.add(e1.scale(0.05)).normalize_or_zero(), seed)
+                let p2 = rock_skin(n.add(e2.scale(0.05)).normalize_or_zero(), seed)
+                m.v3(p)
+                m.v3(p1.sub(p).cross(p2.sub(p)).normalize_or_zero())
+            }
+        }
+        m.grid(face * (ROCK_SIDE + 1) * (ROCK_SIDE + 1), ROCK_SIDE + 1, ROCK_SIDE + 1)
+    }
+    let mesh = Gpu.mesh([3u8, 3])
+    Gpu.fill(mesh, m.verts, m.index)
+    mesh
+}
+
+pub fn Scenery.build(reef: rules.Reef) -> Scenery needs { Gpu } {
+    let g = reef.ground
+    let floor: Vec<Chunk> = []
+    let cj: u64 = 0
+    while cj < g.nv - 1 {
+        let ci: u64 = 0
+        while ci < g.nu - 1 {
+            floor.push(build_chunk(g, ci, cj))
+            ci += CHUNK
+        }
+        cj += CHUNK
+    }
+    Scenery { floor, rocks: [build_rock(5), build_rock(18), build_rock(31), build_rock(44)], data: [] }
+}
+
+pub fn Scenery.draw_floor(s: Scenery, cam: Camera) needs { Gpu } {
+    for c in s.floor {
+        if cam.sees(c.at, 16.0) { Gpu.draw(c.mesh, 1) }
+    }
+}
+
+pub fn Scenery.draw_rocks(mut s: Scenery, reef: rules.Reef, cam: Camera) needs { Gpu } {
+    for shape in 0u64..4 {
+        s.data.clear()
+        let n: u32 = 0
+        for b in reef.boulders {
+            let at = to_v3(b.at)
+            let r = b.r.to_f32()
+            if b.seed.to_u64() % 4 == shape && cam.sees(at, r * 1.6 + 1.0) {
+                let squash = 0.85 + (b.seed % 7).to_f32() / 20.0
+                let fill: f32 = if b.stone == rules.Stone.Fill { 1.0 } else { 0.0 }
+                for x in [at.x, at.y, at.z, r, r * b.sy.to_f32(), r * squash, b.rot.to_f32(), fill] { s.data.push(x) }
+                n += 1
+            }
+        }
+        if n > 0 {
+            Gpu.instances(s.rocks[shape], [3u8, 3, 2], s.data)
+            Gpu.draw(s.rocks[shape], n)
+        }
+    }
+}

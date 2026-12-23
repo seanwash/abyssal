@@ -1,0 +1,14 @@
+/// The game in the browser: everything drawn, heard and read from the keys. `web/host.js` passes
+/// its calls on to WebGL2.
+Package {
+    name: "client"
+    caps: []
+    deps: [
+        Dep { name: "rules", source: .Path { path: "../rules" } },
+        Dep { name: "math", source: .Blood, caps: [] },
+    ]
+    ffi: Ffi {
+        symbols: ["abyssal_*", "gpu_*"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

@@ -1,0 +1,224 @@
+/**
+ * Everything the browser will not let WebAssembly do itself: load the module, and pass its calls
+ * to WebGL2 and the browser's keys to it. No game logic, shaders or layout live here; those are
+ * all in Blood. Numbers name things: a mesh, program or target is its index in a list.
+ */
+const canvas = document.querySelector("#view");
+const gl = canvas.getContext("webgl2", {
+  alpha: false,
+  antialias: false,
+  powerPreference: "high-performance",
+});
+const programs = [];
+const meshes = [];
+const targets = [{ fb: null }];
+const utf8 = new TextDecoder();
+let wasm;
+
+const u8 = (p, n) => new Uint8Array(wasm.memory.buffer, p, n);
+const f32 = (p, n) => new Float32Array(wasm.memory.buffer, p, n);
+const u32 = (p, n) => new Uint32Array(wasm.memory.buffer, p, n);
+const text = (p, n) => utf8.decode(u8(p, n));
+
+const compile = (kind, source) => {
+  const s = gl.createShader(kind);
+  gl.shaderSource(s, source);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    throw new Error(gl.getShaderInfoLog(s));
+  }
+  return s;
+};
+
+/** Points the bound buffer's floats at attributes `first`, `first + 1`, … of the given sizes. */
+const layout = (first, sizes, divisor) => {
+  const stride = sizes.reduce((a, b) => a + b, 0) * 4;
+  let at = 0;
+  for (const [i, n] of sizes.entries()) {
+    gl.enableVertexAttribArray(first + i);
+    gl.vertexAttribPointer(first + i, n, gl.FLOAT, false, stride, at);
+    gl.vertexAttribDivisor(first + i, divisor);
+    at += n * 4;
+  }
+};
+
+const texture = (w, h, [internal, format, type], filter, compare) => {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, null);
+  for (const [k, v] of [
+    [gl.TEXTURE_MIN_FILTER, filter],
+    [gl.TEXTURE_MAG_FILTER, filter],
+    [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+    [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+    [gl.TEXTURE_COMPARE_MODE, compare ? gl.COMPARE_REF_TO_TEXTURE : gl.NONE],
+  ]) {
+    gl.texParameteri(gl.TEXTURE_2D, k, v);
+  }
+  return t;
+};
+
+const imports = {
+  gpu_program(vp, vn, fp, fn) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, text(vp, vn)));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, text(fp, fn)));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(p));
+    }
+    gl.useProgram(p);
+    for (let i = 0; i < 4; i += 1) {
+      gl.uniform1i(gl.getUniformLocation(p, `t${i}`), i);
+    }
+    return programs.push({ p, g: gl.getUniformLocation(p, "G") }) - 1;
+  },
+  gpu_use(id, p, n) {
+    gl.useProgram(programs[id].p);
+    gl.uniform4fv(programs[id].g, f32(p, n));
+  },
+  gpu_mesh(lp, ln) {
+    const vao = gl.createVertexArray();
+    const [verts, index, inst] = [1, 2, 3].map(() => gl.createBuffer());
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
+    gl.bindBuffer(gl.ARRAY_BUFFER, verts);
+    layout(0, u8(lp, ln), 0);
+    return meshes.push({ vao, verts, index, inst, n: 0 }) - 1;
+  },
+  gpu_fill(id, vp, vn, ip, n) {
+    const m = meshes[id];
+    gl.bindVertexArray(m.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.verts);
+    gl.bufferData(gl.ARRAY_BUFFER, f32(vp, vn), gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, u32(ip, n), gl.DYNAMIC_DRAW);
+    m.n = n;
+  },
+  gpu_instances(id, lp, ln, p, n) {
+    const m = meshes[id];
+    gl.bindVertexArray(m.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.inst);
+    gl.bufferData(gl.ARRAY_BUFFER, f32(p, n), gl.DYNAMIC_DRAW);
+    layout(8, u8(lp, ln), 1);
+  },
+  gpu_draw(id, instances) {
+    const m = meshes[id];
+    gl.bindVertexArray(m.vao);
+    gl.drawElementsInstanced(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0, instances);
+  },
+  /** An offscreen picture: `color` for a floating-point one, `shadow` for a depth map to compare against. */
+  gpu_target(w, h, color, depth, shadow) {
+    const t = { fb: gl.createFramebuffer(), w, h };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+    if (color) {
+      const kind = [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT];
+      t.color = texture(w, h, kind, gl.LINEAR, false);
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D,
+        t.color,
+        0
+      );
+    }
+    if (depth) {
+      const kind = [gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT];
+      t.depth = texture(w, h, kind, shadow ? gl.LINEAR : gl.NEAREST, shadow);
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.DEPTH_ATTACHMENT,
+        gl.TEXTURE_2D,
+        t.depth,
+        0
+      );
+    }
+    return targets.push(t) - 1;
+  },
+  gpu_drop(id) {
+    const t = targets[id];
+    gl.deleteFramebuffer(t.fb);
+    gl.deleteTexture(t.color ?? null);
+    gl.deleteTexture(t.depth ?? null);
+  },
+  gpu_pass(id, r, g, b) {
+    const { fb, w = canvas.width, h = canvas.height } = targets[id];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.viewport(0, 0, w, h);
+    gl.depthMask(true);
+    gl.clearColor(r, g, b, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT + gl.DEPTH_BUFFER_BIT);
+  },
+  gpu_texture(unit, id, depth) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(
+      gl.TEXTURE_2D,
+      depth ? targets[id].depth : targets[id].color
+    );
+  },
+  gpu_state(additive, test, write) {
+    const set = (cap, on) => (on ? gl.enable(cap) : gl.disable(cap));
+    set(gl.BLEND, additive);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    set(gl.DEPTH_TEST, test);
+    gl.depthMask(!!write);
+  },
+};
+
+const fail = (error) => {
+  document.querySelector("#fault").textContent = `The dive stopped. ${error}`;
+  throw error;
+};
+
+const start = async () => {
+  if (!gl?.getExtension("EXT_color_buffer_float")) {
+    throw new Error("This browser has no WebGL2 with floating-point colour.");
+  }
+  const { instance } = await WebAssembly.instantiateStreaming(
+    fetch("abyssal.wasm"),
+    { env: imports }
+  );
+  wasm = instance.exports;
+  wasm.__wasm_call_ctors?.();
+  /** Lends the module `s` as UTF-8, in the scratch space it gave us. */
+  const scratch = wasm.blood_alloc(1024, 16);
+  const lend = (s) =>
+    new TextEncoder().encodeInto(s, u8(scratch, 1024)).written;
+  const game = wasm.abyssal_open(scratch, lend(location.search));
+  const key = (e, down) => {
+    if (wasm.abyssal_key(game, scratch, lend(e.code), down)) {
+      e.preventDefault();
+    }
+  };
+  addEventListener("keydown", (e) => key(e, 1));
+  addEventListener("keyup", (e) => key(e, 0));
+  addEventListener("blur", () => wasm.abyssal_release_keys(game));
+
+  let last = performance.now();
+  const frame = (now) => {
+    const w = Math.round(innerWidth * devicePixelRatio);
+    const h = Math.round(innerHeight * devicePixelRatio);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    try {
+      wasm.abyssal_frame(
+        game,
+        (now - last) / 1000,
+        canvas.width,
+        canvas.height
+      );
+    } catch (error) {
+      fail(error);
+    }
+    last = now;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+};
+
+try {
+  await start();
+} catch (error) {
+  fail(error);
+}

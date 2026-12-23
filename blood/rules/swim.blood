@@ -5,10 +5,11 @@ pub const TICK_RATE: u32 = 30
 pub const DT: f64 = 0.03333333333333333
 pub const SURFACE_Y: f64 = 0.0
 pub const DIVER: Hull = Hull { r: 0.4, h: 0.3 }
-const SWIM_SPEED: f64 = 3.4
-const VERTICAL_SPEED: f64 = 2.2
-const SWIM_RESPONSE: f64 = 3.2
-const TURN_RESPONSE: f64 = 7.0
+/// Metres per second squared from the fins: about 3.6 m/s flat out.
+const THRUST: f64 = 11.4
+/// Up and down, about 2.3 m/s flat out.
+const LIFT: f64 = 9.0
+const TURN_RESPONSE: f64 = 8.0
 const CEILING: f64 = -0.9
 const PASSES: u32 = 3
 
@@ -119,15 +120,36 @@ pub fn drift(reef: Reef, mut s: Body, hull: Hull, dt: f64) {
     collide(reef, mut s, hull, from)
 }
 
+/// The water's own velocity at a point, `clock` seconds into the dive: swell from two directions
+/// that fades with depth. Divers, animals, kelp and plankton all ride this one field.
+pub fn swell(p: P3, clock: f64) -> P3 {
+    let reach = std.f64.exp(p.y * 0.11)
+    let long = std.f64.sin(clock * 0.72 + p.x * 0.055 + p.z * 0.03) * 0.62 * reach
+    let cross = std.f64.sin(clock * 0.47 - p.x * 0.03 + p.z * 0.07) * 0.26 * reach
+    P3 { x: long + cross * 0.4, y: std.f64.cos(clock * 0.72 + p.x * 0.055) * 0.08 * reach, z: cross - long * 0.35 }
+}
+
 /// Advances a diver by one step. The server and each browser's prediction both call it.
-pub fn swim(reef: Reef, mut s: Body, stroke: Stroke, dt: f64) {
-    let k = ease(SWIM_RESPONSE, dt)
-    s.vel.x += (stroke.x * SWIM_SPEED - s.vel.x) * k
-    s.vel.z += (stroke.z * SWIM_SPEED - s.vel.z) * k
-    s.vel.y += (stroke.y * VERTICAL_SPEED - s.vel.y) * k
-    drift(reef, mut s, DIVER, dt)
-    if hyp2(s.vel.x, s.vel.z) > 0.25 {
-        s.yaw += wrap_angle(std.f64.atan2(s.vel.x, s.vel.z) - s.yaw) * ease(TURN_RESPONSE, dt)
+///
+/// Fins push against water that pushes back. Drag grows with speed through the water, and a diver
+/// lying along their heading slips through it far more easily than sideways, so they glide when
+/// the keys are let go and carve through turns.
+pub fn swim(reef: Reef, mut s: Body, stroke: Stroke, clock: f64, dt: f64) {
+    if hyp2(stroke.x, stroke.z) > 0.1 {
+        s.yaw = wrap_angle(s.yaw + wrap_angle(std.f64.atan2(stroke.x, stroke.z) - s.yaw) * ease(TURN_RESPONSE, dt))
     }
-    s.yaw = wrap_angle(s.yaw)
+    let water = swell(s.at, clock)
+    let hx = std.f64.sin(s.yaw)
+    let hz = std.f64.cos(s.yaw)
+    let rx = s.vel.x - water.x
+    let rz = s.vel.z - water.z
+    let ry = s.vel.y - water.y
+    let along = rx * hx + rz * hz
+    let side = rx * hz - rz * hx
+    let drag_along = along * (0.9 + 0.62 * along.abs())
+    let drag_side = side * (3.6 + 2.4 * side.abs())
+    s.vel.x += (stroke.x * THRUST - drag_along * hx - drag_side * hz) * dt
+    s.vel.z += (stroke.z * THRUST - drag_along * hz + drag_side * hx) * dt
+    s.vel.y += (stroke.y * LIFT - ry * (1.8 + 0.9 * ry.abs())) * dt
+    drift(reef, mut s, DIVER, dt)
 }

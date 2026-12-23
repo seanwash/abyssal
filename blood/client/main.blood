@@ -1,0 +1,150 @@
+/// The game as the browser runs it: open, keys in, a frame out.
+namespace client
+
+struct Game {
+    reef: rules.Reef
+    areas: Vec<rules.Area>
+    view: View
+    scenery: Scenery
+    forest: Forest
+    plankton: Plankton
+    flesh: Mesh
+    keys: Keys
+    me: rules.Body
+    was: rules.Body
+    pose: Pose
+    mood: Mood
+    clock: f64
+    /// Time not yet stepped.
+    owed: f64
+    focus: math.Vec3
+    slow: f32
+    pinned: bool
+}
+
+/// The value of `name` in a page address's query, such as `?quality=1`.
+fn option(query: str, name: str) -> Option<str> {
+    for part in query.replace("?", "").split("&") {
+        if part.starts_with("$name=") { return .Some(part[name.len() + 1..].clone()) }
+    }
+    .None
+}
+
+/// Opens the dive. `query` is the page address's: `quality` pins the share of the screen's rows
+/// that are drawn, which otherwise follows how fast frames come.
+@export("abyssal_open")
+pub fn open(query: [u8]) -> u64 needs { Gpu } {
+    let asked = std.text.from_utf8_slice(query) ?? ""
+    let pinned = match option(asked, "quality") {
+        .Some(q) => Option.Some(std.f64.clamp(std.num.parse_f64(q) ?? 1.0, 0.1, 2.0).to_f32())
+        .None => Option<f32>.None
+    }
+    let reef = rules.Reef.cannery_row()
+    let areas = rules.areas()
+    let scenery = Scenery.build(reef)
+    let forest = Forest.grow(reef.kelp)
+    let start = rules.uv(34.0, 3.0).at_height(-3.0)
+    let me = rules.Body { at: start, vel: rules.P3 { x: 0.0, y: 0.0, z: 0.0 }, yaw: 2.3 }
+    let mood = Mood.of(areas[rules.area_at(areas, start.x, start.z)].water)
+    let view = View.open()
+    view.quality = pinned ?? 1.0
+    std.hot.box_new<Game>(Game {
+        reef, areas, scenery, forest, mood, me, view
+        pinned: pinned.is_some()
+        plankton: Plankton.new()
+        flesh: Mesh.new()
+        keys: Keys {}
+        was: me
+        pose: Pose { yaw: me.yaw.to_f32() }
+        clock: 0.0
+        owed: 0.0
+        focus: to_v3(start)
+        slow: 0.0
+    })
+}
+
+@export("abyssal_key")
+pub fn key(game: u64, code: [u8], down: bool) -> bool {
+    std.hot.with_box_mut<Game, bool>(game, { mut g => g.keys.press(std.text.from_utf8_slice(code) ?? "", down) })
+}
+
+@export("abyssal_release_keys")
+pub fn release_keys(game: u64) { std.hot.with_box_mut<Game, ()>(game, { mut g => g.keys = Keys {} }) }
+
+@export("abyssal_frame")
+pub fn frame(game: u64, seconds: f32, w: u32, h: u32) needs { Gpu } {
+    let .Some(g) = std.hot.try_box_take<Game>(game) else { return }
+    defer { std.hot.box_put<Game>(game, move g) }
+    let dt = std.f32.clamp(seconds, 0.0, 0.1)
+    g.simulate(dt)
+    g.draw(dt, w, h)
+    g.tune_quality(seconds)
+}
+
+fn Game.simulate(mut g: Game, dt: f32) {
+    g.owed += dt.to_f64()
+    let stroke = g.keys.stroke()
+    while g.owed >= rules.DT {
+        g.owed -= rules.DT
+        g.was = g.me
+        g.clock += rules.DT
+        rules.swim(g.reef, mut g.me, stroke, g.clock, rules.DT)
+    }
+}
+
+/// A body between its last two steps, so motion is as smooth as the screen.
+fn between(a: rules.Body, b: rules.Body, k: f64) -> rules.Body {
+    rules.Body {
+        at: rules.P3 { x: a.at.x + (b.at.x - a.at.x) * k, y: a.at.y + (b.at.y - a.at.y) * k, z: a.at.z + (b.at.z - a.at.z) * k }
+        vel: b.vel
+        yaw: a.yaw + rules.wrap_angle(b.yaw - a.yaw) * k
+    }
+}
+
+fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32) needs { Gpu } {
+    let k = g.owed / rules.DT
+    let me = between(g.was, g.me, k)
+    let clock = g.clock + g.owed
+    let at = to_v3(me.at)
+    let vel = to_v3(me.vel)
+    let area = rules.area_at(g.areas, me.at.x, me.at.z)
+    g.mood.ease(Mood.of(g.areas[area].water), 1.0 - std.f32.exp(-1.5 * dt))
+    // The camera leads the way the diver is going.
+    g.focus = g.focus.lerp(at.add(vel.scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
+    let camera = Camera.new(g.focus, w.to_f32() / std.num.max(h, 1).to_f32())
+
+    g.pose.step(me, false, dt)
+    let frame = g.pose.frame(me)
+    let movers: Vec<Mover> = [Mover { at, vel, r: 0.45 }]
+    g.forest.step(me.at, movers, clock, dt)
+    g.forest.lay_out(me.at, camera)
+    g.plankton.step(at, movers, clock, dt)
+    g.flesh.clear()
+    g.flesh.diver(frame, g.pose, vel.length(), 0, 0.0)
+    Gpu.fill(g.view.flesh, g.flesh.verts, g.flesh.index)
+
+    let lamp = Lamp {
+        at: frame.out(v3(0.0, 0.22, 0.80))
+        aim: frame.turn(v3(0.0, -0.30, 1.0)).normalize_or_zero()
+        strength: 9.0
+    }
+    g.view.draw(Moment {
+        camera, lamp
+        clock: clock.to_f32()
+        diver: at
+        buddy: .None
+        buddy_lamp: Lamp.OFF
+        mood: g.mood
+        hurt: 0.0
+    }, g.reef, mut g.scenery, g.forest, g.plankton, w, h)
+}
+
+/// Draws fewer pixels when frames keep taking longer than a 60 Hz screen allows.
+fn Game.tune_quality(mut g: Game, seconds: f32) {
+    if g.pinned { return }
+    if seconds > 0.021 && seconds < 1.0 { g.slow += seconds } else { g.slow = std.f32.max(g.slow - seconds * 2.0, 0.0) }
+    if g.slow > 1.0 && g.view.quality > 0.36 {
+        g.view.quality = std.f32.max(g.view.quality * 0.8, 0.35)
+        g.slow = 0.0
+    }
+}

@@ -37,20 +37,3 @@ pub fn kelp(h: u64, mut out: [f64]) -> u32 {
         r.kelp.len().to_u32()
     })
 }
-
-/// Steps the diver in `s` (x, y, z, vx, vy, vz, yaw) once for each stroke (x, y, z) in `strokes`.
-@export("parity_swim")
-pub fn swim(h: u64, mut s: [f64], strokes: [f64]) {
-    std.hot.with_box<rules.Reef, ()>(h, { r =>
-        let b = rules.Body {
-            at: rules.P3 { x: s[0], y: s[1], z: s[2] }
-            vel: rules.P3 { x: s[3], y: s[4], z: s[5] }
-            yaw: s[6]
-        }
-        for i in 0..strokes.len() / 3 {
-            rules.swim(r, mut b, rules.Stroke { x: strokes[i * 3], y: strokes[i * 3 + 1], z: strokes[i * 3 + 2] }, rules.DT)
-        }
-        let row: [f64; 7] = [b.at.x, b.at.y, b.at.z, b.vel.x, b.vel.y, b.vel.z, b.yaw]
-        for k in 0..7 { s[k] = row[k] }
-    })
-}

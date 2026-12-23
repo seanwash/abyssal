@@ -1,0 +1,152 @@
+/// Giant kelp as rope. Every stipe near the diver is a chain that floats, streams in the swell and
+/// is shouldered aside by whoever swims through it; its blades trail the water going past.
+namespace client
+
+const NODES: u64 = 12
+/// How far from the diver kelp is simulated and drawn.
+const LIVE: f64 = 17.0
+
+@derive(Copy) struct Blade { node: f32, turn: f32, len: f32, wide: f32, phase: f32 }
+
+struct Plant { at: rules.P3, seg: f32, first: u64, blades: Vec<Blade> }
+
+pub struct Forest {
+    plants: Vec<Plant>
+    at: Vec<math.Vec3>
+    vel: Vec<math.Vec3>
+    stipe: u32
+    blade: u32
+    stipes: Vec<f32>
+    leaves: Vec<f32>
+    counts: (u32, u32)
+}
+
+/// Something shouldering through the water.
+@derive(Copy) pub struct Mover { pub at: math.Vec3, pub vel: math.Vec3, pub r: f32 }
+
+pub fn Forest.grow(kelp: [rules.Kelp]) -> Forest needs { Gpu } {
+    let rng = rules.Rng.new(31)
+    let f = Forest { plants: [], at: [], vel: [], stipe: Gpu.mesh([2u8, 1]), blade: Gpu.mesh([2u8]), stipes: [], leaves: [], counts: (0, 0) }
+    for k in kelp {
+        // A little longer than the water is deep, so the tops lie over in a canopy.
+        let seg = (k.height * 1.12).to_f32() / (NODES - 1).to_f32()
+        let first = f.at.len()
+        for i in 0..NODES {
+            f.at.push(v3(k.x.to_f32(), k.floor.to_f32() + seg * i.to_f32() * 0.95, k.z.to_f32()))
+            f.vel.push(math.Vec3.ZERO)
+        }
+        let blades: Vec<Blade> = []
+        let node: f32 = 0.7
+        let turn = (rng.next() * 6.28).to_f32()
+        while node < (NODES - 1).to_f32() {
+            let top = node / (NODES - 1).to_f32()
+            turn += 2.4 + (rng.next() * 0.4).to_f32()
+            blades.push(Blade {
+                node, turn
+                len: (0.75 + rng.next() * 0.55).to_f32() * (1.0 + top * 0.5)
+                wide: (0.10 + rng.next() * 0.06).to_f32()
+                phase: (rng.next() * 6.28).to_f32()
+            })
+            node += 0.15 / seg
+        }
+        f.plants.push(Plant { at: rules.P3 { x: k.x, y: k.floor, z: k.z }, seg, first, blades })
+    }
+    let tube = Mesh.new()
+    for end in 0u32..2 {
+        for k in 0u32..6 {
+            let (s, c) = std.f32.sin_cos(k.to_f32() / 5.0 * 6.2831853)
+            for x in [c, s, end.to_f32()] { tube.verts.push(x) }
+        }
+    }
+    tube.grid(0, 2, 6)
+    Gpu.fill(f.stipe, tube.verts, tube.index)
+    let leaf = Mesh.new()
+    for i in 0u32..=8 {
+        for j in 0u32..3 {
+            leaf.verts.push(i.to_f32() / 8.0)
+            leaf.verts.push(j.to_f32() - 1.0)
+        }
+    }
+    leaf.grid(0, 9, 3)
+    Gpu.fill(f.blade, leaf.verts, leaf.index)
+    f
+}
+
+/// Swings every plant near `focus` through `dt`.
+pub fn Forest.step(mut f: Forest, focus: rules.P3, movers: [Mover], clock: f64, dt: f32) {
+    let ride = 1.0 - std.f32.exp(-2.2 * dt)
+    for p in f.plants {
+        if rules.hyp2(p.at.x - focus.x, p.at.z - focus.z) > LIVE { continue }
+        // The swell varies over tens of metres, so one reading at the top serves the whole plant.
+        let water = to_v3(rules.swell(rules.P3 { x: p.at.x, y: -1.0, z: p.at.z }, clock)).scale(1.35)
+        for i in 1..NODES {
+            let n = p.first + i
+            let k = i.to_f32() / (NODES - 1).to_f32()
+            let at = f.at[n]
+            let v = f.vel[n]
+            v = v.add(water.scale(0.25 + 0.75 * k).sub(v).scale(ride))
+            v.y += 2.6 * dt
+            for m in movers {
+                let away = v3(at.x - m.at.x, (at.y - m.at.y) * 0.45, at.z - m.at.z)
+                let d = away.length()
+                let reach = m.r + 0.75
+                if d < reach && d > 0.001 {
+                    let press = 1.0 - d / reach
+                    v = v.add(m.vel.scale(press * 6.0 * dt)).add(v3(away.x, 0.0, away.z).scale(press * 22.0 * dt / d))
+                }
+            }
+            let moved = at.add(v.scale(dt))
+            if moved.y > -0.12 { moved.y = -0.12 }
+            // Hold each length of stipe, working up from the holdfast.
+            let below = f.at[n - 1]
+            let next = below.add(moved.sub(below).normalize_or_zero().scale(p.seg))
+            if next.y > -0.12 { next.y = -0.12 }
+            f.vel[n] = next.sub(at).scale(1.0 / std.f32.max(dt, 0.001))
+            f.at[n] = next
+        }
+    }
+}
+
+/// Lays out the stipes, floats and blades to draw this frame.
+pub fn Forest.lay_out(mut f: Forest, focus: rules.P3, cam: Camera) {
+    f.stipes.clear()
+    f.leaves.clear()
+    let stipes: u32 = 0
+    let leaves: u32 = 0
+    for p in f.plants {
+        if rules.hyp2(p.at.x - focus.x, p.at.z - focus.z) > LIVE { continue }
+        if !cam.sees(f.at[p.first + NODES / 2], p.seg * 6.0 + 1.5) { continue }
+        for i in 0..NODES - 1 {
+            let a = f.at[p.first + i]
+            let b = f.at[p.first + i + 1]
+            let thick = 0.036 - 0.0015 * i.to_f32()
+            for x in [a.x, a.y, a.z, b.x, b.y, b.z, thick, thick] { f.stipes.push(x) }
+            stipes += 1
+        }
+        for l in p.blades {
+            let i = l.node.floor().to_u64()
+            let k = l.node - l.node.floor()
+            let a = f.at[p.first + i]
+            let at = a.lerp(f.at[p.first + i + 1], k)
+            let (s, c) = std.f32.sin_cos(l.turn)
+            let top = l.node / (NODES - 1).to_f32()
+            // Blades stand off the stipe and stream against its motion.
+            let trail = f.vel[p.first + i + 1].scale(0.75)
+            let dir = v3(c * 0.8, 0.85 - top * 0.9, s * 0.8).sub(trail).normalize_or_zero()
+            let tip = at.add(dir.scale(0.13))
+            for x in [at.x, at.y, at.z, tip.x, tip.y, tip.z, 0.012, 0.042] { f.stipes.push(x) }
+            stipes += 1
+            for x in [at.x, at.y, at.z, dir.x, dir.y, dir.z, l.len, l.wide, l.phase, top] { f.leaves.push(x) }
+            leaves += 1
+        }
+    }
+    f.counts = (stipes, leaves)
+    // Uploaded by `load`, drawn by `draw_stipes` and `draw_blades`, once for shadows and once to see.
+}
+
+pub fn Forest.load(f: Forest) needs { Gpu } {
+    if f.counts.0 > 0 { Gpu.instances(f.stipe, [3u8, 3, 2], f.stipes) }
+    if f.counts.1 > 0 { Gpu.instances(f.blade, [3u8, 3, 4], f.leaves) }
+}
+pub fn Forest.draw_stipes(f: Forest) needs { Gpu } { if f.counts.0 > 0 { Gpu.draw(f.stipe, f.counts.0) } }
+pub fn Forest.draw_blades(f: Forest) needs { Gpu } { if f.counts.1 > 0 { Gpu.draw(f.blade, f.counts.1) } }

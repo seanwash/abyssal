@@ -1,0 +1,72 @@
+/// Bodies: divers, animals and fins, built fresh each frame as tubes drawn along a bending spine.
+/// Nothing is rigid, so a tail can trail its fish and a fin can flex against the water.
+namespace client
+
+const AROUND: u32 = 12
+
+/// How a tube looks: its colour, how much it glows with that glow's colour, and its rim's light.
+@derive(Copy) pub struct Skin { pub color: math.Vec3, pub glow: math.Vec3, pub mottle: f32 = 0.0 }
+
+pub fn Skin.plain(c: u32) -> Skin { Skin { color: rgb(c), glow: math.Vec3.ZERO } }
+
+/// A point on a spine, and how wide and tall the tube is there.
+@derive(Copy) pub struct Rib { pub at: math.Vec3, pub wide: f32, pub tall: f32 }
+
+pub fn rib(at: math.Vec3, wide: f32, tall: f32) -> Rib { Rib { at, wide, tall } }
+
+/// Draws a tube through `ribs`, with `up` telling its tall side from its wide one. Each vertex
+/// is position, normal, colour, glow and how mottled it is: 13 floats.
+pub fn Mesh.tube(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin) {
+    let n = ribs.len()
+    let first = m.count
+    for i in 0..n {
+        let a = if i == 0 { ribs[0].at } else { ribs[i - 1].at }
+        let b = if i + 1 == n { ribs[i].at } else { ribs[i + 1].at }
+        let along = b.sub(a).normalize_or_zero()
+        let side = up.cross(along).normalize_or_zero()
+        let top = along.cross(side)
+        let w = std.f32.max(ribs[i].wide, 0.001)
+        let h = std.f32.max(ribs[i].tall, 0.001)
+        // Ends round off, so their normals lean along the spine.
+        let lean: f32 = if i == 0 { -0.8 } else if i + 1 == n { 0.8 } else { 0.0 }
+        for k in 0..=AROUND {
+            let (s, c) = std.f32.sin_cos(k.to_f32() / AROUND.to_f32() * 6.2831853)
+            m.v3(ribs[i].at.add(side.scale(c * w)).add(top.scale(s * h)))
+            m.v3(side.scale(c / w).add(top.scale(s / h)).normalize_or_zero().add(along.scale(lean)).normalize_or_zero())
+            m.v3(skin.color)
+            m.v3(skin.glow)
+            m.verts.push(skin.mottle)
+            m.count += 1
+        }
+    }
+    m.grid(first, n.to_u32(), AROUND + 1)
+}
+
+/// A rounded lump `size` across each of a frame's axes.
+pub fn Mesh.lump(mut m: Mesh, f: Frame, at: math.Vec3, size: math.Vec3, skin: Skin) {
+    let ribs: [Rib; 7] = [rib(at, 0.0, 0.0); 7]
+    for i in 0..7 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() / 6.0 * 3.1415927)
+        ribs[i] = rib(f.out(at.add(v3(0.0, 0.0, -c * size.z))), s * size.x, s * size.y)
+    }
+    m.tube(ribs, f.up, skin)
+}
+
+/// Where a body is and which way it lies: +z is ahead, +y its back and +x its left.
+@derive(Copy) pub struct Frame { pub at: math.Vec3, pub side: math.Vec3, pub up: math.Vec3, pub ahead: math.Vec3 }
+
+pub fn Frame.new(at: math.Vec3, yaw: f32, pitch: f32, roll: f32) -> Frame {
+    let (sy, cy) = std.f32.sin_cos(yaw)
+    let (sp, cp) = std.f32.sin_cos(pitch)
+    let (sr, cr) = std.f32.sin_cos(roll)
+    let ahead = v3(sy * cp, -sp, cy * cp)
+    let side = v3(cy, 0.0, -sy)
+    let up = ahead.cross(side)
+    Frame { at, ahead, side: side.scale(cr).add(up.scale(sr)), up: up.scale(cr).sub(side.scale(sr)) }
+}
+
+/// A point in the body's frame, in the world.
+pub fn Frame.out(f: Frame, p: math.Vec3) -> math.Vec3 { f.at.add(f.turn(p)) }
+pub fn Frame.turn(f: Frame, p: math.Vec3) -> math.Vec3 {
+    f.side.scale(p.x).add(f.up.scale(p.y)).add(f.ahead.scale(p.z))
+}

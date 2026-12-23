@@ -1,0 +1,248 @@
+/// The camera, and the order a frame is drawn in: the lamp's shadows, the reef, the light caught in
+/// the water, and a finish of bloom and vignette.
+namespace client
+
+const VIEW_HEIGHT: f32 = 11.0
+const SHADOW_SIZE: u32 = 1024
+const LAMP_REACH: f32 = 5.5
+
+/// The fixed isometric camera: looking down 30 degrees from the south.
+@derive(Copy) pub struct Camera {
+    pub at: math.Vec3
+    pub right: math.Vec3
+    pub up: math.Vec3
+    pub back: math.Vec3
+    pub half_w: f32
+    pub half_h: f32
+}
+
+pub fn Camera.new(at: math.Vec3, aspect: f32) -> Camera {
+    let s: f32 = 0.70710678
+    let sp: f32 = 0.5
+    let cp: f32 = 0.8660254
+    Camera {
+        at
+        right: v3(s, 0.0, -s)
+        up: v3(-sp * s, cp, -sp * s)
+        back: v3(s * cp, sp, s * cp)
+        half_w: VIEW_HEIGHT * 0.5 * aspect
+        half_h: VIEW_HEIGHT * 0.5
+    }
+}
+
+/// Whether a ball `r` wide at `p` is on screen.
+pub fn Camera.sees(c: Camera, p: math.Vec3, r: f32) -> bool {
+    let d = p.sub(c.at)
+    d.dot(c.right).abs() < c.half_w + r && d.dot(c.up).abs() < c.half_h + r
+}
+
+/// A headlamp: where it is, where it points and how bright it is.
+@derive(Copy) pub struct Lamp { pub at: math.Vec3, pub aim: math.Vec3, pub strength: f32 }
+
+pub const Lamp.OFF: Lamp = Lamp { at: math.Vec3 { x: 0.0, y: 900.0, z: 0.0 }, aim: math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, strength: 0.0 }
+
+/// The water's light as it is now, easing between areas.
+@derive(Copy) pub struct Mood { pub color: math.Vec3, pub dark: f32, pub reach: f32, pub sun: f32 }
+
+pub fn Mood.of(w: rules.Water) -> Mood {
+    Mood { color: rgb(w.color), dark: w.dark.to_f32(), reach: w.reach.to_f32(), sun: w.sun.to_f32() }
+}
+pub fn Mood.ease(mut m: Mood, goal: Mood, k: f32) {
+    m.color = m.color.lerp(goal.color, k)
+    m.dark += (goal.dark - m.dark) * k
+    m.reach += (goal.reach - m.reach) * k
+    m.sun += (goal.sun - m.sun) * k
+}
+
+/// A shader for what the eye sees, and one for its shadow.
+@derive(Copy) struct Look { seen: u32, cast: u32 }
+
+fn look(vertex: str, fragment: str) -> Look needs { Gpu } {
+    Look { seen: Gpu.program("${HEAD}${vertex}", "${HEAD}${LIGHT}${fragment}"), cast: Gpu.program("${HEAD}${vertex}", "${HEAD}${DEPTH_FS}") }
+}
+
+/// The offscreen pictures, sized to the window and the quality.
+@derive(Copy) struct Targets { w: u32, h: u32, scene: u32, haze: u32, glow: u32, blur: u32 }
+
+pub struct View {
+    floor: Look
+    rock: Look
+    stipe: Look
+    blade: Look
+    flesh_look: Look
+    speck: u32
+    haze: u32
+    blur: u32
+    finish: u32
+    shadow: u32
+    targets: Targets
+    screen: u32
+    pub flesh: u32
+    globals: Vec<f32>
+    /// Rows drawn, as a share of the screen's own. It drops when frames run slow.
+    pub quality: f32
+}
+
+/// Everything about this moment that the shaders need.
+pub struct Moment {
+    pub camera: Camera
+    pub clock: f32
+    pub diver: math.Vec3
+    pub buddy: Option<math.Vec3>
+    pub lamp: Lamp
+    pub buddy_lamp: Lamp
+    pub mood: Mood
+    pub hurt: f32
+}
+
+pub fn View.open() -> View needs { Gpu } {
+    let screen = Gpu.mesh([2u8])
+    let corners: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]
+    let index: [u32; 3] = [0, 1, 2]
+    Gpu.fill(screen, corners, index)
+    View {
+        floor: look(FLOOR_VS, FLOOR_FS)
+        rock: look(ROCK_VS, ROCK_FS)
+        stipe: look(STIPE_VS, STIPE_FS)
+        blade: look(BLADE_VS, BLADE_FS)
+        flesh_look: look(FLESH_VS, FLESH_FS)
+        speck: Gpu.program("${HEAD}${SPECK_VS}", "${HEAD}${SPECK_FS}")
+        haze: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${LIGHT}${HAZE_FS}")
+        blur: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${BLUR_FS}")
+        finish: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${FINISH_FS}")
+        shadow: Gpu.target(SHADOW_SIZE, SHADOW_SIZE, false, true, true)
+        targets: Targets { w: 0, h: 0, scene: 0, haze: 0, glow: 0, blur: 0 }
+        screen
+        flesh: Gpu.mesh([3u8, 3, 3, 3, 1])
+        globals: []
+        quality: 1.0
+    }
+}
+
+fn View.fit(mut v: View, w: u32, h: u32) needs { Gpu } {
+    if v.targets.w == w && v.targets.h == h { return }
+    if v.targets.w > 0 {
+        for t in [v.targets.scene, v.targets.haze, v.targets.glow, v.targets.blur] { Gpu.drop_target(t) }
+    }
+    v.targets = Targets {
+        w, h
+        scene: Gpu.target(w, h, true, true, false)
+        haze: Gpu.target(w / 2 + 1, h / 2 + 1, true, false, false)
+        glow: Gpu.target(w / 4 + 1, h / 4 + 1, true, false, false)
+        blur: Gpu.target(w / 4 + 1, h / 4 + 1, true, false, false)
+    }
+}
+
+fn View.row(mut v: View, a: math.Vec3, w: f32) {
+    for x in [a.x, a.y, a.z, w] { v.globals.push(x) }
+}
+
+/// Fills `G`. Its order is the one `HEAD` in shaders.blood reads.
+fn View.set_globals(mut v: View, m: Moment) {
+    v.globals.clear()
+    let c = m.camera
+    v.row(c.right.scale(1.0 / c.half_w), -c.right.dot(c.at) / c.half_w)
+    v.row(c.up.scale(1.0 / c.half_h), -c.up.dot(c.at) / c.half_h)
+    v.row(c.back.scale(-1.0 / 60.0), c.back.dot(c.at) / 60.0)
+    v.row(c.back, m.clock)
+    // The lamp's own view: a square cone 38 degrees either side, 0.3 to 20 metres deep.
+    let side = m.lamp.aim.cross(math.Vec3.Y).normalize_or_zero()
+    let top = side.cross(m.lamp.aim)
+    let wide: f32 = 1.28
+    v.row(side.scale(wide), -side.dot(m.lamp.at) * wide)
+    v.row(top.scale(wide), -top.dot(m.lamp.at) * wide)
+    let near: f32 = 0.3
+    let far: f32 = 20.0
+    let k = (far + near) / (far - near)
+    let reach = m.lamp.aim.dot(m.lamp.at)
+    v.row(m.lamp.aim.scale(k), -reach * k - 2.0 * far * near / (far - near))
+    v.row(m.lamp.aim, -reach)
+    v.row(m.lamp.at, m.lamp.strength)
+    v.row(m.lamp.aim, 0.0)
+    v.row(m.diver, m.mood.reach * LAMP_REACH)
+    match m.buddy {
+        .Some(at) => v.row(at, 1.0)
+        .None => v.row(v3(0.0, 900.0, 0.0), 0.0)
+    }
+    v.row(m.mood.color, m.mood.dark)
+    v.row(v3(m.mood.sun, v.targets.w.to_f32(), v.targets.h.to_f32()), m.hurt)
+    v.row(m.buddy_lamp.at, m.buddy_lamp.strength)
+    v.row(m.buddy_lamp.aim, 0.0)
+    v.row(c.right, c.half_w)
+    v.row(c.up, c.half_h)
+    v.row(c.at, 0.0)
+    v.row(math.Vec3.ZERO, 0.0)
+}
+
+/// Sets the last global, which only some passes read.
+fn View.set_extra(mut v: View, a: f32, b: f32, c: f32, d: f32) {
+    v.globals[76] = a
+    v.globals[77] = b
+    v.globals[78] = c
+    v.globals[79] = d
+}
+
+fn View.full(v: View, program: u32) needs { Gpu } {
+    Gpu.use_program(program, v.globals)
+    Gpu.draw(v.screen, 1)
+}
+
+pub fn View.draw(
+    mut v: View, m: Moment, reef: rules.Reef, mut scenery: Scenery, forest: Forest, plankton: Plankton, w: u32, h: u32,
+) needs { Gpu } {
+    v.fit(
+        std.num.max((w.to_f32() * v.quality).to_u32(), 64),
+        std.num.max((h.to_f32() * v.quality).to_u32(), 64),
+    )
+    v.set_globals(m)
+    let t = v.targets
+    forest.load()
+
+    Gpu.state(false, true, true)
+    Gpu.pass(v.shadow, 0.0, 0.0, 0.0)
+    v.set_extra(1.0, 0.0, 0.0, 0.0)
+    Gpu.use_program(v.rock.cast, v.globals)
+    scenery.draw_rocks(reef, m.camera)
+    Gpu.use_program(v.blade.cast, v.globals)
+    forest.draw_blades()
+    Gpu.use_program(v.stipe.cast, v.globals)
+    forest.draw_stipes()
+    Gpu.use_program(v.flesh_look.cast, v.globals)
+    Gpu.draw(v.flesh, 1)
+
+    v.set_extra(0.0, 0.0, 0.0, 0.0)
+    let deep = m.mood.color.scale(0.32)
+    Gpu.pass(t.scene, deep.x, deep.y, deep.z)
+    Gpu.texture(0, v.shadow, true)
+    Gpu.use_program(v.floor.seen, v.globals)
+    scenery.draw_floor(m.camera)
+    Gpu.use_program(v.rock.seen, v.globals)
+    scenery.draw_rocks(reef, m.camera)
+    Gpu.use_program(v.stipe.seen, v.globals)
+    forest.draw_stipes()
+    Gpu.use_program(v.blade.seen, v.globals)
+    forest.draw_blades()
+    Gpu.use_program(v.flesh_look.seen, v.globals)
+    Gpu.draw(v.flesh, 1)
+    Gpu.state(true, true, false)
+    Gpu.use_program(v.speck, v.globals)
+    plankton.draw()
+
+    Gpu.state(false, false, false)
+    Gpu.pass(t.haze, 0.0, 0.0, 0.0)
+    Gpu.texture(2, t.scene, true)
+    v.full(v.haze)
+    v.set_extra(0.0, 6.0 / t.w.to_f32(), 0.0, 1.0)
+    Gpu.pass(t.blur, 0.0, 0.0, 0.0)
+    Gpu.texture(1, t.scene, false)
+    v.full(v.blur)
+    v.set_extra(0.0, 0.0, 6.0 / t.h.to_f32(), 0.0)
+    Gpu.pass(t.glow, 0.0, 0.0, 0.0)
+    Gpu.texture(1, t.blur, false)
+    v.full(v.blur)
+    Gpu.pass(0, 0.0, 0.0, 0.0)
+    Gpu.texture(1, t.scene, false)
+    Gpu.texture(2, t.glow, false)
+    Gpu.texture(3, t.haze, false)
+    v.full(v.finish)
+}

@@ -1,0 +1,91 @@
+/// A diver's pose and look: kicking legs with fins that lag behind them, a tank, a lamp.
+namespace client
+
+pub const SUITS: [u32; 2] = [0xc4622d, 0x2f8f8a]
+
+@derive(Copy) pub struct Pose {
+    pub kick: f32 = 0.0
+    pub pitch: f32 = 0.0
+    pub roll: f32 = 0.0
+    pub yaw: f32 = 0.0
+}
+
+/// Eases the pose toward how the diver is moving.
+pub fn Pose.step(mut p: Pose, b: rules.Body, down: bool, dt: f32) {
+    let level = rules.hyp2(b.vel.x, b.vel.z)
+    let speed = rules.hyp2(level, b.vel.y).to_f32()
+    let pitch = std.f64.atan2(-b.vel.y, std.f64.max(0.9, level)).to_f32() * 0.85
+    p.pitch += (pitch - p.pitch) * (1.0 - std.f32.exp(-5.0 * dt))
+    let turn = rules.wrap_angle(b.yaw - p.yaw.to_f64()).to_f32()
+    p.yaw += turn
+    let bank = if down { 1.9 } else { std.f32.clamp(-turn / std.f32.max(dt, 0.001) * 0.16, -0.7, 0.7) }
+    p.roll += (bank - p.roll) * (1.0 - std.f32.exp(-6.0 * dt))
+    let effort = if down { 0.0 } else { std.f32.min(speed / 3.2, 1.0) }
+    p.kick += dt * (1.6 + effort * 8.0)
+}
+
+pub fn Pose.frame(p: Pose, b: rules.Body) -> Frame { Frame.new(to_v3(b.at), p.yaw, p.pitch, p.roll) }
+
+pub fn Mesh.diver(mut m: Mesh, f: Frame, pose: Pose, speed: f32, suit: u64, hurt: f32) {
+    let flash = v3(1.0, 0.25, 0.1).scale(hurt)
+    let neoprene = Skin { color: rgb(0x20262a), glow: flash }
+    let panel = Skin { color: rgb(SUITS[suit]), glow: rgb(SUITS[suit]).scale(0.10).add(flash) }
+    let steel = Skin { color: rgb(0xc9c3b0), glow: flash }
+    let fin = Skin { color: rgb(SUITS[suit]).scale(0.7), glow: rgb(SUITS[suit]).scale(0.08).add(flash) }
+    let skin = Skin { color: rgb(0xb98a68), glow: flash }
+    // Shoulders to hips, bending a little with each kick.
+    let sway = std.f32.sin(pose.kick) * 0.025
+    m.tube([
+        rib(f.out(v3(0.0, 0.03, 0.50)), 0.06, 0.05), rib(f.out(v3(0.0, 0.03, 0.44)), 0.17, 0.12),
+        rib(f.out(v3(0.0, 0.02, 0.30)), 0.24, 0.155), rib(f.out(v3(0.0, 0.0, 0.06)), 0.205, 0.15),
+        rib(f.out(v3(sway, 0.0, -0.18)), 0.165, 0.13), rib(f.out(v3(sway, 0.0, -0.36)), 0.18, 0.135),
+        rib(f.out(v3(sway, 0.0, -0.46)), 0.08, 0.07),
+    ], f.up, neoprene)
+    // The suit's coloured yoke, just proud of the neoprene.
+    m.tube([
+        rib(f.out(v3(0.0, 0.03, 0.41)), 0.19, 0.135), rib(f.out(v3(0.0, 0.02, 0.30)), 0.25, 0.163),
+        rib(f.out(v3(0.0, 0.01, 0.16)), 0.235, 0.163),
+    ], f.up, panel)
+    m.lump(f, v3(0.0, 0.07, 0.62), v3(0.125, 0.135, 0.155), neoprene)
+    m.lump(f, v3(0.0, 0.03, 0.70), v3(0.085, 0.07, 0.08), skin)
+    m.lump(f, v3(0.0, 0.075, 0.735), v3(0.10, 0.055, 0.05), Skin { color: rgb(0x0b1f22), glow: v3(0.10, 0.34, 0.30).add(flash) })
+    m.lump(f, v3(0.0, -0.03, 0.765), v3(0.045, 0.035, 0.04), Skin.plain(0x15181a))
+    m.lump(f, v3(0.0, 0.215, 0.60), v3(0.035, 0.03, 0.06), Skin { color: rgb(0xfff1d6), glow: v3(3.0, 2.6, 1.9) })
+    // Tank, its boot and valve.
+    m.tube([
+        rib(f.out(v3(0.0, 0.25, 0.38)), 0.02, 0.02), rib(f.out(v3(0.0, 0.25, 0.33)), 0.04, 0.04),
+        rib(f.out(v3(0.0, 0.25, 0.27)), 0.10, 0.10), rib(f.out(v3(0.0, 0.25, -0.22)), 0.105, 0.105),
+        rib(f.out(v3(0.0, 0.25, -0.30)), 0.05, 0.05),
+    ], f.up, steel)
+    let effort = std.f32.min(speed / 3.0, 1.0)
+    let swing = 0.13 + effort * 0.34
+    for leg in [0u32, 1] {
+        let x: f32 = if leg == 0 { 0.10 } else { -0.10 }
+        let beat = pose.kick + x * 31.415927
+        // Hip leads, knee follows, fin trails both, as a flutter kick does.
+        let hip = std.f32.sin(beat) * swing
+        let knee = hip + std.f32.min(std.f32.sin(beat - 0.9) * swing * 0.9, 0.0) + 0.05
+        let ankle = std.f32.sin(beat - 1.7) * swing * 1.5
+        let a = v3(x + sway, 0.0, -0.40)
+        let b = a.add(v3(0.0, std.f32.sin(hip) * 0.40, -std.f32.cos(hip) * 0.40))
+        let c = b.add(v3(0.0, std.f32.sin(knee) * 0.38, -std.f32.cos(knee) * 0.38))
+        m.tube([
+            rib(f.out(a), 0.085, 0.085), rib(f.out(a.lerp(b, 0.5)), 0.092, 0.092), rib(f.out(b), 0.068, 0.068),
+            rib(f.out(b.lerp(c, 0.4)), 0.07, 0.07), rib(f.out(c), 0.045, 0.045),
+        ], f.up, neoprene)
+        let d = c.add(v3(x * 0.2, std.f32.sin(ankle * 0.6) * 0.24, -std.f32.cos(ankle * 0.6) * 0.24))
+        let e = d.add(v3(x * 0.3, std.f32.sin(ankle * 1.3) * 0.28, -std.f32.cos(ankle * 1.3) * 0.28))
+        m.tube([
+            rib(f.out(c), 0.05, 0.045), rib(f.out(c.lerp(d, 0.4)), 0.075, 0.03), rib(f.out(d), 0.105, 0.014),
+            rib(f.out(e), 0.135, 0.008),
+        ], f.up, fin)
+        // Arms trail along the body, sculling gently.
+        let scull = std.f32.sin(pose.kick * 0.45 + x * 20.0) * 0.05
+        let side: f32 = if leg == 0 { 1.0 } else { -1.0 }
+        m.tube([
+            rib(f.out(v3(side * 0.20, 0.03, 0.36)), 0.07, 0.07), rib(f.out(v3(side * 0.31, -0.03 + scull, 0.17)), 0.06, 0.06),
+            rib(f.out(v3(side * 0.29, -0.09 + scull, 0.0)), 0.048, 0.048), rib(f.out(v3(side * 0.24, -0.11 + scull, -0.13)), 0.05, 0.035),
+        ], f.up, neoprene)
+        m.lump(f, v3(side * 0.23, -0.11 + scull, -0.18), v3(0.045, 0.03, 0.065), panel)
+    }
+}

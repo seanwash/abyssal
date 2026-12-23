@@ -1,0 +1,299 @@
+/// Every shader, in GLSL, which is what a browser's graphics card takes. Blood hands them over.
+///
+/// All of them read one array of globals, `G`, which `View.globals` fills in.
+namespace client
+
+pub const GLOBALS: u64 = 20
+
+pub const HEAD: str = r#"#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2DShadow;
+uniform vec4 G[20];
+#define TIME G[3].w
+#define BACK G[3].xyz
+#define DIVER G[10].xyz
+#define REACH G[10].w
+#define WATER G[12].rgb
+#define DARK G[12].w
+#define SUN G[13].x
+#define SIZE G[13].yz
+vec4 project(vec3 p) {
+  vec4 q = vec4(p, 1.0);
+  if (G[19].x > 0.5) return vec4(dot(G[4], q), dot(G[5], q), dot(G[6], q), dot(G[7], q));
+  return vec4(dot(G[0], q), dot(G[1], q), dot(G[2], q), 1.0);
+}
+float hash(ivec3 p) {
+  uint h = uint(p.x) * 374761393u ^ uint(p.y) * 668265263u ^ uint(p.z) * 2246822519u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return float((h ^ (h >> 16)) & 0xffffffu) / 16777215.0;
+}
+float noise(vec3 p) {
+  ivec3 i = ivec3(floor(p)); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  ivec2 e = ivec2(0, 1);
+  return mix(mix(mix(hash(i), hash(i + e.yxx), f.x), mix(hash(i + e.xyx), hash(i + e.yyx), f.x), f.y),
+             mix(mix(hash(i + e.xxy), hash(i + e.yxy), f.x), mix(hash(i + e.xyy), hash(i + e.yyy), f.x), f.y), f.z);
+}
+float fbm(vec3 p) { return noise(p) * 0.55 + noise(p * 2.1) * 0.29 + noise(p * 4.3) * 0.16; }
+"#
+
+/// Light under water: daylight through moving ripples, each diver's glow, and headlamps that throw
+/// real shadows and lose their red with distance.
+pub const LIGHT: str = r#"
+uniform sampler2DShadow t0;
+out vec4 color;
+float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
+float ripples(vec3 p) {
+  vec2 q = p.xz * 0.62 + p.y * 0.18; float t = TIME * 0.45, c = 1.0; vec2 i = q;
+  for (int n = 0; n < 4; n++) {
+    float s = t * (1.0 - 0.35 / float(n + 1));
+    i = q + vec2(cos(s - i.x) + sin(s + i.y), sin(s - i.y) + cos(s + i.x));
+    c += 1.0 / length(vec2(q.x / (sin(i.x + s) / 0.055), q.y / (cos(i.y + s) / 0.055)) + 1e-4) * 0.02;
+  }
+  float net = abs(sin(i.x) * cos(i.y));
+  return pow(1.0 - net, 7.0) * 1.7;
+}
+float shadow(vec3 p) {
+  vec4 q = vec4(p, 1.0);
+  vec4 l = vec4(dot(G[4], q), dot(G[5], q), dot(G[6], q), dot(G[7], q));
+  if (l.w < 0.3) return 1.0;
+  vec3 s = l.xyz / l.w * 0.5 + 0.5; s.z -= 0.0004;
+  float e = 0.9 / 1024.0;
+  return (texture(t0, s + vec3(-e, -e, 0)) + texture(t0, s + vec3(e, -e, 0)) + texture(t0, s + vec3(-e, e, 0)) + texture(t0, s + vec3(e, e, 0))) * 0.25;
+}
+/// The headlamp's light arriving at p, before the surface: `to` gets the way to the lamp.
+vec3 beam(vec3 p, vec4 lamp, vec4 aim, out vec3 to) {
+  vec3 d = lamp.xyz - p; float l = length(d); to = d / l;
+  float c = dot(-to, aim.xyz);
+  float cone = smoothstep(0.86, 0.97, c) * 0.8 + smoothstep(0.96, 0.995, c) * 0.6;
+  return vec3(1.0, 0.93, 0.78) * exp(-l * vec3(0.17, 0.06, 0.075)) * cone * lamp.w / (1.0 + 0.09 * l * l);
+}
+vec3 light(vec3 p, vec3 n, vec3 base, float thin, float gloss) {
+  float day = SUN * exp(min(p.y, 0.0) * 0.085);
+  vec3 c = base * (mix(vec3(0.010, 0.030, 0.034), vec3(0.12, 0.20, 0.155), n.y * 0.5 + 0.5) * day + 0.004);
+  if (n.y > 0.0 && thin < 0.5) c += base * vec3(0.55, 0.80, 0.52) * ripples(p) * n.y * day * 0.42;
+  c += base * thin * vec3(0.9, 0.75, 0.32) * day * 0.13;
+  for (int i = 0; i < 2; i++) {
+    vec4 who = G[10 + i];
+    vec3 d = who.xyz + vec3(0, 0.5, 0) - p; float l = length(d);
+    c += base * vec3(0.40, 0.80, 0.70) * (max(dot(n, d / l), 0.0) * 0.8 + 0.2) * 0.75 / (1.0 + l * l * 0.22) * (i == 0 ? 1.0 : who.w);
+  }
+  vec3 to; vec3 b = beam(p, G[8], G[9], to);
+  if (b.r + b.g > 0.001) {
+    float s = shadow(p + n * 0.05);
+    float face = mix(max(dot(n, to), 0.0), abs(dot(n, to)) * 0.6 + 0.35, thin);
+    c += b * s * (base * face + gloss * pow(max(dot(n, normalize(to + BACK)), 0.0), 40.0));
+  }
+  b = beam(p, G[14], G[15], to);
+  c += b * base * mix(max(dot(n, to), 0.0), 0.7, thin);
+  return c;
+}
+vec3 murk(vec3 c, vec3 p) {
+  vec3 a = p - DIVER, b = p - G[11].xyz; a.y *= 1.5; b.y *= 1.5;
+  float d = min(length(a), G[11].w > 0.0 ? length(b) : 1e4);
+  float k = smoothstep(REACH * 0.4, REACH * 2.4, d) * DARK;
+  return mix(c, WATER * (0.32 + 0.22 * SUN * exp(p.y * 0.12)), k);
+}
+/// Rock and kelp in front of the diver dissolve, so the diver is never hidden.
+void cutaway(vec3 p) {
+  vec3 d = p - DIVER;
+  float front = dot(d, BACK);
+  if (front < 0.5) return;
+  float r = length(d - BACK * front);
+  if (1.0 - smoothstep(1.3, 3.0, r) > dither()) discard;
+}
+vec3 bump(vec3 p, vec3 n, float h) {
+  vec3 dx = dFdx(p), dy = dFdy(p), r1 = cross(dy, n), r2 = cross(n, dx);
+  float det = dot(dx, r1);
+  return normalize(abs(det) * n - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
+}
+"#
+
+/// For the shadow map: only depth.
+pub const DEPTH_FS: str = "void main() {}"
+
+pub const FLOOR_VS: str = r#"
+layout(location = 0) in vec3 at; layout(location = 1) in vec3 normal; layout(location = 2) in vec3 made;
+out vec3 p, n, m;
+void main() { p = at; n = normal; m = made; gl_Position = project(p); }"#
+
+pub const FLOOR_FS: str = r#"
+in vec3 p, n, m;
+void main() {
+  float broad = fbm(vec3(p.xz * 0.16, 1.0)), fine = noise(vec3(p.xz * 7.0, 2.0)), crag = fbm(p * 1.3);
+  float ripple = sin(p.x * 3.4 + p.z * 1.2 + noise(vec3(p.xz * 0.5, 4.0)) * 7.0) * 0.5 + 0.5;
+  vec3 sand = mix(vec3(0.20, 0.18, 0.10), vec3(0.58, 0.48, 0.30), broad * 0.65 + fine * 0.15 + ripple * 0.2);
+  sand = mix(sand, vec3(0.80, 0.72, 0.53), step(0.86, noise(vec3(p.xz * 26.0, 7.0))) * 0.6);
+  vec3 stone = mix(vec3(0.17, 0.155, 0.13), vec3(0.38, 0.34, 0.27), crag);
+  vec3 crust = mix(vec3(0.36, 0.11, 0.21), vec3(0.11, 0.15, 0.035), smoothstep(0.35, 0.65, noise(p * 2.2 + 5.0)));
+  vec3 reef = mix(stone, crust, smoothstep(0.38, 0.66, crag * 0.7 + fine * 0.3) * 0.85);
+  vec3 barren = mix(vec3(0.25, 0.09, 0.14), vec3(0.58, 0.25, 0.33), smoothstep(0.3, 0.7, crag));
+  vec3 fill = mix(vec3(0.45, 0.40, 0.31), vec3(0.74, 0.68, 0.55), smoothstep(0.35, 0.65, crag));
+  float rock = max(m.x, max(m.y, m.z));
+  vec3 base = mix(mix(sand, reef, m.x), mix(barren, fill, m.z), max(m.y, m.z));
+  vec3 k = bump(p, normalize(n), mix(ripple * 0.030 + fine * 0.012, crag * 0.30 + fine * 0.035, rock));
+  color = vec4(murk(light(p, k, base, 0.0, 0.02), p), 1.0);
+}"#
+
+pub const ROCK_VS: str = r#"
+layout(location = 0) in vec3 at; layout(location = 1) in vec3 normal;
+layout(location = 8) in vec3 where; layout(location = 9) in vec3 size; layout(location = 10) in vec2 how;
+out vec3 p, n; flat out float fill;
+vec3 turn(vec3 v) { float s = sin(how.x), c = cos(how.x); return vec3(c * v.x + s * v.z, v.y, c * v.z - s * v.x); }
+void main() { p = where + turn(at * size); n = turn(normal / size); fill = how.y; gl_Position = project(p); }"#
+
+pub const ROCK_FS: str = r#"
+in vec3 p, n; flat in float fill;
+void main() {
+  cutaway(p);
+  vec3 g = normalize(n);
+  float crag = fbm(p * 1.8), fine = noise(p * 13.0), patches = noise(p * 1.9 + 5.0);
+  vec3 stone = mix(vec3(0.16, 0.145, 0.12), vec3(0.42, 0.37, 0.29), crag) * (1.0 - step(0.72, fine) * 0.4);
+  vec3 pale = mix(vec3(0.42, 0.37, 0.27), vec3(0.72, 0.66, 0.52), crag);
+  vec3 crust = mix(vec3(0.42, 0.12, 0.24), vec3(0.13, 0.17, 0.035), smoothstep(0.35, 0.62, patches));
+  // Strawberry anemones crowd the steep faces.
+  vec3 cell = fract(p * 7.0) - 0.5; float bud = hash(ivec3(floor(p * 7.0)));
+  float bloom = smoothstep(0.42, 0.25, length(cell)) * step(0.62, bud) * smoothstep(0.52, 0.66, noise(p * 0.9 + 11.0)) * smoothstep(0.75, 0.3, abs(g.y)) * (1.0 - fill);
+  vec3 base = mix(mix(stone, pale, fill), crust, smoothstep(0.1, 0.75, g.y + (patches - 0.5) * 0.8) * mix(0.8, 0.15, fill));
+  base = mix(base, vec3(0.85, 0.13, 0.24), bloom);
+  vec3 k = bump(p, g, crag * 0.16 + fine * 0.018 + bloom * 0.05);
+  color = vec4(murk(light(p, k, base, 0.0, 0.05) + bloom * vec3(0.03, 0.002, 0.006), p), 1.0);
+}"#
+
+pub const STIPE_VS: str = r#"
+layout(location = 0) in vec2 ring; layout(location = 1) in float end;
+layout(location = 8) in vec3 a; layout(location = 9) in vec3 b; layout(location = 10) in vec2 thick;
+out vec3 p, n; out float bulb;
+void main() {
+  vec3 along = normalize(b - a + vec3(0, 1e-4, 0));
+  vec3 s = normalize(cross(along, abs(along.y) > 0.9 ? vec3(1, 0, 0) : vec3(0, 1, 0)));
+  n = s * ring.x + cross(along, s) * ring.y;
+  p = mix(a, b, end) + n * mix(thick.x, thick.y, end);
+  bulb = step(0.04, thick.y);
+  gl_Position = project(p);
+}"#
+
+pub const STIPE_FS: str = r#"
+in vec3 p, n; in float bulb;
+void main() {
+  cutaway(p);
+  vec3 base = mix(vec3(0.13, 0.095, 0.018), vec3(0.34, 0.24, 0.04), bulb);
+  color = vec4(murk(light(p, normalize(n), base, 0.2, 0.12), p), 1.0);
+}"#
+
+pub const BLADE_VS: str = r#"
+layout(location = 0) in vec2 uv;
+layout(location = 8) in vec3 root; layout(location = 9) in vec3 dir; layout(location = 10) in vec4 leaf;
+out vec3 p, n; out vec3 tint;
+void main() {
+  float u = uv.x, w = pow(sin(min(1.0, u * 0.98 + 0.06) * 3.14159), 0.65) * leaf.y;
+  vec3 side = normalize(cross(dir, vec3(0.02, 1, 0.01))), top = cross(side, dir);
+  // A slow wave runs down the blade, and its edges ruffle.
+  float wave = sin(u * 5.5 - TIME * 2.1 + leaf.z) * 0.075 * u + sin(u * 9.0 - TIME * 3.3 + leaf.z * 2.0) * 0.022 * u;
+  float slope = cos(u * 5.5 - TIME * 2.1 + leaf.z) * 0.42 * u;
+  float ruffle = uv.y * sin(u * 38.0 + leaf.z + uv.y) * 0.45;
+  p = root + dir * u * leaf.x + side * uv.y * w + top * (wave - 0.20 * u * u + ruffle * w * 0.45);
+  n = normalize(top - dir * slope + side * ruffle * 0.7);
+  tint = mix(vec3(0.105, 0.080, 0.012), vec3(0.50, 0.32, 0.055), clamp(0.15 + u * 0.45 + leaf.w * 0.4 - abs(uv.y) * 0.12, 0.0, 1.0));
+  gl_Position = project(p);
+}"#
+
+pub const BLADE_FS: str = r#"
+in vec3 p, n; in vec3 tint;
+void main() {
+  cutaway(p);
+  vec3 k = normalize(n); if (dot(k, BACK) < 0.0) k = -k;
+  color = vec4(murk(light(p, k, tint, 1.0, 0.10), p), 1.0);
+}"#
+
+pub const FLESH_VS: str = r#"
+layout(location = 0) in vec3 at; layout(location = 1) in vec3 normal; layout(location = 2) in vec3 paint;
+layout(location = 3) in vec3 shine; layout(location = 4) in float mottle;
+out vec3 p, n, base, glow; out float spots;
+void main() { p = at; n = normal; base = paint; glow = shine; spots = mottle; gl_Position = project(p); }"#
+
+pub const FLESH_FS: str = r#"
+in vec3 p, n, base, glow; in float spots;
+void main() {
+  vec3 k = normalize(n);
+  float rim = pow(1.0 - abs(dot(k, BACK)), 2.5);
+  vec3 paint = mix(base, base * mix(0.35, 1.7, smoothstep(0.35, 0.65, noise(p * 11.0))), spots);
+  vec3 c = light(p, k, paint, 0.0, 0.18) + paint * vec3(0.20, 0.42, 0.38) * rim * 0.9 + glow * (0.35 + rim * 1.6);
+  color = vec4(murk(c, p), 1.0);
+}"#
+
+pub const SPECK_VS: str = r#"
+layout(location = 0) in vec2 corner; layout(location = 8) in vec3 at; layout(location = 9) in vec2 how;
+out vec2 q; out vec3 c;
+void main() {
+  q = corner;
+  float size = how.x * (1.0 + how.y * 1.4);
+  vec3 p = at + (G[16].xyz * corner.x + G[17].xyz * corner.y) * size;
+  vec3 d = at - DIVER; float near = 1.0 / (1.0 + dot(d, d) * 0.09);
+  vec3 to = G[8].xyz - at; float l = length(to);
+  float lit = smoothstep(0.86, 0.97, dot(-to / l, G[9].xyz)) * G[8].w / (1.0 + l * l * 0.2);
+  c = vec3(0.10, 0.26, 0.24) * near + vec3(0.9, 0.85, 0.7) * lit * 0.35 + vec3(0.05, 0.75, 1.0) * how.y * 3.2;
+  gl_Position = project(p);
+}"#
+
+pub const SPECK_FS: str = r#"
+in vec2 q; in vec3 c; out vec4 color;
+void main() { color = vec4(c * smoothstep(1.0, 0.1, length(q)), 0.0); }"#
+
+pub const SCREEN_VS: str = r#"
+layout(location = 0) in vec2 at; out vec2 uv;
+void main() { uv = at * 0.5 + 0.5; gl_Position = vec4(at, 0.0, 1.0); }"#
+
+/// Light caught in the water itself: marches each pixel's sight line through the lamp's beam,
+/// which the shadow map cuts into shafts, and through daylight slanting down from the surface.
+pub const HAZE_FS: str = r#"
+in vec2 uv; uniform highp sampler2D t2;
+void main() {
+  vec2 s = uv * 2.0 - 1.0;
+  float z = (0.5 - texture(t2, uv).r) * 2.0 * 60.0;
+  vec3 mid = G[18].xyz + G[16].xyz * s.x * G[16].w + G[17].xyz * s.y * G[17].w;
+  float from = 11.0, to = max(z, -11.0);
+  vec3 sum = vec3(0.0);
+  if (to < from) {
+    float len = (from - to) / 22.0;
+    for (int i = 0; i < 22; i++) {
+      vec3 p = mid + BACK * (from - (float(i) + dither()) * len);
+      if (p.y > 0.0) continue;
+      vec3 way; vec3 b = beam(p, G[8], G[9], way);
+      if (b.g > 0.002) sum += b * shadow(p) * (0.6 + 0.8 * noise(p * 1.4 - TIME * 0.12)) * 0.016 * len;
+      sum += beam(p, G[14], G[15], way) * 0.012 * len;
+      vec2 q = p.xz + p.y * vec2(0.42, 0.16);
+      float shaft = smoothstep(0.50, 0.86, noise(vec3(q * 0.55, TIME * 0.10)) * 0.6 + noise(vec3(q * 1.7, TIME * 0.17)) * 0.4);
+      sum += vec3(0.42, 0.60, 0.38) * shaft * SUN * exp(p.y * 0.20) * 0.020 * len;
+    }
+  }
+  color = vec4(sum, 1.0);
+}"#
+
+/// Blurs along G[19].yz; the first pass, with G[19].w set, keeps only what is bright.
+pub const BLUR_FS: str = r#"
+in vec2 uv; uniform sampler2D t1; out vec4 color;
+void main() {
+  vec3 c = vec3(0.0); float w = 0.0;
+  for (int i = -6; i <= 6; i++) {
+    float k = exp(-float(i * i) * 0.075);
+    vec3 s = min(texture(t1, uv + G[19].yz * float(i)).rgb, 6.0);
+    if (G[19].w > 0.5) s *= smoothstep(0.35, 1.1, max(s.r, max(s.g, s.b)));
+    c += s * k; w += k;
+  }
+  color = vec4(c / w, 1.0);
+}"#
+
+pub const FINISH_FS: str = r#"
+in vec2 uv; uniform sampler2D t1, t2, t3; out vec4 color;
+void main() {
+  vec3 c = texture(t1, uv).rgb + texture(t3, uv).rgb + texture(t2, uv).rgb * 0.75;
+  float d = length((uv - 0.5) * vec2(1.35, 1.0));
+  c *= mix(1.0, 0.22, smoothstep(0.28, 0.78, d));
+  c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2)), 0.0, 0.0) + vec3(0.10, 0.0, 0.0), G[13].w * smoothstep(0.2, 0.7, d));
+  c *= 1.55;
+  c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14);
+  c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+  float g = fract(52.9829189 * fract(dot(gl_FragCoord.xy + TIME * 60.0, vec2(0.06711056, 0.00583715))));
+  color = vec4(c + (g - 0.5) / 160.0, 1.0);
+}"#
