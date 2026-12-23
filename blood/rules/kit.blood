@@ -11,8 +11,10 @@ namespace rules
 
 /// Seconds the harpoon takes to reel in after turning an animal, so the next strike has to be dodged.
 pub const REEL: f64 = 6.0
-/// Seconds an animal turned aside keeps off.
-const TURNED: f64 = 2.6
+/// Seconds an animal turned aside keeps off, and how much longer from a diver who came not knowing its
+/// song. For anyone else it is back before the harpoon has reeled in.
+const TURNED: f64 = 4.0
+const SPARES: f64 = 2.0
 /// How fast it shies from the bolt, in metres a second.
 const SHY: f64 = 6.5
 pub const PING_REACH: f64 = 15.0
@@ -22,8 +24,6 @@ const MELON: f64 = 0.2
 const MELON_MOST: f64 = 0.6
 /// Notes of a song that a ping brings back.
 const ECHO: u64 = 2
-/// How fast a medic nearby lets an animal be roused, as a share of the usual.
-const STEADIES: f64 = 0.5
 /// How far a medic reaches a buddy, and how much faster they revive one.
 const MEDIC_REACH: f64 = 3.4
 const MEDIC_SPEED: f64 = 2.0
@@ -76,8 +76,7 @@ pub fn Dive.kit_answers(d: Dive, me: u64) -> bool {
     let v = d.divers[me]
     if v.reload > 0.0 { return false }
     match d.target(me) {
-        // The harpoon is for a strike. An animal that never goes after anyone is busy only because it is sick.
-        .Calm { beast } => d.beasts[beast].busy() && (v.carries(.Sonar) || v.carries(.Harpoon) && d.beasts[beast].nature().notice > 0.0)
+        .Calm { beast } => d.beasts[beast].busy() && (v.carries(.Sonar) || v.carries(.Harpoon) && d.beasts[beast].turns())
         .Nothing => v.swimming() && v.carries(.Sonar)
         _ => false
     }
@@ -100,7 +99,9 @@ fn Dive.fire(mut d: Dive, by: u64, reel: f64) -> bool {
 /// A blunt bolt crosses animal `i`'s nose, and it shies away and breaks off. It keeps its place in the song.
 fn Dive.turn_aside(mut d: Dive, i: u64, by: u64) {
     if !d.fire(by, REEL) { return }
-    d.beasts[i].back_off(TURNED * (1.0 + d.divers[by].build.share(.Harpoon)))
+    // A strike that never came leaves a newcomer as much warning of the next.
+    if d.beasts[i].strikes > 0 { d.beasts[i].strikes -= 1 }
+    d.beasts[i].back_off((TURNED + d.beasts[i].lingers(SPARES, 0.0)) * (1.0 + d.divers[by].build.share(.Harpoon)))
     let away = d.beasts[i].body.at.less(d.divers[by].body.at)
     d.beasts[i].body.vel = P3 { x: away.x, y: away.y * 0.3, z: away.z }.unit().times(SHY)
     d.events.push(Event.Turned { beast: i, by })

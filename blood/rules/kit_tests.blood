@@ -262,32 +262,92 @@ test "a ping finds the hidden cabezon before a diver is near enough to be struck
     assert d.cross(reef, 0.0, 3.0) == 0
 }
 
-test "the harpoon turns the cabezon's strike even as it bursts from hiding" {
+/// Waits for the cabezon to rear, or to dash if `dashing`, taps diver 0's key, and returns the bites that land.
+fn Dive.tap_at_strike(mut d: Dive, reef: Reef, dashing: bool) -> u64 {
+    for _i in 0..600 {
+        if d.beasts[CAB].mind is .Cabezon(c) { if if dashing { c.doing is .Strike { .. } } else { c.busy() } { break } }
+        let _ = d.cross(reef, 0.0, DT)
+    }
+    // The diver's own browser offers the press only when it would work.
+    let seen = evening(reef)
+    assert seen.read(d.write(0, 0, false)).is_some()
+    assert seen.kit_answers(0) == d.kit_answers(0)
+    let bites: u64 = 0
+    for e in d.tap_key(reef, 0) { if e is .Bite { .. } { bites += 1 } }
+    bites + d.cross(reef, 0.0, 1.5)
+}
+
+test "nothing turns the cabezon's burst from hiding, and trying keeps the harpoon ready for its next strike" {
     let reef = Reef.cannery_row()
-    for armed in [false, true] {
+    for dashing in [false, true] {
         let d = by_the_cabezon(reef, 1.4)
-        d.divers[0].kit = if armed { .Some(.Harpoon) } else { .None }
-        while !d.beasts[CAB].busy() { let _ = d.cross(reef, 0.0, DT) }
-        let bites: u64 = 0
-        for e in d.tap_key(reef, 0) { if e is .Bite { .. } { bites += 1 } }
-        bites += d.cross(reef, 0.0, 1.5)
-        assert (bites == 0) == armed
+        d.divers[0].kit = .Some(.Harpoon)
+        assert d.tap_at_strike(reef, dashing) == 1
+        assert d.divers[0].reload == 0.0
+        assert d.tap_at_strike(reef, false) == 0
+        assert d.divers[0].reload > 0.0
     }
 }
 
-test "near a medic the cabezon is slower to rouse, and a wrong note does not jar it" {
+test "a cabezon that a ping has found can be turned from its first strike" {
     let reef = Reef.cannery_row()
-    let flush: [f64; 2] = [0.0, 0.0]
-    for i in 0u64..2 {
-        let d = by_the_cabezon(reef, 3.2)
-        d.divers[0].kit = if i == 1 { .Some(.Medic) } else { .Some(.Harpoon) }
-        d.beasts[CAB].mind = .Cabezon(Cabezon { doing: .Perch })
-        // His song opens with a hold.
-        d.key(reef, 0, false, .Short)
-        if d.beasts[CAB].mind is .Cabezon(c) { flush[i] = c.flush }
+    let d = by_the_cabezon(reef, 1.9)
+    d.ping(0)
+    d.divers[0].kit = .Some(.Harpoon)
+    d.divers[0].reload = 0.0
+    assert !d.beasts[CAB].hidden()
+    assert d.tap_at_strike(reef, false) == 0
+    assert d.divers[0].reload > 0.0
+}
+
+test "a medic rouses the cabezon as fast as anyone, but a wrong note does not jar it" {
+    let reef = Reef.cannery_row()
+    for wrong in [false, true] {
+        let flush: [f64; 2] = [0.0, 0.0]
+        for i in 0u64..2 {
+            let d = by_the_cabezon(reef, 3.2)
+            d.divers[0].kit = if i == 1 { .Some(.Medic) } else { .Some(.Harpoon) }
+            d.beasts[CAB].mind = .Cabezon(Cabezon { doing: .Perch })
+            // His song opens with a hold.
+            d.key(reef, 0, false, if wrong { .Short } else { .Rest })
+            if d.beasts[CAB].mind is .Cabezon(c) { flush[i] = c.flush }
+        }
+        assert flush[1] > 0.0
+        assert near(flush[0] - flush[1], if wrong { JARS } else { 0.0 }, 1.0e-9)
     }
-    assert flush[0] > JARS
-    assert flush[1] > 0.0 && flush[1] < 0.03
+}
+
+test "a coil the harpoon turns leaves a newcomer as much warning of the next" {
+    let reef = Reef.cannery_row()
+    let d = by_the_lingcod(reef, 0.0, -2.5, 0.8)
+    d.seat(reef, 0, "sam")
+    d.divers[0].aboard = false
+    d.divers[0].kit = .Some(.Harpoon)
+    d.divers[0].body.at = uv(LINGCOD_NEST.u, LINGCOD_NEST.v - 2.5).at_height(d.beasts[LING].home.y + 0.8)
+    let held = d.divers[0].body
+    let coils: [f64; 2] = [0.0, 0.0]
+    for i in 0u64..2 {
+        for _k in 0..900 {
+            d.divers[0].body = held
+            d.divers[0].air = AIR_MAX
+            d.fight(reef, DT)
+            if d.beasts[LING].mind is .Lingcod(.Coil { whole, .. }) {
+                coils[i] = whole
+                break
+            }
+        }
+        d.divers[0].reload = 0.0
+        d.turn_aside(LING, 0)
+        assert d.beasts[LING].cooldown == TURNED + SPARES
+    }
+    assert coils[0] > 1.2 && coils[1] == coils[0]
+    // One who knew the song is left alone for less than the harpoon takes to reel in.
+    d.beasts[LING].green = [false, false]
+    d.beasts[LING].cooldown = 0.0
+    d.divers[0].reload = 0.0
+    d.provoke()
+    d.turn_aside(LING, 0)
+    assert d.beasts[LING].cooldown == TURNED && TURNED < REEL
 }
 
 test "mid-seizure the sea lion takes a ping but never a harpoon, and a medic keeps its calm" {
