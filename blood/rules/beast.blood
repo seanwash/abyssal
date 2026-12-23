@@ -14,6 +14,8 @@ const DRAW: f64 = 2.0
     pub earshot: f64
     /// The calm it loses each second that nobody is calming it.
     pub forgets: f64
+    /// It lies out of the water, which then does not move it.
+    pub ashore: bool = false
 }
 
 @derive(Copy) pub struct Beast {
@@ -108,7 +110,7 @@ fn Dive.live(mut d: Dive, i: u64, reef: Reef, dt: f64) {
         .None => .None
     }
     d.think(mut b, reef, prey, dt)
-    drift(reef, mut b.body, b.nature().hull, dt)
+    if !b.nature().ashore { drift(reef, mut b.body, b.nature().hull, dt) }
     d.beasts[i] = b
 }
 
