@@ -100,6 +100,15 @@ pub fn Beast.hidden(b: Beast) -> bool {
     }
 }
 
+/// Shows itself if it was hidden, without being provoked.
+fn Beast.find(mut b: Beast) {
+    b.mind = match b.mind {
+        .Lingcod(doing) => .Lingcod(doing)
+        .Cabezon(c) => .Cabezon(c.found())
+        .Sealion(doing) => .Sealion(doing)
+    }
+}
+
 /// Drops what it is doing and turns for home.
 fn Beast.break_off(mut b: Beast) {
     b.mind = match b.mind {

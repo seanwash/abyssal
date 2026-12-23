@@ -61,7 +61,7 @@ test "rolls keep the odds luck gives them, and every line stays in its range" {
             assert lines.len() == (if p.tier() == Tier.Rare { 4u64 } else { 2 })
             for i in 0..lines.len() {
                 let facts = lines[i].stat.facts()
-                assert lines[i].amount >= facts.low && lines[i].amount <= facts.high && !lines[i].stat.waits()
+                assert lines[i].amount >= facts.low && lines[i].amount <= facts.high
                 for k in 0..i { assert lines[k].stat != lines[i].stat }
             }
         }
@@ -74,7 +74,7 @@ test "a party finds every named piece once before any comes twice" {
     let rng = Rng.new(4)
     let owned: [bool; 9] = [false; 9]
     let found: u64 = 0
-    while found < 6 {
+    while found < 7 {
         if roll(mut rng, 9.0, true, owned).title is .Named { power } {
             assert !owned[power.tag()]
             owned[power.tag()] = true
@@ -413,6 +413,19 @@ test "Octopus's Reach bags and buddy-breathes from half as far again" {
     assert d.haul[k].lot == Lot.Lying
 }
 
+test "Octopus's Reach stretches how far a medic shares air" {
+    let reef = Reef.cannery_row()
+    for (far, plain, longer) in [(3.3f64, true, true), (5.0, false, true), (5.2, false, false)] {
+        for worn in [false, true] {
+            let d = afloat(reef, 6.0, far)
+            d.divers[0].kit = .Some(.Medic)
+            d.divers[1].air = 20.0
+            if worn { d.dress(0, named(7, .Octopus)) }
+            assert (d.target(0) is .Share { .. }) == (if worn { longer } else { plain })
+        }
+    }
+}
+
 /// Whether an animal bites diver 0 within half a minute of their waiting where they are.
 fn Dive.gets_at(mut d: Dive, reef: Reef) -> bool {
     let body = d.divers[0].body
@@ -454,6 +467,8 @@ test "wherever Octopus's Reach carries a song to the lingcod, it still bites who
     for far in [7.5f64, 8.8, 10.2] { for turn in 0..10 { for up in [0.3f64, 2.7, 5.1] {
         let d = evening(reef)
         d.divers[1].aboard = true
+        // A harpoon would turn its strikes aside.
+        d.divers[0].kit = .None
         let (s, c) = std.f64.sin_cos(turn.to_f64() * 0.6283)
         let at = d.beasts[LING].body.at.plus(P3 { x: c * far, y: up, z: s * far })
         d.divers[0].body = Body { at, vel: P3.ZERO, yaw: 0.0 }

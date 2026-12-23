@@ -37,10 +37,8 @@ fn Stat.facts(s: Stat) -> StatFacts {
     }
 }
 
-/// Whether nothing reads it yet: the harpoon and sonar come with the kits. None is found until then.
-fn Stat.waits(s: Stat) -> bool { s is .Reload || s is .Harpoon || s is .Ping }
-/// The same for powers: one is for sonar, and one for plating, which only a drone has.
-fn Power.waits(p: Power) -> bool { p is .Dolphin || p is .Oystercatcher }
+/// Whether nothing reads it yet: plating is something only a drone has. It is not found until then.
+fn Power.waits(p: Power) -> bool { p is .Oystercatcher }
 /// Whether only calming its own animal gives it, and never chance.
 fn Power.given(p: Power) -> bool { p is .Octopus }
 
@@ -226,8 +224,7 @@ fn roll(mut rng: Rng, luck: f64, fine: bool, owned: [bool; 9]) -> Piece {
     let facts = slot.facts()
     let p = Piece { slot, make: rng.below(3), title: if r < most { .Rare { first: rng.below(12), second: rng.below(12) } } else { .Tuned } }
     p.with(rng.perk(facts.main))
-    let left: Vec<Stat> = []
-    for s in facts.extra { if !s.waits() { left.push(s) } }
+    let left = facts.extra.clone()
     for _i in 0..(if p.title is .Tuned { 1u64 } else { 3 }) {
         let stat = left[rng.below(left.len())]
         p.with(rng.perk(stat))

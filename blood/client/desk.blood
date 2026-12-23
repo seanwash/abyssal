@@ -6,7 +6,7 @@ namespace client
 /// A page of the station's screen. To add one, give it a line here; the compiler then asks for its
 /// key in `Page.tab`, what its keys do in `Desk.press`, and its picture in `Hud.draw_station`. Keep
 /// what it remembers in a field of `Desk`.
-@derive(Copy, Eq, std.Enum) pub enum Page { Shelf, Locker, Board }
+@derive(Copy, Eq, std.Enum) pub enum Page { Shelf, Kit, Locker, Board }
 
 /// The key that opens a page and closes it again, and what the screen calls it.
 pub struct Tab { pub code: str, pub words: str }
@@ -15,6 +15,7 @@ pub struct Tab { pub code: str, pub words: str }
 pub fn Page.tab(p: Page) -> Option<Tab> {
     match p {
         .Shelf => .None
+        .Kit => .Some(Tab { code: "KeyE", words: "[E] Your kit" })
         .Locker => .Some(Tab { code: "KeyG", words: "[G] Gear locker" })
         .Board => .Some(Tab { code: "KeyC", words: "[C] Case board" })
     }
@@ -48,11 +49,11 @@ pub fn Desk.climbed_out(mut k: Desk, s: rules.Shelf, you: bool) {
 /// Seconds before find `i` of the trip is written in.
 fn written(i: u64) -> f32 { 0.45 + i.to_f32() * 0.35 }
 
-/// Whether the action key belongs to the open page instead of diving.
-pub fn Desk.keeps_act(k: Desk) -> bool { k.page != Page.Shelf }
+/// Whether the action key belongs to the open page instead of diving. The kit page lets it dive.
+pub fn Desk.keeps_act(k: Desk) -> bool { k.page != Page.Shelf && k.page != Page.Kit }
 
 /// A key went down. A page's key opens and closes it, and every other key goes to the open page.
-pub fn Desk.press(mut k: Desk, s: rules.Shelf, code: str) -> Press {
+pub fn Desk.press(mut k: Desk, d: rules.Dive, me: u64, s: rules.Shelf, code: str) -> Press {
     for p in Page.values() {
         if p.tab() is .Some(t) && t.code == code {
             k.page = if k.page == p { Page.Shelf } else { p }
@@ -67,6 +68,7 @@ pub fn Desk.press(mut k: Desk, s: rules.Shelf, code: str) -> Press {
     }
     match k.page {
         .Shelf => k.press_shelf(s, code)
+        .Kit => k.press_kit(d, me, code)
         .Locker => k.gear.press(s, code)
         .Board => k.press_board(s, code)
     }
@@ -167,7 +169,7 @@ fn Hud.trip(mut h: Hud, s: rules.Shelf, k: Desk, x: f32, y: f32) {
 }
 
 /// The shelf's page: the last trip, the shelf, the chosen find's note, and the way back into the water.
-fn Hud.shelf_page(mut h: Hud, d: rules.Dive, s: rules.Shelf, k: Desk, x: f32) {
+fn Hud.shelf_page(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, x: f32) {
     let foot = h.h - 38.0
     let note = foot - 62.0
     h.trip(s, k, x, 172.0)
@@ -179,7 +181,7 @@ fn Hud.shelf_page(mut h: Hud, d: rules.Dive, s: rules.Shelf, k: Desk, x: f32) {
         if s.entries.len() > 1 { h.left("[A] [D] read the shelf", x, note, Set { size: 15.0, face: Face.Italic, ink: SOFT }) }
         h.left("First logged on trip ${e.trip}, by ${whose(e)}", x, note + 21.0, Set { size: 15.0, face: Face.Italic, ink: SOFT })
     }
-    let _ = h.middle(if d.evening_waits().is_none() { "[Space] Dive again    [R] Begin a new evening" } else { "[Space] Dive" }, h.w / 2.0, foot, Set { size: 20.0 })
+    let _ = h.middle(if d.evening_waits().is_none() { "[Space] Dive again    [R] Begin a new evening" } else { "[Space] Dive · ${kit_name(d.divers[me])}" }, h.w / 2.0, foot, Set { size: 20.0 })
 }
 
 /// Draws the station in place of the dive's own plate. `party` says whether there is a server to keep the log.
@@ -201,8 +203,9 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
     match k.page {
         .Shelf => {
             h.right(board_news(d, me, s), x + 1010.0, 145.0, Set { size: 15.0, face: Face.Italic, ink: GOLD })
-            h.shelf_page(d, s, k, x)
+            h.shelf_page(d, me, s, k, x)
         }
+        .Kit => h.kit_page(d, me, k.open, x)
         .Locker => h.locker_page(s, k.gear, x)
         .Board => h.board_page(d, me, s, k.board, x)
     }

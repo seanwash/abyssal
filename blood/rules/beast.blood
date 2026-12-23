@@ -124,7 +124,7 @@ fn Dive.live(mut d: Dive, i: u64, reef: Reef, dt: f64) {
     let b = d.beasts[i]
     let listening = b.song.listening > 0.0
     b.song.step(b.notes(), b.busy() || b.calm || b.hidden(), dt)
-    if !b.calm && !b.kept && !listening { b.meter = std.f64.max(0.0, b.meter - b.nature().forgets * dt) }
+    if !b.calm && !b.kept && !listening && !d.tended(b) { b.meter = std.f64.max(0.0, b.meter - b.nature().forgets * dt) }
     b.cooldown = std.f64.max(0.0, b.cooldown - dt)
     for k in 0u64..2 { b.sang[k] = std.f64.max(0.0, b.sang[k] - dt) }
     b.prey = if b.calm { .None } else { choose_prey(b, d.divers) }
@@ -204,7 +204,7 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     let right = beat == notes[at].beat
     d.events.push(Event.Played { beast: i, by, note: at, right })
     if !right {
-        b.meter = std.f64.max(0.0, b.meter - (if hums { WRONG / 2.0 } else { WRONG }))
+        if !d.tended(b) { b.meter = std.f64.max(0.0, b.meter - (if hums { WRONG / 2.0 } else { WRONG })) }
         d.beasts[i] = b
         return
     }
