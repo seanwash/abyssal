@@ -1,0 +1,88 @@
+/// What a diver singing to the lingcod can count on, and what they cannot get away with.
+namespace rules
+
+const LING: u64 = 0
+
+/// Holds the divers where they are for `seconds`, with diver 0 giving back each note it can.
+/// Returns the notes that counted and the bites each took.
+fn Dive.sing_from(mut d: Dive, reef: Reef, seconds: f64) -> (u64, [u64; 2]) {
+    let held = [d.divers[0].body, d.divers[1].body]
+    let notes: u64 = 0
+    let bites: [u64; 2] = [0, 0]
+    for step in 0..(seconds / DT).to_u64() {
+        for i in 0u64..2 {
+            d.divers[i].body = held[i]
+            d.divers[i].air = AIR_MAX
+        }
+        let l = d.beasts[LING]
+        d.divers[0].stroke = Stroke { beat: if step % 20 == 0 { l.notes()[l.song.answered].beat } else { Beat.Rest } }
+        d.fight(reef, DT)
+        for e in d.events {
+            if e is .Played { beast: 0, .. } { notes += 1 }
+            if e is .Bite { who } { bites[who] += 1 }
+        }
+    }
+    (notes, bites)
+}
+
+/// Diver 0 alone, `u` east and `v` north of the nest and `up` above it.
+fn by_the_lingcod(reef: Reef, u: f64, v: f64, up: f64) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    d.join(reef, 0)
+    let y = d.beasts[LING].home.y + up
+    d.divers[0].body.at = uv(LINGCOD_NEST.u + u, LINGCOD_NEST.v + v).at_height(y)
+    d
+}
+
+test "no lone diver calms the lingcod unbitten from far off, from above or from behind its den" {
+    let reef = Reef.cannery_row()
+    let heard: u64 = 0
+    for up in [0.6f64, 2.5, 4.5, 5.8, 7.5] {
+        for v in [-6.8f64, -3.0, 0.0, 5.5, 7.0] {
+            for u in [-6.8f64, -2.0, 1.5, 6.0] {
+                let d = by_the_lingcod(reef, u, v, up)
+                collide(reef, mut d.divers[0].body, DIVER, d.divers[0].body.at)
+                let (notes, bites) = d.sing_from(reef, 14.0)
+                if notes == 0 { continue }
+                heard += 1
+                assert bites[0] > 0
+            }
+        }
+    }
+    assert heard > 30
+}
+
+test "the lingcod does not hear a diver too high for it, or one behind its den" {
+    let reef = Reef.cannery_row()
+    assert by_the_lingcod(reef, 0.0, -2.0, 4.0).target(0) is .Calm { .. }
+    assert by_the_lingcod(reef, 0.0, -2.0, 7.0).target(0) is .Nothing
+    let behind = by_the_lingcod(reef, 1.0, 5.6, 0.5)
+    assert behind.away(0, behind.beasts[LING]) < LINGCOD.earshot
+    assert behind.target(0) is .Nothing
+}
+
+test "it leaves a distant diver who is silent, and goes home from one who stops singing" {
+    let reef = Reef.cannery_row()
+    let quiet = by_the_lingcod(reef, 0.0, -7.0, 1.0)
+    for _i in 0..300 { quiet.fight(reef, DT) }
+    assert quiet.beasts[LING].prey.is_none()
+    let d = by_the_lingcod(reef, 0.0, -7.0, 1.0)
+    let _ = d.sing_from(reef, 1.5)
+    assert d.beasts[LING].prey == .Some(0)
+    d.divers[0].stroke = Stroke {}
+    d.divers[0].body.at = uv(LINGCOD_NEST.u, LINGCOD_NEST.v - 16.0).at_height(-6.0)
+    for _i in 0..300 { d.fight(reef, DT) }
+    assert d.beasts[LING].prey.is_none()
+    assert d.beasts[LING].body.at.dist(d.beasts[LING].home) < 3.0
+}
+
+test "one diver by the nest draws it while the other sings from farther off" {
+    let reef = Reef.cannery_row()
+    let d = by_the_lingcod(reef, 0.0, -6.8, 1.0)
+    d.join(reef, 1)
+    d.divers[1].body.at = uv(LINGCOD_NEST.u + 0.5, LINGCOD_NEST.v - 3.0).at_height(d.beasts[LING].home.y + 0.8)
+    let (notes, bites) = d.sing_from(reef, 6.0)
+    assert notes > 3
+    assert bites[0] == 0
+    assert bites[1] > 0
+}

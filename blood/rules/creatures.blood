@@ -64,6 +64,15 @@ fn Beast.leaves(b: Beast) -> Option<Item> {
     }
 }
 
+/// Whether it could get at a diver at `at`. One that does not go for singers hears them anywhere.
+fn Beast.threatens(b: Beast, at: P3) -> bool {
+    match b.mind {
+        .Lingcod(_) => at.y < b.home.y + RISES + 1.0 && at.dist(b.home) < ROAMS
+        .Cabezon(_) => true
+        .Sealion(_) => true
+    }
+}
+
 /// Whether it is too worked up to calm.
 pub fn Beast.busy(b: Beast) -> bool {
     match b.mind {

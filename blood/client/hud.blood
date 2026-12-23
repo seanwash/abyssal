@@ -197,6 +197,7 @@ fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
         if near.learned { return ("Play its song back with [Space]", false) }
         return (if b.notes()[b.song.answered].beat == rules.Beat.Long { "Hold [Space] until the bar fills" } else { "Tap [Space] for the dot" }, false)
     }
+    if d.away(me, b) < b.nature().earshot && d.walled_off(me, b) { return ("A rock is between you: swim closer to calm it", false) }
     let to = b.body.at.less(d.divers[me].body.at)
     if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < b.nature().earshot {
         return (if to.y < 0.0 { "Sink [J] to its depth to calm it" } else { "Rise [K] to its depth to calm it" }, false)

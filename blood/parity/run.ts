@@ -77,7 +77,8 @@ worst(
 );
 
 /**
- * The same fight in both: two divers wander round the nest on random paths, taking turns to hold
+ * The same fight in both, with nobody singing: only here does the lingcod go for a singer beyond its
+ * notice. Two divers wander round the nest on random paths, taking turns to hold
  * the action key, and after each step the lingcod and both divers' air must agree. The key calms the
  * lingcod only in TypeScript, so a fight ends there, and Blood takes its cooldown, which calm sets.
  */
