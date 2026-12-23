@@ -148,20 +148,24 @@ pub fn lingcod_words() -> Words {
     }
 }
 
-/// A hum low in its chest, and a growl as it coils.
+/// A hum low in its chest, and a growl as it coils, with a low rumble first when it coils for long.
 pub fn lingcod_voice() -> Voice needs { Speaker } {
     let hum = Swell { attack: 0.05, hold: 0.14, fade: 14.0 }
     let hum_short = Tape.new(0.45)
     hum_short.tone(0.0, 0.45, note(0.0), note(0.0), 0.34, 0.9, 0.006, hum)
     let hum_long = Tape.new(1.1)
     hum_long.tone(0.0, 1.1, note(0.0), note(0.0), 0.34, 0.9, 0.010, Swell { hold: 0.66, fade: 9.0, ..hum })
-    let coil = Tape.new(0.6)
-    coil.tone(0.0, 0.58, 52.0, 118.0, 0.34, 1.4, 0.05, Swell { attack: 0.30, hold: 0.55, fade: 20.0 })
-    coil.hiss(0.0, 0.58, 0.02, 0.10, 0.9, 1.0)
+    let lead = rules.LINGERS
+    let coil = Tape.new(lead + 0.6)
+    coil.tone(0.0, lead, 44.0, 56.0, 0.26, 1.4, 0.05, Swell { attack: 0.08, hold: lead - 0.02, fade: 20.0 })
+    coil.hiss(0.0, lead, 0.02, 0.08, 0.5, 1.0)
+    coil.tone(lead, 0.58, 52.0, 118.0, 0.34, 1.4, 0.05, Swell { attack: 0.30, hold: 0.55, fade: 20.0 })
+    coil.hiss(lead, 0.58, 0.02, 0.10, 0.9, 1.0)
     Voice {
         hum_short: Speaker.load(hum_short.s, false)
         hum_long: Speaker.load(hum_long.s, false)
         winding: Speaker.load(coil.s, false)
+        lead
         calmed: Speaker.load(whole_song(rules.lingcod_song()), false)
     }
 }

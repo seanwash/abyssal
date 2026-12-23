@@ -86,3 +86,41 @@ test "one diver by the nest draws it while the other sings from farther off" {
     assert bites[0] == 0
     assert bites[1] > 0
 }
+
+/// How long it coils before each of its first `strikes` lunges at diver 0, held by the nest.
+fn Dive.coils(mut d: Dive, reef: Reef, strikes: u64) -> Vec<f64> {
+    let held = d.divers[0].body
+    let coils: Vec<f64> = []
+    let since: f64 = 0.0
+    for _i in 0..3000 {
+        d.divers[0].body = held
+        d.divers[0].air = AIR_MAX
+        d.fight(reef, DT)
+        if d.beasts[LING].mind is .Lingcod(.Coil { .. }) { since += DT } else if since > 0.0 {
+            coils.push(since)
+            since = 0.0
+            if coils.len() == strikes { break }
+        }
+    }
+    coils
+}
+
+test "it coils longer for a diver who comes not knowing its song, less so each time, and never for one who does" {
+    let reef = Reef.cannery_row()
+    for knows in [false, true] {
+        let log = Log.new()
+        if knows { log.learn("sam", "lingcod") }
+        let d = Dive.new(reef, move log)
+        d.seat(reef, 0, "sam")
+        d.divers[0].aboard = false
+        d.divers[0].body.at = uv(LINGCOD_NEST.u, LINGCOD_NEST.v - 2.5).at_height(d.beasts[LING].home.y + 0.8)
+        let coils = d.coils(reef, 4)
+        assert coils.len() == 4
+        if knows {
+            for c in coils { assert c < 0.65 }
+        } else {
+            assert coils[0] > 1.2
+            for i in 1..4 { assert coils[i] < coils[i - 1] && coils[i] > 0.65 }
+        }
+    }
+}

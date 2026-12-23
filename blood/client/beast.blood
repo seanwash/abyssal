@@ -40,6 +40,9 @@ pub fn Health.glow(h: Health, flare: f32) -> math.Vec3 {
     pub hum_long: u32
     /// Its strike winding up, or its seizure.
     pub winding: u32
+    /// Seconds of that sound before the wind-up as it usually is. A longer wind-up starts that much
+    /// earlier in the sound, so the end of the sound is always the strike.
+    pub lead: f64 = 0.0
     /// Its song played whole, for when it is calmed for good.
     pub calmed: u32
     /// Metres its voice carries.
@@ -96,8 +99,10 @@ pub fn Creature.sing(mut c: Creature, b: rules.Beast, loud: f32, side: f32) need
     }
     c.humming = now
     let winding = winding_up(b)
-    if winding && !c.winding { Speaker.play(c.voice.winding, loud, 1.0, side) }
-    c.winding = winding
+    if winding is .Some(longer) {
+        if !c.winding { Speaker.play_from(c.voice.winding, loud, side, std.f64.max(0.0, c.voice.lead - longer).to_f32()) }
+    }
+    c.winding = winding.is_some()
 }
 
 /// Whether it has just come out of hiding.

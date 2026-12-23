@@ -121,7 +121,10 @@ pub fn Dive.seat(mut d: Dive, reef: Reef, i: u64, who: str) {
     d.join(reef, i)
     d.divers[i].aboard = d.log.trips > 0
     if !d.divers[i].aboard { d.uncover(reef, i) }
-    for b in mut d.beasts { b.known[i] = d.log.knows(who, b.kind()) }
+    for b in mut d.beasts {
+        b.known[i] = d.log.knows(who, b.kind())
+        b.green[i] = !b.known[i]
+    }
 }
 
 /// Diver `i` is gone, and what they had not logged goes back.
