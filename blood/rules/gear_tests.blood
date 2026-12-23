@@ -342,3 +342,19 @@ test "a family of finds gives both divers its boon" {
         assert near(d.divers[i].pace(), 1.05, 1.0e-9)
     }
 }
+
+test "a comparison tells the bad side of a piece, on the way in and on the way out" {
+    let plain = a_piece(1, .Tank, .Tuned, [Perk { stat: .Air, amount: 12 }]).build()
+    let seal = named(2, .ElephantSeal).build()
+    let bad = [s.words.clone() for s in seal.swings(plain) if !s.good]
+    assert bad.len() == 2 && bad[0] == "2% more air used" && bad[1] == "the surface refills you half as fast"
+    let back = plain.swings(seal)
+    assert back.any({ s => s.good && s.words == "the surface refills you twice as fast" })
+    assert back.any({ s => !s.good && s.words == "100% more extra air used by depth" })
+    // A power that goes is a loss, and one that costs its wearer something says so.
+    for (power, costs) in [(Power.Mola, false), (Power.Killdeer, true), (Power.Siphonophore, true), (Power.Otter, true), (Power.Midshipman, false)] {
+        let b = named(3, power).build()
+        assert b.swings(Build {}).any({ s => !s.good }) == costs
+        assert Build {}.swings(b).any({ s => !s.good })
+    }
+}

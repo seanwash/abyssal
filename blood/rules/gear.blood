@@ -63,7 +63,20 @@ fn Slot.facts(s: Slot) -> SlotFacts {
     }
 }
 
-pub struct PowerFacts { pub name: str, slot: Slot, perks: Vec<Perk>, pub power: str, pub note: str }
+/// What a power costs its wearer, and what taking it off gives back.
+struct Toll { on: str, off: str }
+
+pub struct PowerFacts {
+    pub name: str
+    slot: Slot
+    perks: Vec<Perk>
+    /// All it does, good and bad.
+    pub power: str
+    pub note: str
+    /// What a diver loses by taking it off, unless its lines say so already.
+    lost: str = ""
+    toll: Option<Toll> = Option<Toll>.None
+}
 
 pub fn Power.facts(p: Power) -> PowerFacts {
     match p {
@@ -71,31 +84,39 @@ pub fn Power.facts(p: Power) -> PowerFacts {
             name: "Elephant Seal’s Breath", slot: .Tank, perks: [Perk { stat: .Air, amount: 10 }]
             power: "Depth costs you no extra air. The surface refills you half as fast."
             note: "Northern elephant seals dive deeper than a kilometre and a half, with only two or three minutes at the surface between dives."
+            toll: .Some(Toll { on: "the surface refills you half as fast", off: "the surface refills you twice as fast" })
         }
         .Siphonophore => PowerFacts {
             name: "Siphonophore’s Thread", slot: .Tank, perks: [Perk { stat: .Air, amount: 8 }, Perk { stat: .Aura, amount: 12 }]
             power: "While your buddy is near, your air and theirs even out."
             note: "A siphonophore is a colony strung along one stem. What some of its members catch feeds them all."
+            lost: "your air and your buddy’s no longer even out"
+            toll: .Some(Toll { on: "a nearby buddy with less air draws on yours", off: "no buddy draws on your air" })
         }
         .Killdeer => PowerFacts {
             name: "Killdeer’s Feint", slot: .Fins, perks: [Perk { stat: .Swim, amount: 6 }, Perk { stat: .Guard, amount: 10 }]
             power: "Animals and machines go for you before your buddy, and their hits cost you a third less."
             note: "A killdeer drags a wing as if it were broken, to lead danger away from its nest."
+            lost: "hits cost you half as much again"
+            toll: .Some(Toll { on: "animals and machines go for you first", off: "animals and machines stop going for you first" })
         }
         .Mola => PowerFacts {
             name: "Mola’s Bask", slot: .Fins, perks: [Perk { stat: .Swim, amount: 5 }]
             power: "Surfacing fills your tank at once. Back below, you swim a quarter faster for 12 seconds."
             note: "Ocean sunfish lie at the surface to warm up again between dives into cold water."
+            lost: "no instant fill or burst of speed from surfacing"
         }
         .Midshipman => PowerFacts {
             name: "Midshipman’s Hum", slot: .Lamp, perks: [Perk { stat: .Light, amount: 12 }, Perk { stat: .Calm, amount: 12 }]
             power: "An animal you have been calming never slips back while it waits, and a wrong note costs half as much."
             note: "The plainfin midshipman wears rows of small lights. The male can hum for an hour at a stretch, and guards the eggs until they hatch."
+            lost: "calm slips back, and wrong notes cost double"
         }
         .Dolphin => PowerFacts {
             name: "Dolphin’s Melon", slot: .Lamp, perks: [Perk { stat: .Light, amount: 10 }, Perk { stat: .Ping, amount: 20 }]
             power: "Your sonar pings soothe every sick animal they reach. You still finish calming it by hand."
             note: "A dolphin’s clicks leave through its melon, the fatty forehead that helps shape them into a beam."
+            lost: "your pings no longer soothe animals"
         }
         .Otter => PowerFacts {
             name: "Otter’s Pocket", slot: .Rig, perks: [Perk { stat: .Bag, amount: 3 }, Perk { stat: .Air, amount: -10 }]
@@ -106,6 +127,7 @@ pub fn Power.facts(p: Power) -> PowerFacts {
             name: "Oystercatcher’s Chisel", slot: .Rig, perks: [Perk { stat: .Guard, amount: 12 }, Perk { stat: .Harpoon, amount: 15 }]
             power: "Your harpoon goes through plating from any side."
             note: "The black oystercatcher works the rocks at low tide, prying mussels open and knocking limpets loose with a bill like a chisel."
+            lost: "plating stops your harpoon again"
         }
     }
 }
@@ -236,12 +258,22 @@ pub fn Build.has(b: Build, p: Power) -> bool { b.powers[p.tag()] }
 pub fn Build.room(b: Build) -> u64 { BAG + std.num.max(b.sums[Stat.Bag.tag()], 0).to_u64() }
 /// How much of a stat this build feels: the seal's tank spares all of the extra air that depth uses.
 fn Build.felt_of(b: Build, s: Stat) -> i32 { if s is .Depth && b.has(.ElephantSeal) { 100 } else { b.sums[s.tag()] } }
-/// The lines this build has and `from` lacks, or has less or more of.
-pub fn Build.change(b: Build, from: Build) -> Vec<Perk> {
-    let out: Vec<Perk> = []
+/// One thing a change of gear does for its diver, or costs them.
+pub struct Swing { pub words: str, pub good: bool }
+
+/// All that changing from the gear of `from` to this would gain and lose.
+pub fn Build.swings(b: Build, from: Build) -> Vec<Swing> {
+    let out: Vec<Swing> = []
     for stat in Stat.values() {
         let amount = b.felt_of(stat) - from.felt_of(stat)
-        if amount != 0 { out.push(Perk { stat, amount }) }
+        if amount != 0 { out.push(Swing { words: Perk { stat, amount }.words(), good: amount > 0 }) }
+    }
+    for p in Power.values() {
+        let on = b.has(p)
+        if on == from.has(p) { continue }
+        let facts = p.facts()
+        if facts.toll is .Some(t) { out.push(Swing { words: if on { t.on } else { t.off }, good: !on }) }
+        if !on && facts.lost.len() > 0 { out.push(Swing { words: facts.lost, good: false }) }
     }
     out
 }

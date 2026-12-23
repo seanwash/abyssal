@@ -110,8 +110,11 @@ pub fn Shafts.draw(s: Shafts) needs { Gpu } {
     Gpu.draw(s.mesh, (s.data.len() / 8).to_u32())
 }
 
-/// Which piece the locker's page is on, and whether the next press gives it away.
-@derive(Copy) pub struct Browse { id: u16 = 0, sure: bool = false }
+/// Which piece the locker's page is on, and the seconds X has been held to part with it.
+@derive(Copy) pub struct Browse { id: u16 = 0, parting: Option<f32> = Option<f32>.None }
+
+/// Seconds X is held to part with a piece for good: longer for a named one.
+fn parting_time(t: rules.Tier) -> f32 { if t == rules.Tier.Named { 2.0 } else { 0.8 } }
 
 const ACROSS: u64 = 3
 
@@ -146,24 +149,18 @@ pub fn Browse.show_new(mut b: Browse, s: rules.Shelf) {
     for tier in [rules.Tier.Tuned, rules.Tier.Rare, rules.Tier.Named] { for p in new_gear(s) { if p.tier() == tier { b = Browse { id: p.id } } } }
 }
 
-/// The locker's keys: the swim keys choose, Space wears or takes off, and X twice gives away. It
+/// The locker's keys: the swim keys choose, Space wears or takes off, and holding X parts with it. It
 /// keeps every other key too, so nothing else opens or happens while it is up.
 pub fn Browse.press(mut b: Browse, s: rules.Shelf, code: str) -> Press {
     let all = in_order(s.gear)
     if all.len() == 0 { return .Taken }
     let at = b.at(all)
     let h = all[at]
-    let sure = b.sure
     b = Browse { id: h.piece.id }
     if code == "Space" { return .Chose { choice: .Wear { piece: h.piece.id } } }
     if code == "KeyX" {
-        if h.by != rules.Holder.Nobody { return .Taken }
-        if !sure {
-            b.sure = true
-            return .Taken
-        }
-        b.id = all[if at + 1 < all.len() { at + 1 } else if at > 0 { at - 1 } else { 0 }].piece.id
-        return .Chose { choice: .GiveAway { piece: h.piece.id } }
+        if h.by == rules.Holder.Nobody { b.parting = .Some(0.0) }
+        return .Taken
     }
     let to = at
     if code == "KeyD" || code == "ArrowRight" { to += 1 }
@@ -172,6 +169,24 @@ pub fn Browse.press(mut b: Browse, s: rules.Shelf, code: str) -> Press {
     if (code == "KeyW" || code == "ArrowUp") && at >= ACROSS { to -= ACROSS }
     b.id = all[std.num.min(to, all.len() - 1)].piece.id
     .Taken
+}
+
+/// Fills the hold on X by `dt` while it is `down`. Returns the choice to part with the piece once it
+/// is full. Letting go, or anything that takes the piece out of reach, empties it.
+pub fn Browse.hold(mut b: Browse, s: rules.Shelf, down: bool, dt: f32) -> Option<rules.Choice> {
+    let .Some(held) = b.parting else { return .None }
+    b.parting = .None
+    let all = in_order(s.gear)
+    if !down || all.len() == 0 { return .None }
+    let at = b.at(all)
+    let h = all[at]
+    if h.piece.id != b.id || h.by != rules.Holder.Nobody { return .None }
+    if held + dt < parting_time(h.piece.tier()) {
+        b.parting = .Some(held + dt)
+        return .None
+    }
+    b.id = all[if at + 1 < all.len() { at + 1 } else if at > 0 { at - 1 } else { 0 }].piece.id
+    .Some(.GiveAway { piece: h.piece.id })
 }
 
 /// A small heading. Returns the line under it.
@@ -218,15 +233,12 @@ fn Hud.piece_card(mut h: Hud, p: rules.Hung, worn: Option<rules.Piece>, x: f32, 
     let after = if mine { rules.Build {} } else { piece.build() }
     // Gains first.
     for good in [true, false] {
-        for line in after.change(before) {
-            if line.amount > 0 != good { continue }
-            h.left(line.words(), x + 16.0, y, Set { size: 16.0, ink: if good { GAIN } else { ALARM } })
+        for swing in after.swings(before) {
+            if swing.good != good { continue }
+            h.left(swing.words, x + 16.0, y, Set { size: 16.0, ink: if good { GAIN } else { ALARM } })
             h.shape(x, y - 9.0, 8.0, 8.0, Shape.Diamond, if good { GAIN } else { ALARM })
             y += 20.0
         }
-    }
-    if worn is .Some(w) && w.title is .Named { power } {
-        let _ = h.wrapped("You would lose: ${power.facts().power}", x, y + 4.0, width, 18.0, Set { size: 15.0, face: Face.Italic, ink: ALARM })
     }
 }
 const GAIN: Ink = Ink { r: 0.52, g: 0.80, b: 0.62, a: 1.0 }
@@ -246,7 +258,8 @@ fn Hud.families(mut h: Hud, s: rules.Shelf, x: f32, top: f32) {
 }
 
 /// The locker's page: what you wear, every piece the party has, and what the chosen one would do.
-pub fn Hud.locker_page(mut h: Hud, s: rules.Shelf, b: Browse, x: f32) {
+/// `alone` is with no buddy to give a piece away to.
+pub fn Hud.locker_page(mut h: Hud, s: rules.Shelf, b: Browse, x: f32, alone: bool) {
     let foot = h.h - 38.0
     let all = in_order(s.gear)
     let at = b.at(all)
@@ -288,6 +301,17 @@ pub fn Hud.locker_page(mut h: Hud, s: rules.Shelf, b: Browse, x: f32) {
     h.fill(x + 618.0, 160.0, 1.0, foot - 24.0 - 176.0, RULE)
     h.piece_card(chosen, worn, x + 642.0, 172.0, 368.0)
     let act = match chosen.by { .You => "[Space] Take off", .Buddy => "", .Nobody | .Gone => "[Space] Wear" }
-    let give = if chosen.by != rules.Holder.Nobody { "" } else if b.sure { "    [X] again: gone for good" } else { "    [X] Give away" }
-    let _ = h.middle("$act$give", h.w / 2.0, foot, Set { size: 20.0, ink: if b.sure { ALARM } else { PAPER } })
+    if chosen.by != rules.Holder.Nobody {
+        let _ = h.middle(act, h.w / 2.0, foot, Set { size: 20.0 })
+        return
+    }
+    // The hold fills behind its own words, well away from Wear.
+    let part = if b.parting.is_some() { "[X] Going for good" } else if alone { "Hold [X] to scrap" } else { "Hold [X] to give away" }
+    h.right(act, h.w / 2.0 - 50.0, foot, Set { size: 20.0 })
+    let left = h.w / 2.0 + 50.0
+    if b.parting is .Some(held) {
+        h.fill(left - 10.0, foot - 19.0, 190.0, 27.0, ALARM.fade(0.15))
+        h.fill(left - 10.0, foot - 19.0, 190.0 * std.f32.min(held / parting_time(chosen.piece.tier()), 1.0), 27.0, ALARM.fade(0.6))
+    }
+    let _ = h.left(part, left, foot, Set { size: 20.0, ink: if b.parting.is_some() { PAPER } else { SOFT } })
 }

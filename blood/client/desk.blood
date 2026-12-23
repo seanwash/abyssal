@@ -72,6 +72,11 @@ fn Desk.press_shelf(mut k: Desk, s: rules.Shelf, code: str) -> Press {
     .Taken
 }
 
+/// What holding X on the locker's page comes to in `dt`.
+pub fn Desk.hold(mut k: Desk, s: rules.Shelf, down: bool, dt: f32) -> Option<rules.Choice> {
+    k.gear.hold(s, down && k.page == Page.Locker, dt)
+}
+
 /// Moves the screen on. Returns whether a find was just written in.
 pub fn Desk.step(mut k: Desk, s: rules.Shelf, dt: f32) -> bool {
     k.open += dt
@@ -185,7 +190,7 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
     h.right(tabs, x + 1010.0, 125.0, Set { size: 16.0, face: Face.Italic })
     match k.page {
         .Shelf => h.shelf_page(d, s, k, x)
-        .Locker => h.locker_page(s, k.gear, x)
+        .Locker => h.locker_page(s, k.gear, x, !d.divers[1 - me].here)
     }
 
     let foot = h.h - 38.0

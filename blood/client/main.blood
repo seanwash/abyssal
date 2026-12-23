@@ -242,6 +242,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
         }
     }
     if g.dive.divers[g.me].aboard {
+        if g.desk.hold(g.shelf, g.keys.part, dt) is .Some(choice) { g.choose(choice) }
         if g.desk.step(g.shelf, dt) { Speaker.play(g.voices.logged, 0.9, 1.0, 0.0) }
     } else {
         g.desk = Desk {}
