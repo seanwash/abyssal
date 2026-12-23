@@ -1,9 +1,11 @@
 /// What each kit does for a diver, and who may carry it.
 namespace rules
 
-/// A party in the water, diver 0 with `kit` and diver 1 with `other`, both far from anything.
+/// A party in the water, diver 0 with `kit` and diver 1 with `other`, both far from anything. The
+/// tide has no gear out: where it lies is chance, and the key would bag it.
 fn party(reef: Reef, kit: Kit, other: Kit) -> Dive {
     let d = evening(reef)
+    for l in mut d.haul { if l.of_tide() { l.lot = .Away } }
     d.divers[0].kit = .Some(kit)
     d.divers[1].kit = .Some(other)
     for i in 0u64..2 { d.divers[i].body.at = uv(-34.0 + i.to_f64() * 20.0, 15.0).at_height(-3.0) }
