@@ -130,7 +130,7 @@ vec3 veil(vec3 p) {
 vec3 murk(vec3 c, vec3 p) { return mix(c, veil(p), thick(p)); }
 /// A surface seen through the water. Alpha keeps how clearly, which the finish softens by.
 vec4 seen(vec3 c, vec3 p) { float k = thick(p); return vec4(mix(c, veil(p), k), 1.0 - k); }
-/// Rock and kelp in front of the diver and the lingcod dissolve, so neither is ever hidden.
+/// Rock and kelp in front of the diver and the nearest animal dissolve, so neither is ever hidden.
 float cover(vec3 d, float inner, float outer) {
   float front = dot(d, BACK);
   return front < 0.05 ? 0.0 : 1.0 - smoothstep(inner, outer, length(d - BACK * front));
@@ -301,8 +301,16 @@ in vec3 p, n, base, glow; in float spots;
 void main() {
   vec3 k = normalize(n);
   float rim = pow(1.0 - abs(dot(k, BACK)), 2.5);
-  vec3 paint = mix(base, base * mix(0.35, 1.7, smoothstep(0.35, 0.65, noise(p * 11.0))), spots);
-  vec3 c = light(p, k, paint, 0.0, 0.18) + paint * vec3(0.20, 0.42, 0.38) * rim * 0.9 + glow * (0.10 + rim * 1.25);
+  vec3 paint = mix(base, base * mix(0.35, 1.7, smoothstep(0.35, 0.65, noise(p * 11.0))), min(spots, 1.0));
+  float hid = max(spots - 1.0, 0.0);
+  if (hid > 0.0) {
+    // The reef's own paint, lit as the flat rock round it is, so in a lamp it has no outline.
+    float crag = fbm(p * 1.3), fine = noise(vec3(p.xz * 7.0, 2.0));
+    vec3 flat_on = normalize(mix(k, vec3(0.0, 1.0, 0.0), 0.8 * hid * hid));
+    paint = mix(paint, crust(p, flat_on.y - 0.25, crag, fine), hid);
+    k = bump(p, flat_on, (crag * 0.34 + fine * 0.036) * hid);
+  }
+  vec3 c = light(p, k, paint, 0.0, 0.18 * (1.0 - hid)) + paint * vec3(0.20, 0.42, 0.38) * rim * 0.9 * (1.0 - hid) + glow * (0.10 + rim * 1.25);
   color = vec4(murk(c, p), 1.0);
 }"#
 

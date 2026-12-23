@@ -57,6 +57,13 @@ pub fn Beast.busy(b: Beast) -> bool {
     }
 }
 
+/// Whether it blends into the reef, so that no diver has found it yet. The key and the plate pass over it.
+pub fn Beast.hidden(b: Beast) -> bool {
+    match b.mind {
+        .Lingcod(_) => false
+    }
+}
+
 /// Drops what it is doing and turns for home.
 fn Beast.break_off(mut b: Beast) {
     b.mind = match b.mind {

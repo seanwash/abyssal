@@ -2,7 +2,6 @@
 /// calms it. What one kind does with itself is in its own file, and creatures.blood lists the kinds.
 namespace rules
 
-const CALM_DECAY: f64 = 0.04
 /// How much faster it calms for a diver it is not going for, so one draws it while the other calms.
 const DRAW: f64 = 2.0
 
@@ -11,6 +10,10 @@ const DRAW: f64 = 2.0
     pub hull: Hull
     /// How near its home a diver has to come for it to mind.
     pub notice: f64
+    /// How far its song carries. Height counts half, since it is the hardest distance to judge.
+    pub earshot: f64
+    /// The calm it loses each second that nobody is calming it.
+    pub forgets: f64
 }
 
 @derive(Copy) pub struct Beast {
@@ -96,8 +99,8 @@ fn choose_prey(b: Beast, divers: [Diver; 2]) -> Option<u64> {
 fn Dive.live(mut d: Dive, i: u64, reef: Reef, dt: f64) {
     let b = d.beasts[i]
     let listening = b.song.listening > 0.0
-    b.song.step(b.notes(), b.busy() || b.calm, dt)
-    if !b.calm && !listening { b.meter = std.f64.max(0.0, b.meter - CALM_DECAY * dt) }
+    b.song.step(b.notes(), b.busy() || b.calm || b.hidden(), dt)
+    if !b.calm && !listening { b.meter = std.f64.max(0.0, b.meter - b.nature().forgets * dt) }
     b.cooldown = std.f64.max(0.0, b.cooldown - dt)
     b.prey = if b.calm { .None } else { choose_prey(b, d.divers) }
     let prey: Option<P3> = match b.prey {
