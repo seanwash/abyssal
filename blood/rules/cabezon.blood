@@ -63,6 +63,8 @@ const PAIRS: f64 = 0.6
     heard: u64 = 0
     /// Whether he strikes again if this one misses.
     again: bool = false
+    /// Whether this is his first burst from hiding, which nothing turns aside.
+    burst: bool = false
 }
 
 /// `lurking` until a diver first finds him. One found but not calmed is never lost from sight again.
@@ -124,11 +126,9 @@ fn Dive.stir(d: Dive, l: Beast, c: Cabezon, dt: f64) -> f64 {
         stir += (PRESENCE + KICKING * speed * speed) * dt
     }
     if stir == 0.0 { return -0.25 * dt }
-    let steady = d.tended(l)
-    if steady { stir *= STEADIES }
     if l.song.answered > c.heard { return stir - SOOTHES }
-    // A note just played that took the song no further was a wrong one.
-    if !steady && l.song.listening > LISTENS - dt * 1.5 && l.song.answered == c.heard { stir + JARS } else { stir }
+    // A note just played that took the song no further was a wrong one, which costs nothing near a medic.
+    if !d.tended(l) && l.song.listening > LISTENS - dt * 1.5 && l.song.answered == c.heard { stir + JARS } else { stir }
 }
 
 /// Where diver `i` will be in `soon` seconds if they keep on as they are. One coming at him is met
@@ -154,7 +154,10 @@ fn Dive.cabezon_step(mut d: Dive, mut l: Beast, c: Cabezon, reef: Reef, prey: Op
     match c.doing {
         .Lurk => {
             l.body.at = rest
-            if prey is .Some(at) { if l.body.at.dist(at) < AMBUSH && l.cooldown <= 0.0 { now.doing = .Rear { ready: 0.0, rate: 1.0 / BURST, held: 0.0, aim: at } } }
+            if prey is .Some(at) { if l.body.at.dist(at) < AMBUSH && l.cooldown <= 0.0 {
+                now.doing = .Rear { ready: 0.0, rate: 1.0 / BURST, held: 0.0, aim: at }
+                now.burst = true
+            } }
         }
         .Perch => {
             l.dart(rest, 1.6, 4.0, dt)
@@ -192,13 +195,13 @@ fn Dive.cabezon_step(mut d: Dive, mut l: Beast, c: Cabezon, reef: Reef, prey: Op
             if left > dt {
                 now.doing = .Strike { left: left - dt, bitten: hit }
             } else if hit {
-                now = Cabezon { doing: .Perch, flush: 0.3, again: false, ..c }
+                now = Cabezon { doing: .Perch, flush: 0.3, again: false, burst: false, ..c }
                 l.cooldown = 2.0
             } else if c.again && prey.is_some() {
                 now.doing = .Rear { ready: 0.0, rate: 1.0 / TURNS, held: l.lingers(HOLDS, TIRES), aim: l.body.at }
                 l.strikes += 1
             } else {
-                now = Cabezon { doing: .Spent { left: 1.8 }, flush: 0.35, again: false, ..c }
+                now = Cabezon { doing: .Spent { left: 1.8 }, flush: 0.35, again: false, burst: false, ..c }
             }
         }
         .Spent { left } => {
@@ -256,6 +259,7 @@ fn Cabezon.write(c: Cabezon, mut p: Pen) {
     p.byte(doing)
     p.num(left)
     p.num(c.flush)
+    p.byte(if c.burst { 1 } else { 0 })
     if c.doing is .Rear { held, .. } { p.num(held) }
 }
 
@@ -263,6 +267,7 @@ fn read_cabezon(mut r: std.bytes.Reader, at: P3) -> Option<Cabezon> {
     let doing = r.u8()?
     let left = read_num(mut r)?
     let flush = read_num(mut r)?
+    let burst = r.u8()? == 1
     .Some(Cabezon {
         doing: match doing {
             0 => .Lurk
@@ -273,6 +278,6 @@ fn read_cabezon(mut r: std.bytes.Reader, at: P3) -> Option<Cabezon> {
             5 => .Slip { left }
             _ => return .None
         }
-        flush
+        flush, burst
     })
 }

@@ -109,6 +109,10 @@ fn Beast.find(mut b: Beast) {
     }
 }
 
+/// Whether a harpoon turns its strike aside. An animal that never goes after anyone is busy only
+/// because it is sick.
+fn Beast.turns(b: Beast) -> bool { b.nature().notice > 0.0 && !(b.mind is .Cabezon(c) && c.burst) }
+
 /// Drops what it is doing and turns for home.
 fn Beast.break_off(mut b: Beast) {
     b.mind = match b.mind {
