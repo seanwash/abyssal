@@ -57,6 +57,7 @@ export interface CreatureSnapshot {
   mode: number;
   meter: number;
   charge: number;
+  prey: string;
 }
 
 interface Sample {
@@ -87,6 +88,7 @@ interface RemoteCreature {
   mode: number;
   meter: number;
   charge: number;
+  prey: string;
   samples: Sample[];
 }
 
@@ -118,6 +120,7 @@ interface ServerCreature {
   mode: number;
   meter: number;
   charge: number;
+  prey: string;
 }
 
 interface ServerState {
@@ -525,7 +528,14 @@ export class Net {
   private onCreature(id: string, c: ServerCreature, tick: number) {
     let r = this.creatures.get(id);
     if (!r) {
-      r = { kind: c.kind, mode: 0, meter: 0, charge: 0, samples: [] };
+      r = {
+        kind: c.kind,
+        mode: 0,
+        meter: 0,
+        charge: 0,
+        prey: "",
+        samples: [],
+      };
       this.creatures.set(id, r);
     }
     const last = r.samples.at(-1);
@@ -536,6 +546,7 @@ export class Net {
     r.mode = c.mode;
     r.meter = c.meter;
     r.charge = c.charge;
+    r.prey = c.prey;
     const vx = last ? (c.x - last.x) * TICK_RATE : 0;
     const vy = last ? (c.y - last.y) * TICK_RATE : 0;
     const vz = last ? (c.z - last.z) * TICK_RATE : 0;
@@ -669,6 +680,7 @@ export class Net {
         mode: r.mode,
         meter: r.meter,
         charge: r.charge,
+        prey: r.prey,
       });
     }
     return out;

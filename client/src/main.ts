@@ -43,6 +43,7 @@ import { Net } from "./net";
 import type { CreatureSnapshot, DiverSnapshot, LootSnapshot } from "./net";
 import { SeaNettle } from "./nettle";
 import { PARTY } from "./party";
+import { ReachMarker } from "./reach";
 import { near, sound } from "./sound";
 import type { Loudness } from "./sound";
 import { StationLine } from "./station/line";
@@ -181,6 +182,8 @@ const main = async () => {
   }
   const effects = new Effects();
   scene.add(...effects.objects);
+  const reachMarker = new ReachMarker();
+  scene.add(...reachMarker.objects);
   const lootView = new LootView(level);
   scene.add(...lootView.objects);
   const line = new StationLine(level);
@@ -369,6 +372,15 @@ const main = async () => {
         hud.hurt();
       }
       sound.hurt(d?.local ? 1 : loud(f.p) * 0.6);
+    },
+    agitated: ({ f, me, loud }) => {
+      sound.agitated(f.by === me.id ? 1 : loud(f.p) * 0.7);
+    },
+    glanced: ({ f, me, loud }) => {
+      if (f.p) {
+        effects.burst(f.p, 8, 0xd0_e0_ff, 2.6, 0, 0.25, 0.03);
+      }
+      sound.glanced(f.by === me.id ? 1 : loud(f.p) * 0.7);
     },
     calmed: ({ at, loud }) => {
       if (at) {
@@ -636,6 +648,8 @@ const main = async () => {
   };
 
   let last = 0;
+  /** What the action key aimed at in the frame before, since the scene is drawn before the next aim is picked. */
+  let target: Target | null = null;
   const frame = (now: number) => {
     // Skipping refreshes that arrive sooner than 60% of the frame interval halves a 120 Hz display
     // to 60 fps while 60 and 90 Hz displays still draw every refresh.
@@ -666,6 +680,7 @@ const main = async () => {
     soothe(creatures, t, loud);
     grind(loot, t, loud);
     effects.update(dt);
+    reachMarker.update(me, creatures, target);
 
     updateCamera(divers, me, dt);
     for (const n of nettles) {
@@ -674,7 +689,7 @@ const main = async () => {
     line.update(t);
 
     pipeline.render();
-    const target = updateAction(divers, me, creatures, loot, dt, t);
+    target = updateAction(divers, me, creatures, loot, dt, t);
     chart.update(divers);
     frames += 1;
     frameMs += (performance.now() - f0 - frameMs) * 0.1;

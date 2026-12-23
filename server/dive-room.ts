@@ -7,7 +7,7 @@ import { DT, MAX_DIVERS, TICK_RATE } from "../shared/constants";
 import { SPECIES } from "../shared/creatures";
 import { nearestStation } from "../shared/level";
 import type { Level } from "../shared/level";
-import { Haul } from "../shared/loot/haul";
+import { BAG_SLOTS, Haul } from "../shared/loot/haul";
 import { stepDiver } from "../shared/physics";
 import {
   BOT_ID,
@@ -431,6 +431,8 @@ export class DiveRoom extends Room {
         leadAboard: !!lead?.aboard,
         station: nearestStation(this.level, seat.sim.x, seat.sim.z),
         loot: this.haul.loot,
+        bagged: this.haul.bag(a).length,
+        leadFull: !!lead && this.haul.bag(lead.fight).length >= BAG_SLOTS,
       }),
     };
     stepDiver(this.level, seat.sim, swimInput(input, a.down), DT);
@@ -505,6 +507,7 @@ export class DiveRoom extends Room {
       s.mode = c.mode;
       s.meter = c.meter;
       s.charge = c.charge;
+      s.prey = c.prey;
     }
     this.state.phase = this.arena.phase;
     this.state.phaseTime = this.arena.phaseTime;

@@ -3,6 +3,7 @@ import { SURFACE_Y } from "../constants";
 import { boulderExtent, floorHeight } from "../level";
 import type { CreatureSpawn, Level, Point } from "../level";
 import type { ItemKey } from "../loot/items";
+import { clearLine } from "../physics";
 import type { Body } from "../physics";
 
 /** The part of a creature's state that clients see: enough to draw it and to know what the action key does to it. */
@@ -13,6 +14,8 @@ export interface CreatureShape {
   meter: number;
   /** 0 to 1 while an attack winds up, for the client's telegraph. */
   charge: number;
+  /** The id of the diver it is going for, or "" when it is after no one. */
+  prey: string;
 }
 
 export interface Creature extends Body, CreatureShape {
@@ -76,8 +79,13 @@ export interface Species<C extends Creature = Creature> {
   ashore?: (c: CreatureShape) => boolean;
   /** Whether it is hunting a diver right now, which spooks fish nearby. */
   threat?: (c: Creature, world: World) => boolean;
-  /** Whether the action key cannot affect it right now, such as a lingcod mid-lunge. */
+  /**
+   * Whether the action key cannot affect it right now, such as a lingcod mid-lunge. For a calm
+   * species, a diver who keeps holding the key on it then knocks its calm back (`creatures/calm.ts`).
+   */
   busy: (c: CreatureShape) => boolean;
+  /** Whether the action key glances off it for diver `by` right now, such as a drone turning its plating to the diver it hunts. */
+  shielded?: (c: CreatureShape, by: string) => boolean;
   /** A diver used the action key on it this tick. */
   acted: (c: C, world: World, by: ArenaDiver, dt: number) => void;
   /** One fixed step of behaviour. The arena moves and collides it afterwards. */
@@ -110,6 +118,41 @@ export const anySpecies = <C extends Creature>(
 
 export const dist3 = (a: Point, b: Point) =>
   Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+/**
+ * The diver a creature goes for, recorded in `c.prey`: the one nearest `from` within `within`,
+ * such as whoever is nearest a guard's eggs. It keeps its current prey unless another diver is
+ * `hold` metres nearer, so one diver can draw it while the other calms it.
+ */
+export const choosePrey = (
+  c: Creature,
+  world: World,
+  from: Point,
+  within: number,
+  { hold = 1, needSight = false } = {}
+) => {
+  let best: ArenaDiver | null = null;
+  let bestD = Infinity;
+  let held: ArenaDiver | null = null;
+  let heldD = Infinity;
+  for (const d of world.alive()) {
+    const dd = dist3(d.sim, from);
+    if (dd > within || (needSight && !clearLine(world.level, c, d.sim))) {
+      continue;
+    }
+    if (d.id === c.prey) {
+      held = d;
+      heldD = dd;
+    }
+    if (dd < bestD) {
+      best = d;
+      bestD = dd;
+    }
+  }
+  const prey = held && heldD <= bestD + hold ? held : best;
+  c.prey = prey?.id ?? "";
+  return prey;
+};
 
 /**
  * Velocity that heads for `goal` at up to `speed` while bending around boulders, keeping clear of
@@ -244,5 +287,6 @@ export const baseCreature = (at: CreatureSpawn) => ({
   mode: 0,
   meter: 0,
   charge: 0,
+  prey: "",
   tended: false,
 });

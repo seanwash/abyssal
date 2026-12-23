@@ -2,6 +2,7 @@ import type { ArenaDiver } from "../arena";
 import { SURFACE_Y } from "../constants";
 import type { Level, Point } from "../level";
 import { clearLine, floorLimit } from "../physics";
+import { soothe } from "./calm";
 import { baseCreature, dist3, faceAlong, glide } from "./common";
 import type { Creature, Species, World } from "./common";
 
@@ -10,7 +11,8 @@ import type { Creature, Species, World } from "./common";
  *
  * - A sick one lies hauled out on a ledge of the breakwater at the waterline, out of the water,
  *   and seizes in bouts: the case's first sign. A diver at the surface beside it calms it by
- *   holding the action key between seizures, and it lets a swab be taken.
+ *   holding the action key between seizures, and it lets a swab be taken. Holding on through a
+ *   seizure costs calm (`calm.ts`), and at a seizure's height it thrashes a diver right beside it.
  * - A healthy one ("healthy") swims a loop around the breakwater and buzzes past divers in fast
  *   playful passes. It never hurts anyone and is never in the fight.
  */
@@ -25,6 +27,9 @@ const CALM_DECAY = 0.03;
 /** Seconds between seizures, and how long one lasts. */
 const BOUT_GAP = [5, 9] as const;
 const BOUT = 3.2;
+/** At a seizure's height it thrashes, once a bout, any diver this close, for this much air. Calming reaches a little farther, so a diver who backs off at the start of a seizure is clear. */
+const THRASH = 2.6;
+const THRASH_AIR = 6;
 /** A healthy sea lion notices a diver this far away and swoops past them. */
 const NOTICE = 9;
 const SWIM = 3.2;
@@ -44,6 +49,8 @@ interface SeaLion extends Creature {
   passFor: number;
   /** Whether this pass has buzzed its diver yet. */
   buzzed: boolean;
+  /** Sick: whether this seizure has thrashed yet. */
+  thrashed: boolean;
 }
 
 export const isSeaLion = (c: Creature): c is SeaLion => c.kind === "sealion";
@@ -132,6 +139,22 @@ const swim = (c: SeaLion, world: World, dt: number) => {
   faceAlong(c, c.vx, c.vy, c.vz, dt, 5);
 };
 
+/** The seizure's height: flippers flailing push away and wind every diver right beside it. */
+const thrash = (c: SeaLion, world: World) => {
+  c.thrashed = true;
+  for (const d of world.alive()) {
+    const dd = dist3(c, d.sim);
+    if (dd > THRASH) {
+      continue;
+    }
+    const l = dd || 1;
+    d.sim.vx += ((d.sim.x - c.x) / l) * 3;
+    d.sim.vz += ((d.sim.z - c.z) / l) * 3;
+    world.hurt(d, THRASH_AIR);
+    world.emit({ k: "bite", id: d.id, p: [d.sim.x, d.sim.y, d.sim.z] });
+  }
+};
+
 /** The sick sea lion's step: limp between seizures, then a bout whose strength rises and falls. */
 const ashore = (c: SeaLion, world: World, dt: number) => {
   c.timer -= dt;
@@ -140,12 +163,16 @@ const ashore = (c: SeaLion, world: World, dt: number) => {
     if (c.timer <= 0) {
       c.mode = SEALION.seize;
       c.timer = BOUT;
+      c.thrashed = false;
       world.emit({ k: "seizing", id: c.id, p: [c.x, c.y, c.z] });
     }
     return;
   }
   const t = 1 - c.timer / BOUT;
   c.charge = Math.sin(Math.min(1, t) * Math.PI);
+  if (c.charge > 0.8 && !c.thrashed) {
+    thrash(c, world);
+  }
   if (c.timer <= 0) {
     c.mode = SEALION.haul;
     c.charge = 0;
@@ -179,6 +206,7 @@ export const sealion: Species<SeaLion> = {
       pass: null,
       passFor: 2,
       buzzed: false,
+      thrashed: false,
     };
   },
 
@@ -187,8 +215,7 @@ export const sealion: Species<SeaLion> = {
   ashore: (c) => c.mode !== SEALION.swim,
 
   acted(c, world, by, dt) {
-    c.meter = Math.min(1, c.meter + CALM_RATE * dt);
-    if (c.meter >= 1) {
+    if (soothe(c, by, CALM_RATE, dt)) {
       c.mode = SEALION.calm;
       c.charge = 0;
       world.emit({ k: "calmed", id: c.id, by: by.id });

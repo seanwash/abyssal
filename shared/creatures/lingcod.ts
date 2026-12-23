@@ -1,12 +1,22 @@
 import type { ArenaDiver } from "../arena";
 import { floorHeight } from "../level";
 import type { Point } from "../level";
-import { baseCreature, dist3, faceAlong, glide, moveToward } from "./common";
+import { soothe } from "./calm";
+import {
+  baseCreature,
+  choosePrey,
+  dist3,
+  faceAlong,
+  glide,
+  moveToward,
+} from "./common";
 import type { Creature, Species, World } from "./common";
 
 /**
- * Lingcod (Ophiodon elongatus): a sick male guarding its egg mass. It stalks divers who come near
- * the nest, coils, then lunges and bites. Holding the action key between lunges calms it.
+ * Lingcod (Ophiodon elongatus): a sick male guarding its egg mass. It goes for whichever diver is
+ * nearest its eggs, stalks them, coils, then lunges and bites. The lunge commits late in the coil,
+ * so a diver who reads the coil can slip aside. Holding the action key between lunges calms it,
+ * by the shared rule in `calm.ts`.
  */
 
 export const LING = {
@@ -22,6 +32,9 @@ const CALM_RATE = 0.17;
 const CALM_DECAY = 0.04;
 const BITE_AIR = 12;
 const NOTICE = 6.5;
+const COIL = 0.55;
+/** How far into the coil it stops following its prey and commits to where the lunge goes. */
+const COMMIT = 0.7;
 
 interface Lingcod extends Creature {
   timer: number;
@@ -80,15 +93,15 @@ const stalk: Step = (c, world, dt, prey) => {
   faceAlong(c, prey.sim.x - c.x, prey.sim.y - c.y, prey.sim.z - c.z, dt);
   if (dist3(c, prey.sim) < 3.2 && c.cooldown <= 0) {
     c.mode = LING.coil;
-    c.timer = 0.55;
+    c.timer = COIL;
     c.lock = { ...prey.sim };
   }
 };
 
 const coil: Step = (c, world, dt, prey) => {
   c.timer -= dt;
-  c.charge = 1 - c.timer / 0.55;
-  if (prey) {
+  c.charge = 1 - c.timer / COIL;
+  if (prey && c.charge < COMMIT) {
     c.lock = { x: prey.sim.x, y: prey.sim.y, z: prey.sim.z };
   }
   const dx = c.lock.x - c.x;
@@ -200,10 +213,10 @@ export const lingcod: Species<Lingcod> = {
   busy: (c) => c.mode === LING.coil || c.mode === LING.lunge,
 
   acted(c, world, by, dt) {
-    c.meter = Math.min(1, c.meter + CALM_RATE * dt);
-    if (c.meter >= 1) {
+    if (soothe(c, by, CALM_RATE, dt)) {
       c.mode = LING.calm;
       c.charge = 0;
+      c.prey = "";
       world.emit({ k: "calmed", id: c.id, by: by.id });
     }
   },
@@ -224,7 +237,8 @@ export const lingcod: Species<Lingcod> = {
       c.meter = Math.max(0, c.meter - CALM_DECAY * dt);
     }
     c.cooldown = Math.max(0, c.cooldown - dt);
-    const prey = c.mode === LING.calm ? null : world.nearest(c, NOTICE, nest);
+    const prey =
+      c.mode === LING.calm ? null : choosePrey(c, world, nest, NOTICE);
     STEPS[c.mode]?.(c, world, dt, prey, rest);
   },
 };

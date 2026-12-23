@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
 
-import { AIR_MAX, PHASE } from "../../shared/arena";
+import { AIR_MAX, PHASE, reachDistance } from "../../shared/arena";
 import type { FightTable, Fx, Target } from "../../shared/arena";
 import { SUITS } from "../../shared/constants";
 import { SPECIES } from "../../shared/creatures";
@@ -121,7 +121,10 @@ const distance = (a: Point, b: Point) =>
   Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 /** The nearest animal or machine that still needs calming, if any. */
-const nearestSick = (creatures: CreatureSnapshot[], me: DiverSnapshot) => {
+export const nearestSick = (
+  creatures: CreatureSnapshot[],
+  me: DiverSnapshot
+) => {
   const [sick] = creatures
     .filter((c) => {
       const sp = SPECIES[c.kind];
@@ -131,24 +134,47 @@ const nearestSick = (creatures: CreatureSnapshot[], me: DiverSnapshot) => {
   return sick;
 };
 
+/** What the action key does to a sick animal: let go while it is busy, and who it is going for decides how fast it calms. */
+const calmAct = (
+  me: DiverSnapshot,
+  tc: CreatureSnapshot | undefined,
+  divers: DiverSnapshot[],
+  acting: boolean
+) => {
+  if (tc && SPECIES[tc.kind].busy(tc)) {
+    return acting
+      ? "Let go: holding on sets its calm back"
+      : "Too agitated: calm it once it settles";
+  }
+  if (tc?.prey === me.id) {
+    return `Hold ${ACT} to calm. It&rsquo;s after you: let go when it coils`;
+  }
+  const drawer = divers.find((d) => d.id === tc?.prey);
+  return drawer
+    ? `Hold ${ACT} to calm: it&rsquo;s after ${escape(drawer.name)}, so it calms twice as fast`
+    : `Hold ${ACT} to calm`;
+};
+
 /** What the action key does to `target`: `tc` is the targeted creature, `tl` the targeted loot. */
 const targetAct = (
   target: Target,
   me: DiverSnapshot,
   tc: CreatureSnapshot | undefined,
-  tl: LootSnapshot | undefined
+  tl: LootSnapshot | undefined,
+  divers: DiverSnapshot[],
+  acting: boolean
 ) => {
   const n = me.bag.length;
   if (target.kind === "buddy") {
     return `Hold ${ACT} to buddy-breathe`;
   }
   if (target.kind === "calm") {
-    return tc && SPECIES[tc.kind].busy(tc)
-      ? "Too agitated: wait for it to settle"
-      : `Hold ${ACT} to calm`;
+    return calmAct(me, tc, divers, acting);
   }
   if (target.kind === "harpoon") {
-    return `Press ${ACT} to harpoon`;
+    return tc && SPECIES[tc.kind].shielded?.(tc, me.id)
+      ? `Its plating faces you: slip the shock, then press ${ACT} as it cools`
+      : `Press ${ACT} to harpoon`;
   }
   if (target.kind === "climb") {
     return `Press ${ACT} to climb out${n ? ` and log ${n} ${n === 1 ? "find" : "finds"}` : ""}`;
@@ -168,6 +194,19 @@ interface Hint {
   alarm: boolean;
   named?: CreatureSnapshot;
 }
+
+/** Out of calming reach of `c`: which way to swim, naming the rise or sink key when its depth is what keeps it out of reach. */
+const closerAct = (me: DiverSnapshot, c: CreatureSnapshot) => {
+  const v = c.y - me.y;
+  const across = Math.hypot(c.x - me.x, c.z - me.z);
+  const { range } = SPECIES[c.kind];
+  if (Math.abs(v) > 1.2 && across < range) {
+    const key = bold((v < 0 ? KEYS.sink : KEYS.rise).name);
+    return `${v < 0 ? "Sink" : "Rise"} ${key} to its depth to calm it <span class="dist">${Math.abs(v).toFixed(1)} m ${v < 0 ? "below" : "above"}</span>`;
+  }
+  const gap = reachDistance(c.x - me.x, v, c.z - me.z) - range;
+  return `Swim closer to calm <span class="dist">${gap.toFixed(1)} m</span>`;
+};
 
 const hint = (
   me: DiverSnapshot,
@@ -191,13 +230,13 @@ const hint = (
       alarm: true,
     };
   }
-  if (sick && distance(sick, me) < SPECIES[sick.kind].range * 2.5) {
-    const { range } = SPECIES[sick.kind];
-    const d = distance(sick, me);
+  const reach =
+    sick && reachDistance(sick.x - me.x, sick.y - me.y, sick.z - me.z);
+  if (sick && reach && reach < SPECIES[sick.kind].range * 2.5) {
     return {
       act:
-        d > range
-          ? `Swim closer to calm <span class="dist">${(d - range).toFixed(1)} m</span>`
+        reach > SPECIES[sick.kind].range
+          ? closerAct(me, sick)
           : "Turn toward it to calm",
       alarm: false,
       named: sick,
@@ -557,6 +596,11 @@ export class Hud {
         f.n && who !== "You"
           ? `${who} climbed out at the station with ${finds(f.n)}.`
           : "",
+      agitated: `${by} held on through it: its calm slips back.`,
+      glanced:
+        by === "You"
+          ? "The harpoon glances off its plating. Hit it as it cools down, or from your buddy&rsquo;s side."
+          : "",
       calmed: `${by} calmed ${who}. Its violet glow drains away.`,
       wrecked: `${by} wrecked ${who}.`,
       down: `${who} ${who === "You" ? "are" : "is"} out of air!`,
@@ -621,7 +665,11 @@ export class Hud {
 
     // The action line: what the action key does now, else the most pressing hint.
     const line = target
-      ? { act: targetAct(target, me, tc, tl), alarm: false, named: tc }
+      ? {
+          act: targetAct(target, me, tc, tl, divers, acting),
+          alarm: target.kind === "calm" && !!tc && SPECIES[tc.kind].busy(tc),
+          named: tc,
+        }
       : hint(me, downed, partner, sick, net, air);
     const cap = captionFor(
       downed,

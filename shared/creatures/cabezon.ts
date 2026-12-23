@@ -1,15 +1,23 @@
 import type { ArenaDiver } from "../arena";
 import { floorHeight } from "../level";
 import type { Point } from "../level";
-import { baseCreature, dist3, faceAlong, glide, moveToward } from "./common";
+import { soothe } from "./calm";
+import {
+  baseCreature,
+  choosePrey,
+  dist3,
+  faceAlong,
+  glide,
+  moveToward,
+} from "./common";
 import type { Creature, Species, World } from "./common";
 
 /**
  * Cabezon (Scorpaenichthys marmoratus): a sick male guarding his eggs on the granite. He lies
  * camouflaged beside the nest, where the action key and the HUD pass over him, until a diver is
  * almost on top of him; then he bursts up and bites. Once revealed he guards the nest, lunging at
- * divers who come close, and holding the action key between lunges calms him. Left alone for a
- * while, he settles back onto the rock and hides again.
+ * whichever diver is nearest his eggs, and holding the action key between lunges calms him, by the
+ * shared rule in `calm.ts`. Left alone for a while, he settles back onto the rock and hides again.
  */
 
 export const CABEZON = {
@@ -35,6 +43,8 @@ const NOTICE = 5;
 /** Seconds without a diver near before it hides again. */
 const SETTLE = 8;
 const COIL = 0.35;
+/** How far into the coil he stops following his prey and commits to where the lunge goes. */
+const COMMIT = 0.6;
 
 interface Cabezon extends Creature {
   timer: number;
@@ -67,6 +77,7 @@ type Step = (
 
 const startCoil = (c: Cabezon, prey: ArenaDiver) => {
   c.mode = CABEZON.coil;
+  c.prey = prey.id;
   c.timer = COIL;
   c.lock = { x: prey.sim.x, y: prey.sim.y, z: prey.sim.z };
 };
@@ -96,13 +107,14 @@ const guard: Step = (c, world, dt, prey) => {
   if (c.alone > SETTLE) {
     c.mode = CABEZON.hidden;
     c.meter = 0;
+    c.prey = "";
   }
 };
 
 const coil: Step = (c, _world, dt, prey) => {
   c.timer -= dt;
   c.charge = 1 - c.timer / COIL;
-  if (prey) {
+  if (prey && c.charge < COMMIT) {
     c.lock = { x: prey.sim.x, y: prey.sim.y, z: prey.sim.z };
   }
   const dx = c.lock.x - c.x;
@@ -209,10 +221,10 @@ export const cabezon: Species<Cabezon> = {
       : c.mode !== CABEZON.calm && c.mode !== CABEZON.recover,
 
   acted(c, world, by, dt) {
-    c.meter = Math.min(1, c.meter + CALM_RATE * dt);
-    if (c.meter >= 1) {
+    if (soothe(c, by, CALM_RATE, dt)) {
       c.mode = CABEZON.calm;
       c.charge = 0;
+      c.prey = "";
       world.emit({ k: "calmed", id: c.id, by: by.id });
     }
   },
@@ -232,7 +244,9 @@ export const cabezon: Species<Cabezon> = {
     }
     c.cooldown = Math.max(0, c.cooldown - dt);
     const prey =
-      c.mode === CABEZON.calm ? null : world.nearest(c, NOTICE, c.home);
+      c.mode === CABEZON.calm || c.mode === CABEZON.hidden
+        ? null
+        : choosePrey(c, world, c.home, NOTICE);
     STEPS[c.mode]?.(c, world, dt, prey);
   },
 };

@@ -1,11 +1,20 @@
 import type { ArenaDiver } from "../arena";
 import type { Point } from "../level";
-import { baseCreature, dist3, faceAlong, glide, moveToward } from "./common";
+import {
+  baseCreature,
+  choosePrey,
+  dist3,
+  faceAlong,
+  glide,
+  moveToward,
+} from "./common";
 import type { Creature, Species, World } from "./common";
 
 /**
  * The operator's survey drone. It patrols a midwater loop, hunts a diver it can see, and charges
- * an electric shock. The action key harpoons it; a hit while it charges knocks it out of the charge.
+ * an electric shock. The action key harpoons it. While it hunts or charges a diver it keeps its
+ * plating turned to them, so their harpoon glances off: they slip the shock and hit it while it
+ * cools down, or their buddy hits it from the side, which also knocks it out of a charge.
  */
 
 export const DRONE = {
@@ -161,6 +170,8 @@ export const drone: Species<Drone> = {
   done: (c) => c.mode === DRONE.wrecked,
   threat: (c) => c.mode === DRONE.hunt || c.mode === DRONE.charge,
   busy: () => false,
+  shielded: (c, by) =>
+    c.prey === by && (c.mode === DRONE.hunt || c.mode === DRONE.charge),
 
   acted(c, world, by) {
     c.meter = Math.max(0, c.meter - 1 / HITS);
@@ -174,6 +185,7 @@ export const drone: Species<Drone> = {
     if (c.meter <= 1e-6) {
       c.mode = DRONE.wrecked;
       c.charge = 0;
+      c.prey = "";
       world.emit({ k: "wrecked", id: c.id, by: by.id });
     } else if (c.mode === DRONE.charge) {
       c.mode = DRONE.cooldown;
@@ -200,7 +212,7 @@ export const drone: Species<Drone> = {
       c.pitch += (0.9 - c.pitch) * (1 - Math.exp(-1.5 * dt));
       return;
     }
-    const prey = world.nearest(c, SIGHT, c, true);
+    const prey = choosePrey(c, world, c, SIGHT, { hold: 3, needSight: true });
     STEPS[c.mode]?.(c, world, dt, prey);
   },
 };

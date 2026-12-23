@@ -145,6 +145,16 @@ export const sound = {
       0.04
     );
   },
+  /** Holding on through a lunge or a seizure set an animal's calm back: a sour, falling pair. */
+  agitated(v = 1) {
+    tone("sawtooth", 233, 165, 0.32, 0.09 * v);
+    tone("sawtooth", 247, 175, 0.32, 0.07 * v, 0.02);
+  },
+  /** A harpoon glances off a machine's plating: a high clink. */
+  glanced(v = 1) {
+    tone("triangle", 2100, 1700, 0.09, 0.16 * v);
+    hiss("highpass", 5200, 0.05, 0.12 * v);
+  },
   calmed(v = 1) {
     for (const [i, f] of [523.25, 659.25, 783.99, 1046.5].entries()) {
       tone("sine", f, f, 1.6, 0.13 * v, i * 0.09, 0.03);

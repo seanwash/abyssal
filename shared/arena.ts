@@ -1,6 +1,7 @@
 import { SURFACE_Y } from "./constants";
 import { SPECIES } from "./creatures";
 import type { CreatureEvent } from "./creatures";
+import { Agitation } from "./creatures/calm";
 import { dist3 } from "./creatures/common";
 import type { Creature, CreatureShape, World } from "./creatures/common";
 import type { Level, Point } from "./level";
@@ -47,6 +48,8 @@ export interface ArenaDiver {
 /** The fight's own events: every species shares them, and the HUD and main.ts play them. */
 export type FightEvent =
   | "harpoon"
+  | "glanced"
+  | "agitated"
   | "bite"
   | "shock"
   | "calmed"
@@ -114,6 +117,13 @@ interface Located {
   z: number;
 }
 
+/**
+ * How far the action key has to reach a creature `dx, dy, dz` away, counting height at half
+ * weight, since height is the hardest distance to judge in the isometric view.
+ */
+export const reachDistance = (dx: number, dy: number, dz: number) =>
+  Math.hypot(dx, dy * 0.5, dz);
+
 /** How squarely `dx, dy, dz` lies in front of a diver facing along `fx, fz`, counting height at half weight. */
 const ahead = (fx: number, fz: number, dx: number, dy: number, dz: number) =>
   (dx * fx + dz * fz) / Math.max(1e-6, Math.hypot(dx, dy * 0.5, dz));
@@ -158,7 +168,7 @@ const pickCreature = (
     const dx = c.x - me.x;
     const dy = c.y - me.y;
     const dz = c.z - me.z;
-    const dist = Math.hypot(dx, dy, dz);
+    const dist = reachDistance(dx, dy, dz);
     if (dist > sp.range || dist >= best.dist) {
       continue;
     }
@@ -240,6 +250,7 @@ export class Arena implements World {
   /** Everything besides divers and creatures the action key can aim at; the server fills it in. */
   reach: () => Reachable[] = noReach;
   readonly level: Level;
+  private agitation = new Agitation();
 
   constructor(level: Level) {
     this.level = level;
@@ -425,6 +436,8 @@ export class Arena implements World {
       down: d.down,
     }));
     const reach = this.reach();
+    /** The first diver holding the key on each busy animal this tick. */
+    const holding = new Map<string, string>();
     for (const d of all) {
       if (d.down || !d.act) {
         continue;
@@ -461,35 +474,70 @@ export class Arena implements World {
         }
         continue;
       }
-      const c = this.creatures.find((x) => x.id === t.id);
-      if (!c) {
-        throw new Error(
-          `Diver ${d.id} aimed at creature ${t.id}, which is not in the arena`
-        );
-      }
-      const sp = SPECIES[c.kind];
-      c.tended = true;
-      if (sp.busy(c)) {
-        continue;
-      }
-      if (sp.action === "harpoon") {
-        if (d.reload > 0) {
-          continue;
-        }
-        d.reload = d.reloadTime;
-        this.fx.push({
-          k: "harpoon",
-          id: c.id,
-          by: d.id,
-          p: [d.sim.x, d.sim.y, d.sim.z],
-          q: [c.x, c.y, c.z],
-        });
-      }
-      sp.acted(c, this, d, dt);
+      this.actOn(d, t.id, holding, dt);
     }
+    this.agitate(holding, dt);
     for (const d of all) {
       if (d.down && !reviving.has(d.id)) {
         d.revive = Math.max(0, d.revive - 0.25 * dt);
+      }
+    }
+  }
+
+  /**
+   * Diver `d` holds the action key on creature `id`: it calms or harpoons it, unless the creature
+   * is busy, which `holding` records for `agitate`, or shielded from this diver.
+   */
+  private actOn(
+    d: ArenaDiver,
+    id: string,
+    holding: Map<string, string>,
+    dt: number
+  ) {
+    const c = this.creatures.find((x) => x.id === id);
+    if (!c) {
+      throw new Error(
+        `Diver ${d.id} aimed at creature ${id}, which is not in the arena`
+      );
+    }
+    const sp = SPECIES[c.kind];
+    c.tended = true;
+    if (sp.busy(c)) {
+      if (!holding.has(c.id)) {
+        holding.set(c.id, d.id);
+      }
+      return;
+    }
+    if (sp.action === "harpoon") {
+      if (d.reload > 0) {
+        return;
+      }
+      d.reload = d.reloadTime;
+      this.fx.push({
+        k: "harpoon",
+        id: c.id,
+        by: d.id,
+        p: [d.sim.x, d.sim.y, d.sim.z],
+        q: [c.x, c.y, c.z],
+      });
+    }
+    if (sp.shielded?.(c, d.id)) {
+      this.fx.push({ k: "glanced", id: c.id, by: d.id, p: [c.x, c.y, c.z] });
+      return;
+    }
+    sp.acted(c, this, d, dt);
+  }
+
+  /** Holding the key on a busy animal past the tell knocks its calm back (`creatures/calm.ts`). */
+  private agitate(holding: Map<string, string>, dt: number) {
+    for (const c of this.creatures) {
+      const sp = SPECIES[c.kind];
+      if (sp.action !== "calm" || sp.done(c)) {
+        continue;
+      }
+      const by = holding.get(c.id);
+      if (this.agitation.step(c, sp.busy(c), by !== undefined, dt)) {
+        this.fx.push({ k: "agitated", id: c.id, by });
       }
     }
   }

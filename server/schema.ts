@@ -36,6 +36,8 @@ export const CreatureState = schema(
     mode: t.uint8(),
     meter: t.float32(),
     charge: t.float32(),
+    /** The id of the diver it is going for, or "". */
+    prey: t.string(),
   },
   "CreatureState"
 );
