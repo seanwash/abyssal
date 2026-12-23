@@ -112,6 +112,42 @@ test "the ammonite comes loose only while both divers hold the key, and is found
     assert d.beside(0, .Ammonite) == 999
 }
 
+test "a lone diver pries the ammonite loose in three times as long, and it shows from the start" {
+    let reef = Reef.cannery_row()
+    let d = Dive.new(reef, Log.new())
+    d.seat(reef, 0, A)
+    let k = d.beside(0, .Ammonite)
+    d.hold_key(reef, [true, false], 0.1)
+    assert d.haul[k].work > 0.0
+    d.hold_key(reef, [true, false], 6.8)
+    assert d.haul[k].lot == Lot.Lying
+    d.hold_key(reef, [true, false], 0.5)
+    assert d.haul[k].lot == Lot.Bagged { by: 0 }
+    d.climb_out(reef, 0)
+    assert d.log.finds[0].by.len() == 1
+}
+
+test "with a buddy in the party, wherever they are, the ammonite takes both" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let k = d.beside(0, .Ammonite)
+    d.climb_out(reef, 1)
+    d.hold_key(reef, [true, false], 8.0)
+    assert d.haul[k].work == 0.0
+    d.divers[1].aboard = false
+    d.divers[1].body.at = STATIONS[2].at.at_height(-3.0)
+    d.hold_key(reef, [true, false], 1.0)
+    assert d.haul[k].work == 0.0
+    d.divers[1].air = 0.0
+    d.hold_key(reef, [true, false], 8.0)
+    assert d.divers[1].down
+    assert d.haul[k].work == 0.0
+    d.leave(1)
+    d.beside(0, .Ammonite)
+    d.hold_key(reef, [true, false], 7.4)
+    assert d.haul[k].lot == Lot.Bagged { by: 0 }
+}
+
 test "a new evening waits until everyone is out of the water, then brings specimens back" {
     let reef = Reef.cannery_row()
     let d = evening(reef)

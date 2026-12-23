@@ -99,7 +99,7 @@ fn Hud.wrapped(mut h: Hud, words: str, x: f32, y: f32, width: f32, down: f32, se
 /// Who brought a find back.
 fn whose(e: rules.Entry) -> str { if e.yours && e.theirs { "both of you" } else if e.yours { "you" } else { "your buddy" } }
 
-fn Hud.shelf(mut h: Hud, s: rules.Shelf, pick: u64, x: f32, y: f32, width: f32, tall: f32) {
+fn Hud.shelf(mut h: Hud, d: rules.Dive, s: rules.Shelf, pick: u64, x: f32, y: f32, width: f32, tall: f32) {
     let all = rules.Item.values()
     let across: u64 = if all.len() > 24 { 4 } else { 3 }
     let rows = (all.len() + across - 1) / across
@@ -115,7 +115,7 @@ fn Hud.shelf(mut h: Hud, s: rules.Shelf, pick: u64, x: f32, y: f32, width: f32, 
         if at == s.entries.len() {
             h.frame(left, top, wide - 8.0, high - 8.0, RULE.fade(0.55))
             h.left("Not yet found", left + 12.0, top + high * 0.36, Set { size: 15.0, face: Face.Italic, ink: SOFT.fade(0.55) })
-            h.left(if facts.pry { "${rank_name(facts.rank)} · BOTH DIVERS" } else { rank_name(facts.rank) }, left + 12.0, top + high * 0.66, Set { size: 9.5, ink: ink.fade(0.55), track: 1.8 })
+            h.left(if d.takes_both(all[i]) { "${rank_name(facts.rank)} · BOTH DIVERS" } else { rank_name(facts.rank) }, left + 12.0, top + high * 0.66, Set { size: 9.5, ink: ink.fade(0.55), track: 1.8 })
             continue
         }
         let e = s.entries[at]
@@ -151,7 +151,7 @@ fn Hud.shelf_page(mut h: Hud, d: rules.Dive, s: rules.Shelf, k: Desk, x: f32) {
     let foot = h.h - 38.0
     let note = foot - 62.0
     h.trip(s, k, x, 172.0)
-    h.shelf(s, k.pick, x + 310.0, 158.0, 708.0, note - 30.0 - 158.0)
+    h.shelf(d, s, k.pick, x + 310.0, 158.0, 708.0, note - 30.0 - 158.0)
     if k.pick < s.entries.len() {
         let e = s.entries[k.pick]
         let facts = e.item.facts()

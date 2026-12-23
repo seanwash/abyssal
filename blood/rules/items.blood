@@ -31,7 +31,7 @@ pub struct Facts {
     pub latin: str
     pub name: str
     pub rank: Rank
-    /// Both divers have to work it loose together.
+    /// It is wedged fast: both divers work it loose together, or a lone diver takes longer.
     pub pry: bool = false
     /// What the station's shelf says of it.
     pub note: str

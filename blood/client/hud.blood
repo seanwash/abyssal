@@ -200,11 +200,11 @@ fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
 fn bag_caption(d: rules.Dive, me: u64, find: u64) -> Caption {
     let facts = d.haul[find].item.facts()
     let full = d.bag(me).len() >= rules.BAG
-    let other = d.divers[1 - me]
     let act = if full { "Your bag is full. Climb out at a station’s line to log it." }
         else if !facts.pry { "Hold [Space] to bag it" }
-        else if other.here { "It takes both of you: hold [Space] on it together" }
-        else { "It takes two divers to work this loose. Bring your buddy." }
+        else if d.takes_both(d.haul[find].item) { "It takes both of you: hold [Space] on it together" }
+        else if d.divers[me].stroke.act { "It’s coming loose. Keep holding [Space]" }
+        else { "Hold [Space] to work it loose. Alone, it takes a while." }
     Caption { kick: rank_name(facts.rank), title: facts.latin, sub: facts.name, act, alarm: full }
 }
 

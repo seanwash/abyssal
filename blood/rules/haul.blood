@@ -1,11 +1,14 @@
 /// Finds: where each lies, and whose bag it is in. Holding the action key on one bags it, and some
-/// take both divers at once. A bag counts only once it is logged at a station. Until then, running
-/// out of air or leaving the dive sends what is in it back where it was found.
+/// take both divers at once, or a lone diver longer. A bag counts only once it is logged at a
+/// station. Until then, running out of air or leaving the dive sends what is in it back where it
+/// was found.
 namespace rules
 
 pub const BAG: u64 = 6
 const BAG_TIME: f64 = 0.35
 const PRY_TIME: f64 = 2.4
+/// How many times as long a lone diver takes to pry a find loose.
+const PRY_ALONE: f64 = 3.0
 const FIND_REACH: f64 = 1.9
 /// Within this the key reaches a find whichever way the diver faces.
 const FIND_AROUND: f64 = 1.2
@@ -115,16 +118,23 @@ fn Loot.settle(mut l: Loot, reef: Reef, dt: f64) {
     l.home = l.at
 }
 
+/// Whether `item` comes loose only with both divers on it. A buddy counts wherever they are, even at
+/// the station. A diver with nobody in the other seat can pry it alone.
+pub fn Dive.takes_both(d: Dive, item: Item) -> bool { item.facts().pry && d.divers[0].here && d.divers[1].here }
+
 fn Dive.work_loose(mut d: Dive, i: u64, on: [bool; 2], dt: f64) {
     let l = d.haul[i]
     let pry = l.item.facts().pry
+    let both = d.takes_both(l.item)
+    // Alone, it slips back more slowly too, so letting go for a moment costs a lone diver no more.
+    let pace = if pry && !both { dt / PRY_ALONE } else { dt }
     let room = [on[0] && d.bag(0).len() < BAG, on[1] && d.bag(1).len() < BAG]
     if !on[0] && !on[1] && l.work <= 0.0 { l.starter = .None }
     else if l.starter.is_none() { l.starter = if on[0] { .Some(0u64) } else if on[1] { .Some(1u64) } else { .None } }
-    if (room[0] || room[1]) && (!pry || on[0] && on[1]) {
-        l.work += dt / (if pry { PRY_TIME } else { BAG_TIME })
+    if (room[0] || room[1]) && (!both || on[0] && on[1]) {
+        l.work += pace / (if pry { PRY_TIME } else { BAG_TIME })
     } else {
-        l.work = std.f64.max(0.0, l.work - dt * (if pry { 0.25 } else { 2.0 }))
+        l.work = std.f64.max(0.0, l.work - pace * (if pry { 0.25 } else { 2.0 }))
     }
     if l.work >= 1.0 {
         let by: u64 = match l.starter { .Some(s) if room[s] => s, _ => if room[0] { 0 } else { 1 } }
