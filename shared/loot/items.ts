@@ -64,7 +64,7 @@ const items = {
     latin: "Pycnopodia helianthoides",
     common: "Sunflower star, wasting",
     category: "specimen",
-    note: "Its arms are falling away from the wasting disease. With the stars gone, nothing eats the urchins.",
+    note: "Its arms are falling away from the wasting disease. With the stars gone, hunting urchins falls to the sea otters, and they pass over the starved ones on the barrens.",
   },
   "bloom-sample": {
     latin: "Pseudo-nitzschia australis",
@@ -110,7 +110,7 @@ const items = {
   },
   "sealion-swab": {
     latin: "Zalophus californianus, serum",
-    common: "Swab from the seizing sea lion",
+    common: "Blood serum from the seizing sea lion",
     category: "sample",
     note: "Well fed and unhurt, yet seizing, its head weaving side to side. Its serum holds domoic acid, which attacks the nerves.",
   },

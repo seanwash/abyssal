@@ -618,7 +618,7 @@ export class Hud {
       pried: `Pried free together: ${latin}`,
       dropped:
         item?.category === "sample"
-          ? `It lets you take a swab: ${latin}`
+          ? `It lets you take a sample: ${latin}`
           : `Something fell from the wreck: ${latin}`,
       returned: `${who} lost ${who === "You" ? "your" : "their"} bag's ${finds(f.n)}. They drift back where they were found.`,
       // Your own climb-out shows on the station's screen, and an empty-handed one needs no news.
