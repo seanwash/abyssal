@@ -372,7 +372,9 @@ fn Dive.free_gear(mut d: Dive, i: u64, by: u64, fine: bool) {
         let from = d.beasts[i].body.at
         let to = d.divers[by].body.at.less(from)
         let far = hyp2(to.x, to.z)
-        let step = if far > 0.01 { FREED / far } else { 0.0 }
+        // No diver can reach the top of an animal's rock, so there it falls at the edge.
+        let off = if d.beasts[i].nature().ashore { ROCK_EDGE } else { FREED }
+        let step = if far > 0.01 { off / far } else { 0.0 }
         let at = P3 { x: from.x + to.x * step, y: from.y, z: from.z + to.z * step }
         let piece = d.roll_piece(d.luck(), fine)
         d.haul[k] = Loot { thing: .Gear { piece }, lot: .Lying, at, home: at, fall: -0.2, held_off: .Some(by), ..l }

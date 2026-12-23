@@ -1,0 +1,94 @@
+/// The sea lion, hauled out sick on a ledge at the waterline. Domoic acid, the poison in an algal
+/// bloom, gives it seizures in bouts, as it does to California sea lions. It is never after anyone.
+/// Between seizures it lies limp and a diver can soothe it, and at the height of one its flailing
+/// winds whoever is right beside it. Its song holds the next seizure off.
+namespace rules
+
+const SEALION: Nature = Nature { hull: Hull { r: 0.5, h: 0.35 }, notice: 0.0, earshot: 7.0, forgets: 0.04, ashore: true }
+/// Seconds a seizure lasts, and the least and the spread of the quiet between two.
+const BOUT: f64 = 3.2
+const QUIET: f64 = 7.0
+const QUIET_SPREAD: f64 = 4.0
+/// The quiet that finishing its song is sure to bring.
+const HELD_OFF: f64 = 4.5
+/// How near its flailing reaches. The song carries much farther, so backing off costs nothing.
+const FLAIL: f64 = 2.6
+const FLAIL_AIR: f64 = 6.0
+
+/// What the sea lion is doing.
+@derive(Copy) pub enum Sealion {
+    Rest { left: f64 },
+    Seize { left: f64, flailed: bool },
+}
+
+fn sealion(home: P3) -> Beast {
+    Beast { home, body: Body { at: home, vel: P3.ZERO, yaw: -0.45 }, mind: .Sealion(.Rest { left: 2.5 }) }
+}
+
+/// In the rhythm of slow breathing, a short breath in and a long one out, twice over. Both taps
+/// are the same note, and the holds go up and then come home.
+pub fn sealion_song() -> Vec<Note> { [tap(4.0), hold(7.0), tap(4.0), hold(0.0)] }
+
+pub fn Sealion.busy(s: Sealion) -> bool { s is .Seize { .. } }
+/// How strong its seizure is, 0 to 1, rising and falling over the bout.
+pub fn Sealion.fit(s: Sealion) -> f64 {
+    match s {
+        .Seize { left, .. } => std.f64.sin(std.f64.clamp(1.0 - left / BOUT, 0.0, 1.0) * 3.141592653589793)
+        .Rest { .. } => 0.0
+    }
+}
+/// Nothing stops a seizure once it has begun, but the next can be held off.
+fn Sealion.held_off(s: Sealion) -> Sealion {
+    match s {
+        .Rest { left } => .Rest { left: std.f64.max(left, HELD_OFF) }
+        .Seize { left, flailed } => .Seize { left, flailed }
+    }
+}
+
+/// One step of its sickness.
+fn Dive.sealion_step(mut d: Dive, mut s: Beast, doing: Sealion, dt: f64) {
+    if s.calm { return }
+    match doing {
+        .Rest { left } => {
+            let now = left - dt
+            s.mind = .Sealion(if now <= 0.0 { .Seize { left: BOUT, flailed: false } } else { .Rest { left: now } })
+        }
+        .Seize { left, flailed } => {
+            let strong = doing.fit() > 0.8
+            if strong && !flailed { d.sealion_flail(mut s) }
+            let now = left - dt
+            // A calmer animal seizes less often.
+            let quiet = QUIET + (d.clock * 7.3) % QUIET_SPREAD + s.meter * 4.0
+            s.mind = .Sealion(if now <= 0.0 { .Rest { left: quiet } } else { .Seize { left: now, flailed: flailed || strong } })
+        }
+    }
+}
+
+/// Its flippers push away and wind every diver right beside it.
+fn Dive.sealion_flail(mut d: Dive, mut s: Beast) {
+    for i in 0u64..2 {
+        let to = d.divers[i].body.at.less(s.body.at)
+        if !d.divers[i].swimming() || to.length() > FLAIL { continue }
+        d.divers[i].body.vel = d.divers[i].body.vel.plus(P3 { y: 0.0, ..to }.unit().times(3.0))
+        d.wound(mut s, i, FLAIL_AIR)
+    }
+}
+
+fn Sealion.write(s: Sealion, mut p: Pen) {
+    let (doing, left): (u8, f64) = match s {
+        .Rest { left } => (0, left)
+        .Seize { left, .. } => (1, left)
+    }
+    p.byte(doing)
+    p.num(left)
+}
+
+fn read_sealion(mut r: std.bytes.Reader) -> Option<Sealion> {
+    let doing = r.u8()?
+    let left = read_num(mut r)?
+    .Some(match doing {
+        0 => .Rest { left }
+        1 => .Seize { left, flailed: false }
+        _ => return .None
+    })
+}

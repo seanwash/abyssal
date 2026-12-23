@@ -54,9 +54,17 @@ fn Dive.lay_out(mut d: Dive, reef: Reef) {
     d.lay_gear(left)
 }
 
-/// Animal `i`, calm for good, leaves what it leaves where it is.
+/// How far from the middle of an animal ashore its find lies: at the edge of its rock.
+const ROCK_EDGE: f64 = 1.25
+
+/// Animal `i`, calm for good, leaves what it leaves where it is. One ashore lies facing the water, and
+/// leaves it at the edge ahead, since no diver can reach the top of its rock.
 fn Dive.leave_find(mut d: Dive, i: u64) {
     let at = d.beasts[i].body.at
+    if d.beasts[i].nature().ashore {
+        let yaw = d.beasts[i].body.yaw
+        at = at.plus(P3 { x: std.f64.sin(yaw), y: 0.0, z: std.f64.cos(yaw) }.times(ROCK_EDGE))
+    }
     for k in 0..d.haul.len() {
         let l = d.haul[k]
         let .Find { item } = l.thing else { continue }
@@ -119,7 +127,7 @@ fn Dive.gather(mut d: Dive, reef: Reef, on: [Option<u64>; 2], dt: f64) {
 /// boulder may be, so it rests on top of whatever is there.
 fn Loot.settle(mut l: Loot, reef: Reef, dt: f64) {
     if l.fall == 0.0 { return }
-    let below = if l.thing is .Gear { .. } { SURFACE_Y } else { l.at.y + 0.01 }
+    let below = if l.thing is .Gear { .. } { std.f64.max(SURFACE_Y, l.at.y + 0.01) } else { l.at.y + 0.01 }
     let rest = reef.surface_at(l.at.x, l.at.z, below) + REST_HEIGHT
     l.fall = std.f64.max(-1.2, l.fall - 3.0 * dt)
     l.at.y += l.fall * dt

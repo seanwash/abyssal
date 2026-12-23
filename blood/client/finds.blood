@@ -133,6 +133,7 @@ fn Mesh.look(mut m: Mesh, item: rules.Item, f: Frame, lit: f32) {
         .NitrateAnchovy3 => m.vial(f, 0x9ca430, lit)
         .LingcodSwab => m.vial(f, 0xc8c0a0, lit)
         .CabezonSwab => m.vial(f, 0xa8b888, lit)
+        .SealionSwab => m.vial(f, 0xe0b8a8, lit)
         .Ammonite => {
             m.lump(f, v3(0.0, 0.03, 0.0), v3(0.36, 0.11, 0.30), Skin { mottle: 0.4, ..shiny(0xc8c0ac, 0xffe0a0, lit * 0.5) })
             // A coil lying in the stone, ribbed, tightening to its heart.

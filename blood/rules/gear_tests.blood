@@ -111,7 +111,7 @@ test "a diver can reach all gear, wherever the tide uncovers it or an animal fre
     for k in 0..reef.boulders.len() {
         let rock = reef.boulders[k]
         let d = evening(reef)
-        if !d.beasts.any({ b => b.home.dist(rock.at) < 14.0 }) { continue }
+        if !d.beasts.any({ b => !b.nature().ashore && b.home.dist(rock.at) < 14.0 }) { continue }
         d.beasts[0].body.at = rock.at.plus(P3 { x: rock.radius() + 0.5, y: 0.0, z: 0.0 })
         d.divers[0].body.at = rock.at.plus(P3 { x: -2.0, y: rock.half_height() + 1.0, z: 0.0 })
         d.calm_for_good(0, 0)
