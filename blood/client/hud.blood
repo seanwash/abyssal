@@ -16,7 +16,7 @@ const NIGHT: Ink = Ink { r: 0.008, g: 0.043, b: 0.063, a: 0.60 }
 pub fn Ink.fade(i: Ink, k: f32) -> Ink { Ink { a: i.a * k, ..i } }
 
 /// What each shape's shader does; the order is the one in `INK_FS`.
-@derive(Copy) enum Shape { Fill, Letter, Diamond, Shade, Key, Pill }
+@derive(Copy) enum Shape { Fill, Letter, Diamond, Shade, Key, Pill, Line }
 
 pub struct Hud {
     letters: Letters
@@ -80,7 +80,7 @@ pub fn Hud.missed(mut h: Hud, beat: rules.Beat) {
 }
 
 fn Hud.shape(mut h: Hud, x: f32, y: f32, w: f32, tall: f32, shape: Shape, ink: Ink) {
-    let kind: f32 = match shape { .Fill => 0.0, .Letter => 1.0, .Diamond => 2.0, .Shade => 3.0, .Key => 4.0, .Pill => 5.0 }
+    let kind: f32 = match shape { .Fill => 0.0, .Letter => 1.0, .Diamond => 2.0, .Shade => 3.0, .Key => 4.0, .Pill => 5.0, .Line => 6.0 }
     for v in [x, y, w, tall, 0.0, 0.0, w, tall, ink.r, ink.g, ink.b, ink.a, kind] { h.data.push(v) }
 }
 fn Hud.fill(mut h: Hud, x: f32, y: f32, w: f32, tall: f32, ink: Ink) { h.shape(x, y, w, tall, Shape.Fill, ink) }
@@ -182,8 +182,9 @@ fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, bag: [rules.Thing],
     h.right("${(share * 100.0).ceil().to_u32()}", 312.0, y, Set { size: 15.0, ink: if low { ALARM } else { SOFT } })
 }
 
-/// The caption's words: what is near, and what to do about it.
-struct Caption { kick: str = "", title: str = "", sub: str = "", act: str = "", alarm: bool = false }
+/// The caption's words: what is near, and what to do about it. `stuck` is when holding the key does
+/// nothing yet, so the words do not light up as if it did.
+struct Caption { kick: str = "", title: str = "", sub: str = "", act: str = "", alarm: bool = false, stuck: bool = false }
 
 /// The animal the plate speaks of: which one, its words, and whether you know its song.
 pub struct Near { pub beast: u64, pub words: Words, pub learned: bool }
@@ -203,17 +204,46 @@ fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
     (near.words.closer.clone(), false)
 }
 
+/// Whether diver `i`'s key is on `find`, as the dive sees it.
+fn on_find(d: rules.Dive, i: u64, find: u64) -> bool { match d.target(i) { .Bag { find: f } => f == find, _ => false } }
+
+/// What a find that takes both divers still needs, for one whose key reaches it. Also whether
+/// holding the key does nothing yet.
+fn both_act(d: rules.Dive, me: u64, find: u64) -> (str, bool) {
+    let other = d.divers[1 - me]
+    let mine = d.divers[me].stroke.act
+    if other.aboard { return ("It takes both of you, and your buddy is at the station", true) }
+    if !on_find(d, 1 - me, find) {
+        return (if d.reach(1 - me, find) == rules.Reach.Behind { "It takes both of you. Your buddy needs to turn toward it" } else { "It takes both of you. Your buddy needs to come closer" }, true)
+    }
+    if mine && other.stroke.act { return ("It’s coming loose. Keep holding [Space]", false) }
+    if mine { return ("Your buddy needs to hold [Space] too", true) }
+    (if other.stroke.act { "Your buddy has hold of it. Hold [Space] too" } else { "It takes both of you: hold [Space] on it together" }, false)
+}
+
+/// A find the buddy is holding the key on that will not come loose without this diver.
+fn wanted_at(d: rules.Dive, me: u64) -> Option<u64> {
+    if !d.divers[1 - me].stroke.act { return .None }
+    match d.target(1 - me) {
+        .Bag { find } => if d.takes_both(d.haul[find].thing) { .Some(find) } else { .None }
+        _ => .None
+    }
+}
+
 /// What the key does to the find it reaches.
 fn bag_caption(d: rules.Dive, me: u64, find: u64) -> Caption {
-    let tag = tag_of(d.haul[find].thing)
-    let pry = match d.haul[find].thing { .Find { item } => item.facts().pry, .Gear { .. } => false }
-    let full = d.bag(me).len() >= d.divers[me].build.room()
-    let other = d.divers[1 - me]
+    let thing = d.haul[find].thing
+    let tag = tag_of(thing)
+    let both = d.takes_both(thing)
+    // Either bag will do for what both work loose.
+    let full = d.bag_full(me) && !(both && !d.bag_full(1 - me))
+    let (waits, stuck) = if both { both_act(d, me, find) } else { ("", false) }
     let act = if full { "Your bag is full. Climb out at a station’s line to log it." }
-        else if !pry { "Hold [Space] to bag it" }
-        else if other.here { "It takes both of you: hold [Space] on it together" }
-        else { "It takes two divers to work this loose. Bring your buddy." }
-    Caption { kick: tag.kick, title: tag.title, sub: tag.sub, act, alarm: full }
+        else if !thing.pry() { "Hold [Space] to bag it" }
+        else if both { waits }
+        else if d.divers[me].stroke.act { "It’s coming loose. Keep holding [Space]" }
+        else { "Hold [Space] to work it loose. Alone, it takes a while." }
+    Caption { kick: tag.kick, title: tag.title, sub: tag.sub, act, alarm: full, stuck }
 }
 
 /// What to do at a station's line, for a diver beside one.
@@ -257,7 +287,12 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
     if line_caption(d, me) is .Some(c) { return c }
     if d.find_past_reach(me) is .Some(find) {
         let to = d.haul[find].at.less(diver.body.at)
-        return Caption { act: if to.y < -0.8 { "Sink [J] to reach it" } else if to.y > 0.8 { "Rise [K] to reach it" } else { "Turn toward it" }, ..bag_caption(d, me, find) }
+        let act = if to.y < -0.8 { "Sink [J] to reach it" } else if to.y > 0.8 { "Rise [K] to reach it" }
+            else if d.reach(me, find) == rules.Reach.Far { "Swim closer to reach it" } else { "Turn toward it" }
+        return Caption { act, stuck: true, ..bag_caption(d, me, find) }
+    }
+    if wanted_at(d, me) is .Some(find) {
+        return Caption { act: "Your buddy has hold of this, but it takes both of you. Swim to them", stuck: true, alarm: false, ..bag_caption(d, me, find) }
     }
     if hints { return Caption { act: "[W A S D] swim    [J] [K] sink, rise    [Space] act    [M] sound" } }
     Caption {}
@@ -273,7 +308,7 @@ fn Hud.caption(mut h: Hud, c: Caption, acting: bool, ledger: f32) {
     if c.act.len() == 0 && !named { return }
     let tall: f32 = if named { 118.0 } else { 50.0 }
     h.shape(x - 330.0, y + 20.0 - tall, 660.0, tall + 6.0, Shape.Shade, Ink { r: 0.012, g: 0.031, b: 0.043, a: 0.80 })
-    let ink = if c.alarm { ALARM } else if acting { GOLD } else { PAPER }
+    let ink = if c.alarm { ALARM } else if acting && !c.stuck { GOLD } else { PAPER }
     let half = h.middle(c.act, x, y, Set { size: 18.0, face: Face.Italic, ink })
     if !named { return }
     h.fill(x - half, y - 23.0, half * 2.0, 1.0, RULE)

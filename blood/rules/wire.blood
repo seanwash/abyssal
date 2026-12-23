@@ -3,7 +3,7 @@
 namespace rules
 
 /// Bumped when messages change, so an old page is told to reload instead of misreading.
-pub const WIRE: u8 = 8
+pub const WIRE: u8 = 9
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
@@ -40,6 +40,8 @@ fn beat_of(bits: u8) -> Beat { if bits == 1 { Beat.Short } else if bits == 2 { B
 pub fn Choice.write(c: Choice) -> Vec<u8> {
     let row: [u64; 3] = match c {
         .Evening => [0, 0, 0]
+        .Pin { item, question } => [1, item.tag(), question.tag()]
+        .Mark { question, answer } => [2, question.tag(), answer]
         .Wear { piece } => [10, (piece / 256).to_u64(), (piece % 256).to_u64()]
         .GiveAway { piece } => [11, (piece / 256).to_u64(), (piece % 256).to_u64()]
     }
@@ -49,8 +51,14 @@ pub fn Choice.write(c: Choice) -> Vec<u8> {
 /// A choice from bytes a browser sent, or nothing if they are not one.
 pub fn Choice.read(b: [u8]) -> Option<Choice> {
     if b.len() != 4 || b[0] != WIRE { return .None }
-    let piece = b[2].to_u16() * 256 + b[3].to_u16()
-    if b[1] == 0 { .Some(.Evening) } else if b[1] == 10 { .Some(.Wear { piece }) } else if b[1] == 11 { .Some(.GiveAway { piece }) } else { .None }
+    match b[1] {
+        0 => .Some(.Evening)
+        1 => .Some(.Pin { item: Item.at(b[2].to_u64())?, question: Question.at(b[3].to_u64())? })
+        2 => .Some(.Mark { question: Question.at(b[2].to_u64())?, answer: b[3].to_u64() })
+        10 => .Some(.Wear { piece: b[2].to_u16() * 256 + b[3].to_u16() })
+        11 => .Some(.GiveAway { piece: b[2].to_u16() * 256 + b[3].to_u16() })
+        _ => .None
+    }
 }
 
 struct Pen { out: Vec<u8> }
@@ -126,12 +134,16 @@ fn Pen.shelf(mut p: Pen, s: Shelf) {
         p.out.push_u32_le(e.trip)
         p.byte((if e.yours { 1u8 } else { 0 }) + (if e.theirs { 2u8 } else { 0 }))
     }
+    s.case.write(mut p)
     s.gear.write(mut p)
 }
 fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     let trips = r.u32_le()?
     let flags = r.u8()?
-    let s = Shelf { trips, yours: flags & 1 != 0, kept: if flags & 2 != 0 { .Saved } else if flags & 4 != 0 { .Failed } else { .Nowhere }, fresh: [], entries: [], gear: Rack { hung: [], fresh: 0 } }
+    let s = Shelf {
+        trips, yours: flags & 1 != 0, kept: if flags & 2 != 0 { .Saved } else if flags & 4 != 0 { .Failed } else { .Nowhere }, fresh: [], entries: []
+        case: Case { pins: [], settled: [], marks: [] }, gear: Rack { hung: [], fresh: 0 }
+    }
     for _i in 0..r.u8()? { s.fresh.push(Item.at(r.u8()?.to_u64())?) }
     for _i in 0..r.u8()? {
         let item = Item.at(r.u8()?.to_u64())?
@@ -140,6 +152,7 @@ fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
         let whose = r.u8()?
         s.entries.push(Entry { item, count, trip, yours: whose & 1 != 0, theirs: whose & 2 != 0 })
     }
+    s.case = read_case(mut r)?
     s.gear = read_rack(mut r)?
     .Some(s)
 }

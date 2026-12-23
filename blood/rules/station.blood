@@ -97,6 +97,9 @@ fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
 @derive(Copy) pub enum Choice {
     /// Begin a new evening.
     Evening,
+    /// Pin a clue to a question on the case board, or mark the answer you believe.
+    Pin { item: Item, question: Question },
+    Mark { question: Question, answer: u64 },
     /// Put on a piece of gear, by its id, or take it off if it is on.
     Wear { piece: u16 },
     /// Give a piece away for good.
@@ -111,6 +114,8 @@ pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
     if !d.divers[who].here || !d.divers[who].aboard { return }
     let refused = match choice {
         .Evening => d.renew(reef)
+        .Pin { item, question } => d.pin(who, item, question)
+        .Mark { question, answer } => d.mark(who, question, answer)
         .Wear { piece } => d.wear(who, piece)
         .GiveAway { piece } => d.give_away(piece)
     }

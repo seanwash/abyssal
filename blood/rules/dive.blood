@@ -112,6 +112,7 @@ pub fn Dive.seat(mut d: Dive, reef: Reef, i: u64, who: str) {
         d.who[other] = "$who-ii"
         d.divers[other].build = d.build_of(other)
     }
+    if d.who[i] != who { d.forget_marks(i) }
     d.who[i] = who.clone()
     d.join(reef, i)
     d.divers[i].aboard = d.log.trips > 0

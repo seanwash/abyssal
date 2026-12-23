@@ -13,14 +13,14 @@ fn area(name: str, sub: str, at: Uv, r: f64, color: u32, dark: f64, reach: f64, 
 
 pub fn areas() -> Vec<Area> {
     [
-        area("San Carlos Beach", "Shore entry", uv(112.0, -22.0), 11.0, 0x3a675c, 0.86, 1.45, 1.0),
+        area("San Carlos Beach", "Sandy shallows off the beach", uv(112.0, -22.0), 11.0, 0x3a675c, 0.86, 1.45, 1.0),
         area("The Breakwater", "Sea lions hauled out above", uv(122.0, 0.0), 15.0, 0x345f55, 0.88, 1.30, 0.9),
         area("Kelp Corridors", "Giant kelp over granite", uv(58.0, 2.0), 46.0, 0x33543f, 0.90, 1.15, 0.80),
-        area("McAbee Boulders", "Optional rubble", uv(2.0, -19.0), 12.0, 0x305248, 0.88, 1.20, 0.8),
-        area("The Anchovy Line", "Clue trail toward Moss Landing", uv(80.0, 30.0), 30.0, 0x1c4450, 0.92, 1.05, 0.55),
+        area("McAbee Boulders", "Boulders among the kelp", uv(2.0, -19.0), 12.0, 0x305248, 0.88, 1.20, 0.8),
+        area("The Anchovy Line", "Dim water beyond the kelp", uv(80.0, 30.0), 30.0, 0x1c4450, 0.92, 1.05, 0.55),
         area("Urchin Barren", "Grazed to bare rock", uv(-34.0, 15.0), 17.0, 0x345f58, 0.88, 1.25, 0.85),
         area("Surge Gate", "A gap in the wall", uv(-64.0, 16.5), 10.0, 0x1f444a, 0.92, 1.05, 0.5),
-        area("Cannery Ruins", "The far end", uv(-98.0, -2.0), 26.0, 0x10262e, 0.95, 0.95, 0.22),
+        area("Cannery Ruins", "Dark water over broken rock", uv(-98.0, -2.0), 26.0, 0x10262e, 0.95, 0.95, 0.22),
     ]
 }
 

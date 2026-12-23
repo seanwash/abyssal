@@ -16,6 +16,7 @@ namespace rules
     AbaloneShell,
     SunflowerStar,
     BloomSample,
+    Anchovy,
     NitrateBarren,
     NitrateAnchovy1,
     NitrateAnchovy2,
@@ -30,7 +31,7 @@ pub struct Facts {
     pub latin: str
     pub name: str
     pub rank: Rank
-    /// Both divers have to work it loose together.
+    /// It is wedged fast: both divers work it loose together, or a lone diver takes longer.
     pub pry: bool = false
     /// What the station's shelf says of it.
     pub note: str
@@ -64,44 +65,19 @@ pub fn Item.facts(i: Item) -> Facts {
         }
         .SunflowerStar => Facts {
             latin: "Pycnopodia helianthoides", name: "Sunflower star, wasting", rank: .Specimen
-            note: "Its arms are falling away from the wasting disease. With the stars gone, nothing eats the urchins."
+            note: "Its arms are falling away from the wasting disease. With the stars gone, hunting urchins falls to the sea otters, and they pass over the starved ones on the barrens."
         }
-        .BloomSample => Facts {
-            latin: "Pseudo-nitzschia australis", name: "Water sample, bloom diatoms", rank: .Sample
-            note: "Rust-coloured water from the floor of the Hollow. These diatoms can make domoic acid."
-        }
-        .NitrateBarren => Facts {
-            latin: "Nitrate, 4 μmol/L", name: "Water sample, Urchin Barren", rank: .Sample
-            note: "Ordinary water for the season. Whatever is wrong with the bay, it isn’t coming off the barren."
-        }
-        .NitrateAnchovy1 => Facts {
-            latin: "Nitrate, 12 μmol/L", name: "Water sample, Anchovy Line, near", rank: .Sample
-            note: "Taken where the line leaves the kelp. A little high."
-        }
-        .NitrateAnchovy2 => Facts {
-            latin: "Nitrate, 21 μmol/L", name: "Water sample, Anchovy Line, middle", rank: .Sample
-            note: "Higher again, farther out along the line, and the water no colder. Upwelling alone does not do that."
-        }
-        .NitrateAnchovy3 => Facts {
-            latin: "Nitrate, 34 μmol/L", name: "Water sample, Anchovy Line, far", rank: .Sample
-            note: "The highest yet, at the last of the line before the dark. The readings climb toward Moss Landing."
-        }
-        .LingcodSwab => Facts {
-            latin: "Ophiodon elongatus, mucus", name: "Swab from the calmed lingcod", rank: .Sample
-            note: "Taken once it settled. No wound and no parasite."
-        }
-        .CabezonSwab => Facts {
-            latin: "Scorpaenichthys marmoratus, mucus", name: "Swab from the calmed cabezon", rank: .Sample
-            note: "Taken once it settled. The inside of its mouth is turquoise, as it is in every cabezon, and its eggs are poison to anything that eats them."
-        }
-        .SealionSwab => Facts {
-            latin: "Zalophus californianus, serum", name: "Blood serum from the sick sea lion", rank: .Sample
-            note: "Well fed and unhurt, yet seizing, its head weaving side to side. Its serum holds domoic acid, which attacks the nerves."
-        }
-        .Ammonite => Facts {
-            latin: "Ammonoidea", name: "Ammonite, out of place", rank: .Evidence, pry: true
-            note: "Ammonites died out with the dinosaurs, long before the bay’s fossil beds formed. This one came in with rock dumped from somewhere else."
-        }
+        // What clues say is part of the case.
+        .BloomSample => bloom_clue()
+        .Anchovy => anchovy_clue()
+        .NitrateBarren => nitrate_clue(0)
+        .NitrateAnchovy1 => nitrate_clue(1)
+        .NitrateAnchovy2 => nitrate_clue(2)
+        .NitrateAnchovy3 => nitrate_clue(3)
+        .LingcodSwab => lingcod_clue()
+        .CabezonSwab => cabezon_clue()
+        .SealionSwab => sealion_clue()
+        .Ammonite => ammonite_clue()
     }
 }
 
@@ -134,6 +110,10 @@ pub fn spots() -> Vec<Spot> {
         Spot { item: .NitrateAnchovy2, at: uv(87.0, 37.0) },
         Spot { item: .NitrateAnchovy3, at: uv(101.0, 51.0) },
         Spot { item: .BloomSample, at: uv(99.0, 51.0) },
+        // An anchovy by each, so the line shows what it is named for.
+        Spot { item: .Anchovy, at: uv(75.0, 22.0) },
+        Spot { item: .Anchovy, at: uv(85.0, 38.0) },
+        Spot { item: .Anchovy, at: uv(100.0, 49.0) },
         Spot { item: .NitrateBarren, at: uv(-29.0, 13.0) },
         Spot { item: .UrchinTest, at: uv(-36.0, 13.0) },
     ]
