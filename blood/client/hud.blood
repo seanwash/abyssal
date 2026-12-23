@@ -1,0 +1,299 @@
+/// The plate the dive is drawn on: a double rule round the screen, the place, depth, each diver's
+/// air, and a caption that names what is near and what the action key does to it.
+namespace client
+
+const PAPER: Ink = Ink { r: 0.925, g: 0.894, b: 0.808, a: 1.0 }
+const SOFT: Ink = Ink { r: 0.925, g: 0.894, b: 0.808, a: 0.72 }
+const GOLD: Ink = Ink { r: 0.788, g: 0.635, b: 0.290, a: 1.0 }
+const RULE: Ink = Ink { r: 0.788, g: 0.635, b: 0.290, a: 0.36 }
+const ALARM: Ink = Ink { r: 0.878, g: 0.443, b: 0.310, a: 1.0 }
+const AIR: Ink = Ink { r: 0.184, g: 0.561, b: 0.541, a: 1.0 }
+const CALM: Ink = Ink { r: 0.690, g: 0.560, b: 1.0, a: 1.0 }
+const NIGHT: Ink = Ink { r: 0.008, g: 0.043, b: 0.063, a: 0.60 }
+
+/// A colour as the screen shows it.
+@derive(Copy) pub struct Ink { pub r: f32, pub g: f32, pub b: f32, pub a: f32 }
+pub fn Ink.fade(i: Ink, k: f32) -> Ink { Ink { a: i.a * k, ..i } }
+
+/// What each shape's shader does; the order is the one in `INK_FS`.
+@derive(Copy) enum Shape { Fill, Letter, Diamond, Shade, Key }
+
+pub struct Hud {
+    letters: Letters
+    mesh: u32
+    program: u32
+    data: Vec<f32>
+    /// Screen dots to one of the layout's points.
+    dot: f32
+    w: f32
+    h: f32
+    news: str
+    news_ink: Ink
+    news_left: f32
+    /// Seconds the key hints still have to show.
+    hints: f32
+}
+
+pub fn Hud.open(roman: [u8], italic: [u8]) -> Hud needs { Gpu } {
+    let mesh = Gpu.mesh([2u8])
+    let corners: [f32; 8] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+    let index: [u32; 6] = [0, 1, 2, 1, 3, 2]
+    Gpu.fill(mesh, corners, index)
+    Hud {
+        letters: Letters.open(roman, italic)
+        mesh
+        program: Gpu.program("${HEAD}${INK_VS}", "${HEAD}${INK_FS}")
+        data: []
+        dot: 1.0
+        w: 0.0
+        h: 0.0
+        news: ""
+        news_ink: PAPER
+        news_left: 0.0
+        hints: 30.0
+    }
+}
+
+/// Shows a line in the top rule for `seconds`.
+pub fn Hud.tell(mut h: Hud, line: str, ink: Ink, seconds: f32) {
+    h.news = line.clone()
+    h.news_ink = ink
+    h.news_left = seconds
+}
+
+fn Hud.shape(mut h: Hud, x: f32, y: f32, w: f32, tall: f32, shape: Shape, ink: Ink) {
+    let kind: f32 = match shape { .Fill => 0.0, .Letter => 1.0, .Diamond => 2.0, .Shade => 3.0, .Key => 4.0 }
+    for v in [x, y, w, tall, 0.0, 0.0, w, tall, ink.r, ink.g, ink.b, ink.a, kind] { h.data.push(v) }
+}
+fn Hud.fill(mut h: Hud, x: f32, y: f32, w: f32, tall: f32, ink: Ink) { h.shape(x, y, w, tall, Shape.Fill, ink) }
+
+/// A one-point rule round a box.
+fn Hud.frame(mut h: Hud, x: f32, y: f32, w: f32, tall: f32, ink: Ink) {
+    h.fill(x, y, w, 1.0, ink)
+    h.fill(x, y + tall - 1.0, w, 1.0, ink)
+    h.fill(x, y + 1.0, 1.0, tall - 2.0, ink)
+    h.fill(x + w - 1.0, y + 1.0, 1.0, tall - 2.0, ink)
+}
+
+/// How words are set. `[Space]` in the words draws a key cap.
+@derive(Copy) struct Set { size: f32, face: Face = Face.Roman, ink: Ink = PAPER, track: f32 = 0.0 }
+
+/// Sets `words` from `x` along the baseline `y` and returns where they end. Draws nothing unless `draw`.
+fn Hud.run(mut h: Hud, words: str, x: f32, y: f32, set: Set, draw: bool) -> f32 {
+    let pen = x
+    let cap = x
+    let at: u64 = 0
+    while at < words.len() {
+        let next = std.bytes.decode_utf8_at(words, at) catch { _ => break }
+        at += next.len
+        let code = next.c
+        if code == 91 {
+            cap = pen + 2.0
+            pen += 2.0 + set.size * 0.34
+            continue
+        }
+        if code == 93 {
+            pen += set.size * 0.34
+            if draw { h.shape(cap, y - set.size * 0.84, pen - cap, set.size * 1.12, Shape.Key, set.ink.fade(0.8)) }
+            pen += 2.0
+            continue
+        }
+        let g = h.letters.glyph(set.face, code)
+        if draw && g.w > 0.0 {
+            let k = set.size / EM
+            for v in [
+                pen + g.x * set.size, y + g.y * set.size, g.w * k, g.h * k, g.sx, g.sy, g.w, g.h,
+                set.ink.r, set.ink.g, set.ink.b, set.ink.a, 1.0,
+            ] { h.data.push(v) }
+        }
+        pen += g.advance * set.size + set.track
+    }
+    pen
+}
+fn Hud.left(mut h: Hud, words: str, x: f32, y: f32, set: Set) -> f32 { h.run(words, x, y, set, true) }
+fn Hud.right(mut h: Hud, words: str, x: f32, y: f32, set: Set) {
+    let w = h.run(words, 0.0, 0.0, set, false)
+    let _ = h.run(words, x - w, y, set, true)
+}
+/// Returns half the width set.
+fn Hud.middle(mut h: Hud, words: str, x: f32, y: f32, set: Set) -> f32 {
+    let half = h.run(words, 0.0, 0.0, set, false) / 2.0
+    h.run(words, x - half, y, set, true)
+    half
+}
+
+fn Hud.plate(mut h: Hud) {
+    let (w, tall) = (h.w, h.h)
+    h.frame(12.0, 12.0, w - 24.0, tall - 24.0, RULE)
+    h.frame(16.0, 16.0, w - 32.0, tall - 32.0, RULE)
+    for x in [12.5f32, w - 12.5] {
+        for y in [12.5f32, tall - 12.5] { h.shape(x - 6.0, y - 6.0, 12.0, 12.0, Shape.Diamond, GOLD.fade(0.8)) }
+    }
+}
+
+/// One diver's line in the ledger: their number, name and air.
+fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, y: f32, clock: f32) {
+    h.left(if i == 0 { "I" } else { "II" }, 30.0, y, Set { size: 16.0, ink: GOLD })
+    let suit = SUITS[i]
+    h.shape(51.0, y - 10.0, 10.0, 10.0, Shape.Diamond, Ink {
+        r: ((suit >> 16) & 255).to_f32() / 255.0, g: ((suit >> 8) & 255).to_f32() / 255.0, b: (suit & 255).to_f32() / 255.0, a: 1.0
+    })
+    h.left(name, 68.0, y, Set { size: 16.0, ink: SOFT })
+    if d.down {
+        h.left("out of air", 134.0, y, Set { size: 16.0, face: Face.Italic, ink: ALARM })
+        return
+    }
+    let share = std.f64.clamp(d.air / rules.AIR_MAX, 0.0, 1.0).to_f32()
+    let low = share < 0.25
+    let ink = if low { ALARM.fade(0.68 + 0.32 * std.f32.sin(clock * 7.0)) } else { AIR }
+    h.fill(134.0, y - 9.0, 150.0, 8.0, NIGHT)
+    h.fill(135.0, y - 8.0, 148.0 * share, 6.0, ink)
+    h.frame(134.0, y - 9.0, 150.0, 8.0, GOLD.fade(0.6))
+    h.right("${(share * 100.0).ceil().to_u32()}", 312.0, y, Set { size: 15.0, ink: if low { ALARM } else { SOFT } })
+}
+
+/// The caption's words: what is near, and what to do about it.
+struct Caption { kick: str = "", title: str = "", sub: str = "", act: str = "", alarm: bool = false }
+
+/// What the action key does to the lingcod now, or how to get in reach of it.
+fn lingcod_act(d: rules.Dive, me: u64) -> (str, bool) {
+    let diver = d.divers[me]
+    if d.target(me) is rules.Target.Calm {
+        if d.ling.busy() {
+            return (if diver.stroke.act { "Let go: holding on sets its calm back".clone() } else { "Too agitated: calm it once it settles".clone() }, true)
+        }
+        return (match d.ling.prey {
+            .Some(p) => if p == me { "Hold [Space] to calm. It’s after you: let go when it coils".clone() } else { "Hold [Space] to calm: it’s after your buddy, so it calms twice as fast".clone() }
+            .None => "Hold [Space] to calm".clone()
+        }, false)
+    }
+    let to = d.ling.body.at.less(diver.body.at)
+    let far = rules.hyp3(to.x, to.y * 0.5, to.z)
+    if far <= rules.LING_RANGE { return ("Turn toward it to calm".clone(), false) }
+    if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < rules.LING_RANGE {
+        return (if to.y < 0.0 { "Sink [J] to its depth to calm it".clone() } else { "Rise [K] to its depth to calm it".clone() }, false)
+    }
+    ("Swim closer to calm".clone(), false)
+}
+
+fn caption(d: rules.Dive, me: u64, hints: bool) -> Caption {
+    let diver = d.divers[me]
+    let other = d.divers[1 - me]
+    if diver.down {
+        let act = if other.here && !other.down { "Out of air. Your buddy can hold [Space] beside you to buddy-breathe." } else { "Out of air. You start again in a moment." }
+        return Caption { act: act.clone(), alarm: true }
+    }
+    if other.here && other.down {
+        let near = d.target(me) is rules.Target.Buddy { .. }
+        return Caption {
+            kick: "OUT OF AIR".clone(), title: "Your buddy".clone(), alarm: true
+            act: if near { "Hold [Space] to buddy-breathe".clone() } else { "Swim to your buddy and hold [Space] to buddy-breathe".clone() }
+        }
+    }
+    let to = d.ling.body.at.less(diver.body.at)
+    if rules.hyp3(to.x, to.y * 0.5, to.z) < rules.LING_RANGE * 2.2 {
+        if d.ling.is_calm() {
+            return Caption { kick: "CALM".clone(), title: "Ophiodon elongatus".clone(), sub: "Lingcod".clone(), act: "It settles over its eggs. Press [R] to dive again".clone() }
+        }
+        let (act, alarm) = lingcod_act(d, me)
+        return Caption { kick: "SICK ANIMAL".clone(), title: "Ophiodon elongatus".clone(), sub: "Lingcod".clone(), act, alarm }
+    }
+    if diver.air < 25.0 { return Caption { act: "Air is low: rise to the surface to refill.".clone(), alarm: true } }
+    if hints { return Caption { act: "[W A S D] swim    [J] [K] sink, rise    [Space] act    [M] sound".clone() } }
+    Caption {}
+}
+
+fn Hud.caption(mut h: Hud, c: Caption, acting: bool) {
+    let x = h.w / 2.0
+    let y = h.h - 34.0
+    let named = c.title.len() > 0
+    if c.act.len() == 0 && !named { return }
+    let tall: f32 = if named { 118.0 } else { 50.0 }
+    h.shape(x - 330.0, h.h - 14.0 - tall, 660.0, tall + 6.0, Shape.Shade, Ink { r: 0.012, g: 0.031, b: 0.043, a: 0.80 })
+    let ink = if c.alarm { ALARM } else if acting { GOLD } else { PAPER }
+    let half = h.middle(c.act, x, y, Set { size: 18.0, face: Face.Italic, ink })
+    if !named { return }
+    h.fill(x - half, y - 23.0, half * 2.0, 1.0, RULE)
+    if c.sub.len() > 0 { h.middle(c.sub, x, y - 32.0, Set { size: 16.0, ink: SOFT }) }
+    let title = y - (if c.sub.len() > 0 { 50.0 } else { 34.0 })
+    h.middle(c.title, x, title, Set { size: 23.0, face: Face.Italic })
+    let _ = h.middle(c.kick, x, title - 23.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
+}
+
+/// A meter over the thing it measures.
+fn Hud.meter(mut h: Hud, at: math.Vec3, cam: Camera, share: f32, ink: Ink) {
+    let d = at.sub(cam.at)
+    let x = h.w * (0.5 + 0.5 * d.dot(cam.right) / cam.half_w)
+    let y = h.h * (0.5 - 0.5 * d.dot(cam.up) / cam.half_h)
+    h.fill(x - 34.0, y - 4.0, 68.0, 7.0, NIGHT)
+    h.fill(x - 33.0, y - 3.0, 66.0 * std.f32.clamp(share, 0.0, 1.0), 5.0, ink)
+    h.frame(x - 34.0, y - 4.0, 68.0, 7.0, PAPER.fade(0.6))
+}
+
+/// Everything the plate shows this frame.
+pub struct Reading {
+    pub me: u64
+    pub place: str
+    pub sub: str
+    pub camera: Camera
+    pub muted: bool
+    pub link: str
+    /// Where each diver and the lingcod are drawn.
+    pub divers: [math.Vec3; 2]
+    pub ling: math.Vec3
+}
+
+pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u32, dot: f32, mut globals: Vec<f32>) needs { Gpu } {
+    h.data.clear()
+    // Small windows shrink the plate rather than crowd it.
+    h.dot = dot * std.f32.clamp(w.to_f32() / dot / 1100.0, 0.55, 1.0)
+    h.w = w.to_f32() / h.dot
+    h.h = tall.to_f32() / h.dot
+    h.hints = std.f32.max(h.hints - dt, 0.0)
+    h.news_left -= dt
+    let clock = d.clock.to_f32()
+    let me = d.divers[r.me]
+    h.plate()
+    h.left("PLATE I · CANNERY ROW", 30.0, 38.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
+    h.left(r.place, 30.0, 63.0, Set { size: 26.0 })
+    h.left(r.sub, 30.0, 82.0, Set { size: 16.0, face: Face.Italic, ink: SOFT })
+    h.right("DEPTH", h.w - 28.0, 38.0, Set { size: 11.0, ink: SOFT, track: 2.6 })
+    let deep = (std.f64.max(0.0, -me.body.at.y) * 10.0).to_u32()
+    h.right("${deep / 10}.${deep % 10} m", h.w - 30.0, 66.0, Set { size: 30.0 })
+    let y: f32 = 86.0
+    if r.link.len() > 0 {
+        h.right(r.link, h.w - 30.0, y, Set { size: 16.0, face: Face.Italic, ink: SOFT })
+        y += 20.0
+    }
+    if r.muted { h.right("Sound off · [M]", h.w - 30.0, y, Set { size: 15.0, face: Face.Italic, ink: SOFT }) }
+
+    let row = h.h - 32.0
+    let other = 1 - r.me
+    if d.divers[other].here {
+        h.ledger(d.divers[other], other, "Buddy", row, clock)
+        row -= 24.0
+    }
+    h.ledger(me, r.me, "You", row, clock)
+
+    if !d.ling.is_calm() && d.ling.meter > 0.0 { h.meter(r.ling.add(v3(0.0, 0.9, 0.0)), r.camera, d.ling.meter.to_f32(), CALM) }
+    for i in 0u64..2 {
+        if d.divers[i].here && d.divers[i].down { h.meter(r.divers[i].add(v3(0.0, 0.9, 0.0)), r.camera, d.divers[i].revive.to_f32(), AIR) }
+    }
+    h.caption(caption(d, r.me, h.hints > 0.0), me.stroke.act)
+    if h.news_left > 0.0 {
+        let news = h.news.clone()
+        let ink = h.news_ink.fade(std.f32.min(1.0, h.news_left * 2.0))
+        let half = h.middle(news, h.w / 2.0, 41.0, Set { size: 20.0, ink })
+        h.fill(h.w / 2.0 - half - 54.0, 35.0, 40.0, 1.0, RULE)
+        h.fill(h.w / 2.0 + half + 14.0, 35.0, 40.0, 1.0, RULE)
+    }
+
+    globals[76] = h.w
+    globals[77] = h.h
+    globals[78] = h.dot
+    Gpu.state(true, false, false)
+    Gpu.texture(1, h.letters.sheet, false)
+    Gpu.use_program(h.program, globals)
+    Gpu.instances(h.mesh, [4u8, 4, 4, 1], h.data)
+    Gpu.draw(h.mesh, (h.data.len() / 13).to_u32())
+}

@@ -14,6 +14,19 @@ pub fn uv(u: f64, v: f64) -> Uv { Uv { u, v } }
 pub fn hyp2(a: f64, b: f64) -> f64 { std.f64.sqrt(a * a + b * b) }
 pub fn hyp3(a: f64, b: f64, c: f64) -> f64 { std.f64.sqrt(a * a + b * b + c * c) }
 pub fn P3.dist(a: P3, b: P3) -> f64 { hyp3(a.x - b.x, a.y - b.y, a.z - b.z) }
+pub const P3.ZERO: P3 = P3 { x: 0.0, y: 0.0, z: 0.0 }
+pub fn P3.plus(a: P3, b: P3) -> P3 { P3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+pub fn P3.less(a: P3, b: P3) -> P3 { P3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+pub fn P3.times(a: P3, k: f64) -> P3 { P3 { x: a.x * k, y: a.y * k, z: a.z * k } }
+pub fn P3.dot(a: P3, b: P3) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+pub fn P3.length(a: P3) -> f64 { hyp3(a.x, a.y, a.z) }
+/// `a` at length 1, or as it is when it has none.
+pub fn P3.unit(a: P3) -> P3 {
+    let l = a.length()
+    if l > 0.0 { P3 { x: a.x / l, y: a.y / l, z: a.z / l } } else { a }
+}
+/// `a` moved the share `k` of the way to `b`.
+pub fn P3.toward(a: P3, b: P3, k: f64) -> P3 { a.plus(b.less(a).times(k)) }
 
 /// The world point at a map point and height.
 pub fn Uv.at_height(p: Uv, y: f64) -> P3 {

@@ -1,0 +1,142 @@
+/// The lingcod's body: a chain that follows its head, so it whips round a turn, bunches in the
+/// coil and streams out straight behind the lunge.
+namespace client
+
+const LINKS: u64 = 11
+const LINK: f32 = 0.165
+/// How wide and tall it is at each link, nose to tail.
+const WIDE: [f32; 11] = [0.12, 0.235, 0.275, 0.265, 0.235, 0.20, 0.165, 0.13, 0.095, 0.06, 0.045]
+const TALL: [f32; 11] = [0.10, 0.185, 0.235, 0.245, 0.23, 0.205, 0.175, 0.145, 0.115, 0.085, 0.08]
+
+pub struct Fish {
+    links: Vec<math.Vec3>
+    stroke: f32
+    sick: f32
+    flare: f32
+    /// A pale glow that washes over it as it is soothed.
+    relief: f32
+    jaw: f32
+    meter: f32
+    eggs: u32
+}
+
+/// The lingcod's egg mass, a pale mound among the rocks.
+fn lay_eggs(home: math.Vec3) -> u32 needs { Gpu } {
+    let rng = rules.Rng.new(17)
+    let m = Mesh.new()
+    let level = Frame.new(home, 0.0, 0.0, 0.0)
+    for _i in 0..170 {
+        let a = (rng.next() * 6.2831853).to_f32()
+        let r = std.f32.sqrt(rng.next().to_f32()) * 0.75
+        let high = 0.05 + (1.0 - r / 0.75) * 0.40 * rng.next().to_f32()
+        let size = (0.055 + rng.next() * 0.035).to_f32()
+        let warm = rng.next().to_f32()
+        m.lump(level, v3(std.f32.cos(a) * r, high, std.f32.sin(a) * r), v3(size, size, size), Skin {
+            color: rgb(0xb8a78c).lerp(rgb(0xd9b7a0), warm), glow: v3(0.10, 0.085, 0.06)
+        })
+    }
+    let mesh = Gpu.mesh([3u8, 3, 3, 3, 1])
+    Gpu.fill(mesh, m.verts, m.index)
+    mesh
+}
+
+pub fn Fish.new(l: rules.Lingcod) -> Fish needs { Gpu } {
+    let f = Fish { links: [], stroke: 0.0, sick: 1.0, flare: 0.0, relief: 0.0, jaw: 0.0, meter: 0.0, eggs: lay_eggs(to_v3(l.home)) }
+    f.lie(l)
+    f
+}
+
+/// Lays it out straight behind its head.
+fn Fish.lie(mut f: Fish, l: rules.Lingcod) {
+    let body = Frame.new(to_v3(l.body.at), l.body.yaw.to_f32(), l.pitch.to_f32(), 0.0)
+    f.links.clear()
+    for i in 0..LINKS { f.links.push(body.out(v3(0.0, 0.0, 0.85 - i.to_f32() * LINK))) }
+}
+
+pub fn Fish.step(mut f: Fish, l: rules.Lingcod, at: math.Vec3, dt: f32) {
+    let speed = to_v3(l.body.vel).length()
+    let charge = l.charge().to_f32()
+    let lunging = l.mode is rules.Mode.Lunge { .. }
+    let nose = Frame.new(at, l.body.yaw.to_f32(), l.pitch.to_f32(), 0.0)
+    if f.links[2].sub(at).length() > 4.0 { f.lie(l) }
+    f.stroke += dt * (3.0 + std.f32.min(speed, 7.0) * 2.6)
+    // The head sways against the tail, and the coil draws the whole body into an S.
+    let sway = 0.035 + std.f32.min(speed, 4.0) * 0.012
+    let bend = 0.02 + std.f32.min(speed, 5.0) * 0.010 + charge * 0.085
+    f.links[0] = nose.out(v3(std.f32.sin(f.stroke) * sway, 0.0, 0.85 - charge * 0.22))
+    let straight = 1.0 - std.f32.exp(-(if lunging { 16.0f32 } else { 5.0 }) * dt)
+    for i in 1..LINKS {
+        let ahead = f.links[i - 1]
+        let wave = if charge > 0.0 { std.f32.sin(i.to_f32() * 1.05 + 0.6) } else { std.f32.sin(f.stroke - i.to_f32() * 0.62) }
+        let rest = ahead.add(nose.turn(v3(wave * bend * (0.4 + i.to_f32() * 0.16), 0.0, -LINK)))
+        let p = f.links[i].lerp(rest, if i < 3 { 1.0f32 } else { straight + 0.12 })
+        f.links[i] = ahead.add(p.sub(ahead).normalize_or_zero().scale(LINK * (1.0 - charge * 0.16)))
+    }
+    let meter = l.meter.to_f32()
+    let soothed = meter > f.meter + 0.00001
+    f.meter = meter
+    let calm = l.is_calm()
+    let relief: f32 = if soothed { 0.40 + std.f32.sin(f.stroke * 1.3) * 0.18 } else { 0.0 }
+    f.relief += (relief - f.relief) * (1.0 - std.f32.exp(-(if soothed { 6.0f32 } else { 1.5 }) * dt))
+    f.sick += ((if calm { 0.0 } else { 1.0 - meter * 0.7 }) - f.sick) * (1.0 - std.f32.exp(-(if calm { 0.8f32 } else { 4.0 }) * dt))
+    f.flare += ((if lunging { 1.0 } else { charge }) - f.flare) * (1.0 - std.f32.exp(-10.0 * dt))
+    let open: f32 = if lunging { 0.75 } else if charge > 0.0 { 0.18 + charge * 0.42 } else { 0.05 + std.f32.sin(f.stroke * 0.5) * 0.03 }
+    f.jaw += (open - f.jaw) * (1.0 - std.f32.exp(-14.0 * dt))
+}
+
+pub fn Mesh.fish(mut m: Mesh, f: Fish) {
+    let glow = rgb(0x9b5cff).scale(f.sick * 0.85).add(v3(1.0, 0.42, 0.14).scale(f.flare * 1.1)).add(v3(0.75, 0.90, 1.0).scale(f.relief * 0.9))
+    let hide = Skin { color: rgb(0x7a7148), glow, mottle: 1.0 }
+    let fin = Skin { color: rgb(0x5d5433), glow: glow.scale(0.7), mottle: 0.6 }
+    let ribs: Vec<Rib> = []
+    for i in 0..LINKS { ribs.push(rib(f.links[i], WIDE[i], TALL[i])) }
+    m.tube(ribs, math.Vec3.Y, hide)
+
+    // A frame at each part of the spine to hang fins on.
+    let head = along(f.links[3], f.links[0])
+    let mouth = head.up.scale(-0.075).add(f.links[2])
+    let (s, c) = std.f32.sin_cos(f.jaw)
+    let drop = head.ahead.scale(c).sub(head.up.scale(s))
+    m.tube([
+        rib(mouth, 0.20, 0.06), rib(mouth.add(drop.scale(0.16)), 0.205, 0.075), rib(mouth.add(drop.scale(0.32)), 0.155, 0.06),
+        rib(mouth.add(drop.scale(0.42)), 0.06, 0.03),
+    ], head.up, hide)
+    // The gape, lit from inside when it opens.
+    if f.jaw > 0.12 {
+        m.lump(Frame { at: mouth, ..head }, v3(0.0, 0.03, 0.17), v3(0.15, 0.05, 0.16), Skin { color: rgb(0x7a2a30), glow: v3(0.5, 0.10, 0.06).scale(f.jaw) })
+    }
+    let eye = Skin { color: rgb(0xe8d070), glow: v3(0.85, 0.62, 0.16).lerp(v3(0.75, 0.38, 1.0), f.sick).scale(1.3) }
+    for side in [-1.0f32, 1.0] { m.lump(Frame { at: f.links[1], ..head }, v3(side * 0.165, 0.115, 0.0), v3(0.042, 0.042, 0.05), eye) }
+
+    // One long fin down the back, notched in the middle, tall over the shoulders.
+    let sail: Vec<Rib> = []
+    for i in 2..LINKS - 1 {
+        let notch: f32 = if i == 6 { 0.45 } else { 1.0 }
+        sail.push(rib(f.links[i].add(v3(0.0, TALL[i] + 0.035, 0.0)), 0.010, (0.115 - 0.005 * i.to_f32()) * notch))
+    }
+    m.tube(sail, math.Vec3.Y, fin)
+    let tail = along(f.links[LINKS - 2], f.links[LINKS - 3])
+    let end = f.links[LINKS - 1]
+    m.tube([
+        rib(end, 0.02, 0.08), rib(end.sub(tail.ahead.scale(0.13)), 0.012, 0.15), rib(end.sub(tail.ahead.scale(0.27)), 0.006, 0.19),
+    ], math.Vec3.Y, fin)
+    // Broad breast fins, sculling.
+    let chest = along(f.links[4], f.links[2])
+    for side in [-1.0f32, 1.0] {
+        let beat = std.f32.sin(f.stroke * 0.7 + side) * 0.10
+        let root = Frame { at: f.links[3], ..chest }
+        m.tube([
+            rib(root.out(v3(side * 0.20, -0.09, 0.05)), 0.07, 0.02), rib(root.out(v3(side * 0.34, -0.13 + beat * 0.5, -0.03)), 0.13, 0.014),
+            rib(root.out(v3(side * 0.47, -0.15 + beat, -0.12)), 0.11, 0.008), rib(root.out(v3(side * 0.53, -0.15 + beat * 1.2, -0.17)), 0.03, 0.006),
+        ], chest.up, fin)
+    }
+}
+
+/// A level frame at `from`, looking toward `to`.
+fn along(from: math.Vec3, to: math.Vec3) -> Frame {
+    let ahead = to.sub(from).normalize_or_zero()
+    let side = math.Vec3.Y.cross(ahead).normalize_or_zero()
+    Frame { at: from, ahead, side, up: ahead.cross(side) }
+}
+
+pub fn Fish.draw_eggs(f: Fish) needs { Gpu } { Gpu.draw(f.eggs, 1) }

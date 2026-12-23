@@ -8,16 +8,24 @@ struct Game {
     scenery: Scenery
     forest: Forest
     plankton: Plankton
+    bubbles: Bubbles
+    fish: Fish
     flesh: Mesh
+    hud: Hud
     keys: Keys
-    me: rules.Body
-    was: rules.Body
-    pose: Pose
+    dive: rules.Dive
+    /// The seat you dive in.
+    me: u64
+    /// Bodies as they were a step ago, to draw between: both divers, then the lingcod.
+    was: [rules.Body; 3]
+    poses: [Pose; 2]
     mood: Mood
-    clock: f64
     /// Time not yet stepped.
     owed: f64
     focus: math.Vec3
+    /// How much the last bite still shows, 1 to 0.
+    hurt: f32
+    muted: bool
     slow: f32
     pinned: bool
 }
@@ -30,10 +38,11 @@ fn option(query: str, name: str) -> Option<str> {
     .None
 }
 
-/// Opens the dive. `query` is the page address's: `quality` pins the share of the screen's rows
-/// that are drawn, which otherwise follows how fast frames come.
+/// Opens the dive, given the plate's two fonts. `query` is the page address's: `quality` pins the
+/// share of the screen's rows that are drawn, which otherwise follows how fast frames come, and
+/// `at` starts you elsewhere on the chart, such as `at=40,5,-8`.
 @export("abyssal_open")
-pub fn open(query: [u8]) -> u64 needs { Gpu } {
+pub fn open(query: [u8], roman: [u8], italic: [u8]) -> u64 needs { Gpu } {
     let asked = std.text.from_utf8_slice(query) ?? ""
     let pinned = match option(asked, "quality") {
         .Some(q) => Option.Some(std.f64.clamp(std.num.parse_f64(q) ?? 1.0, 0.1, 2.0).to_f32())
@@ -43,22 +52,33 @@ pub fn open(query: [u8]) -> u64 needs { Gpu } {
     let areas = rules.areas()
     let scenery = Scenery.build(reef)
     let forest = Forest.grow(reef.kelp)
-    let start = rules.uv(34.0, 3.0).at_height(-3.0)
-    let me = rules.Body { at: start, vel: rules.P3 { x: 0.0, y: 0.0, z: 0.0 }, yaw: 2.3 }
-    let mood = Mood.of(areas[rules.area_at(areas, start.x, start.z)].water)
+    let dive = rules.Dive.new(reef)
+    dive.join(0)
+    if option(asked, "at") is .Some(place) {
+        let n: Vec<f64> = []
+        for part in place.split(",") { n.push(std.num.parse_f64(part) ?? 0.0) }
+        if n.len() == 3 { dive.divers[0].body.at = rules.uv(n[0], n[1]).at_height(n[2]) }
+    }
+    let start = dive.divers[0].body
     let view = View.open()
     view.quality = pinned ?? 1.0
     std.hot.box_new<Game>(Game {
-        reef, areas, scenery, forest, mood, me, view
+        mood: Mood.of(areas[rules.area_at(areas, start.at.x, start.at.z)].water)
+        fish: Fish.new(dive.ling)
+        was: [start, dive.divers[1].body, dive.ling.body]
+        reef, areas, scenery, forest, dive, view
+        me: 0
         pinned: pinned.is_some()
         plankton: Plankton.new()
+        bubbles: Bubbles.new()
         flesh: Mesh.new()
+        hud: Hud.open(roman, italic)
         keys: Keys {}
-        was: me
-        pose: Pose { yaw: me.yaw.to_f32() }
-        clock: 0.0
+        poses: [Pose { yaw: start.yaw.to_f32() }, Pose { yaw: start.yaw.to_f32() }]
         owed: 0.0
-        focus: to_v3(start)
+        focus: to_v3(start.at)
+        hurt: 0.0
+        muted: false
         slow: 0.0
     })
 }
@@ -71,25 +91,57 @@ pub fn key(game: u64, code: [u8], down: bool) -> bool {
 @export("abyssal_release_keys")
 pub fn release_keys(game: u64) { std.hot.with_box_mut<Game, ()>(game, { mut g => g.keys = Keys {} }) }
 
+/// Draws a frame `w` by `h` screen dots, `dot` of them to one of the page's pixels.
 @export("abyssal_frame")
-pub fn frame(game: u64, seconds: f32, w: u32, h: u32) needs { Gpu } {
+pub fn frame(game: u64, seconds: f32, w: u32, h: u32, dot: f32) needs { Gpu } {
     let .Some(g) = std.hot.try_box_take<Game>(game) else { return }
     defer { std.hot.box_put<Game>(game, move g) }
     let dt = std.f32.clamp(seconds, 0.0, 0.1)
     g.simulate(dt)
-    g.draw(dt, w, h)
+    g.draw(dt, w, h, dot)
     g.tune_quality(seconds)
 }
 
 fn Game.simulate(mut g: Game, dt: f32) {
+    if g.keys.mute { g.muted = !g.muted }
+    if g.keys.again && g.dive.ling.is_calm() {
+        g.dive.restart(true)
+        g.hear()
+    }
+    g.keys.mute = false
+    g.keys.again = false
     g.owed += dt.to_f64()
-    let stroke = g.keys.stroke()
     while g.owed >= rules.DT {
         g.owed -= rules.DT
-        g.was = g.me
-        g.clock += rules.DT
-        rules.swim(g.reef, mut g.me, stroke, g.clock, rules.DT)
+        g.was = [g.dive.divers[0].body, g.dive.divers[1].body, g.dive.ling.body]
+        g.dive.divers[g.me].stroke = g.keys.stroke()
+        g.dive.step(g.reef, rules.DT)
+        g.hear()
     }
+    g.hurt = std.f32.max(g.hurt - dt * 1.6, 0.0)
+}
+
+/// Turns what happened in the last step into words and effects.
+fn Game.hear(mut g: Game) {
+    for i in 0..g.dive.events.len() {
+        let e = g.dive.events[i]
+        match e {
+            .Bite { who } => {
+                g.bubbles.burst(to_v3(g.dive.divers[who].body.at))
+                if who == g.me { g.hurt = 1.0 }
+            }
+            .Agitated { by } => g.hud.tell(if by == g.me { "You held on through it: its calm slips back." } else { "Your buddy held on through it: its calm slips back." }, ALARM, 3.0)
+            .Calmed { by } => g.hud.tell(if by == g.me { "You calmed the lingcod. Its violet glow drains away." } else { "Your buddy calmed the lingcod. Its violet glow drains away." }, PAPER, 6.0)
+            .Down { who } => g.hud.tell(if who == g.me { "You are out of air!" } else { "Your buddy is out of air!" }, ALARM, 3.0)
+            .Revived { who, .. } => g.hud.tell(if who == g.me { "Your buddy brought you back." } else { "Your buddy breathes again." }, PAPER, 3.0)
+            .Wiped => g.hud.tell("Everyone is out of air. You start again at McAbee Fork.", ALARM, 4.0)
+            .Again => {
+                g.was = [g.dive.divers[0].body, g.dive.divers[1].body, g.dive.ling.body]
+                g.focus = to_v3(g.dive.divers[g.me].body.at)
+            }
+        }
+    }
+    g.dive.events.clear()
 }
 
 /// A body between its last two steps, so motion is as smooth as the screen.
@@ -101,42 +153,70 @@ fn between(a: rules.Body, b: rules.Body, k: f64) -> rules.Body {
     }
 }
 
-fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32) needs { Gpu } {
+fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu } {
     let k = g.owed / rules.DT
-    let me = between(g.was, g.me, k)
-    let clock = g.clock + g.owed
+    let clock = g.dive.clock + g.owed
+    let bodies = [between(g.was[0], g.dive.divers[0].body, k), between(g.was[1], g.dive.divers[1].body, k), between(g.was[2], g.dive.ling.body, k)]
+    let me = bodies[g.me]
     let at = to_v3(me.at)
-    let vel = to_v3(me.vel)
     let area = rules.area_at(g.areas, me.at.x, me.at.z)
     g.mood.ease(Mood.of(g.areas[area].water), 1.0 - std.f32.exp(-1.5 * dt))
-    // The camera leads the way the diver is going.
-    g.focus = g.focus.lerp(at.add(vel.scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
-    let camera = Camera.new(g.focus, w.to_f32() / std.num.max(h, 1).to_f32())
+    // The camera leads the way the diver is going, and a bite knocks it.
+    g.focus = g.focus.lerp(at.add(to_v3(me.vel).scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
+    let knock = g.hurt * g.hurt * 0.22
+    let shaken = g.focus.add(v3(std.f32.sin(clock.to_f32() * 61.0) * knock, std.f32.sin(clock.to_f32() * 47.0) * knock, 0.0))
+    let camera = Camera.new(shaken, w.to_f32() / std.num.max(h, 1).to_f32())
 
-    g.pose.step(me, false, dt)
-    let frame = g.pose.frame(me)
-    let movers: Vec<Mover> = [Mover { at, vel, r: 0.45 }]
+    g.flesh.clear()
+    let movers: Vec<Mover> = []
+    let lamps = [Lamp.OFF, Lamp.OFF]
+    for i in 0u64..2 {
+        let d = g.dive.divers[i]
+        if !d.here { continue }
+        let vel = to_v3(bodies[i].vel)
+        g.poses[i].step(bodies[i], d.down, dt)
+        let frame = g.poses[i].frame(bodies[i])
+        g.flesh.diver(frame, g.poses[i], vel.length(), i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
+        movers.push(Mover { at: to_v3(bodies[i].at), vel, r: 0.45 })
+        if !d.down { g.bubbles.breathe(i, frame.out(v3(0.0, -0.06, 0.80)), vel, vel.length() / 3.6, dt) }
+        lamps[i] = Lamp {
+            at: frame.out(v3(0.0, 0.22, 0.80))
+            aim: frame.turn(v3(0.0, -0.30, 1.0)).normalize_or_zero()
+            strength: if d.down { 2.0 } else { 9.0 }
+        }
+    }
+    let ling = to_v3(bodies[2].at)
+    movers.push(Mover { at: ling, vel: to_v3(bodies[2].vel), r: 0.55 })
+    g.fish.step(g.dive.ling, ling, dt)
+    g.flesh.fish(g.fish)
     g.forest.step(me.at, movers, clock, dt)
     g.forest.lay_out(me.at, camera)
     g.plankton.step(at, movers, clock, dt)
-    g.flesh.clear()
-    g.flesh.diver(frame, g.pose, vel.length(), 0, 0.0)
+    g.bubbles.step(clock, dt)
     Gpu.fill(g.view.flesh, g.flesh.verts, g.flesh.index)
 
-    let lamp = Lamp {
-        at: frame.out(v3(0.0, 0.22, 0.80))
-        aim: frame.turn(v3(0.0, -0.30, 1.0)).normalize_or_zero()
-        strength: 9.0
-    }
+    let other = 1 - g.me
     g.view.draw(Moment {
-        camera, lamp
+        camera
+        lamp: lamps[g.me]
         clock: clock.to_f32()
         diver: at
-        buddy: .None
-        buddy_lamp: Lamp.OFF
+        beast: ling
+        buddy: if g.dive.divers[other].here { .Some(to_v3(bodies[other].at)) } else { .None }
+        buddy_lamp: lamps[other]
         mood: g.mood
-        hurt: 0.0
-    }, g.reef, mut g.scenery, g.forest, g.plankton, w, h)
+        hurt: g.hurt
+    }, g.reef, mut g.scenery, g.forest, g.plankton, g.bubbles, g.fish, w, h)
+    g.hud.draw(g.dive, Reading {
+        me: g.me
+        place: g.areas[area].name.clone()
+        sub: g.areas[area].sub.clone()
+        camera
+        muted: g.muted
+        link: ""
+        divers: [to_v3(bodies[0].at), to_v3(bodies[1].at)]
+        ling
+    }, dt, w, h, dot, mut g.view.globals)
 }
 
 /// Draws fewer pixels when frames keep taking longer than a 60 Hz screen allows.

@@ -134,6 +134,13 @@ const imports = {
     }
     return targets.push(t) - 1;
   },
+  gpu_picture(w, h, p, n) {
+    const kind = [gl.R8, gl.RED, gl.UNSIGNED_BYTE];
+    const color = texture(w, h, kind, gl.LINEAR, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, kind[1], kind[2], u8(p, n));
+    return targets.push({ color }) - 1;
+  },
   gpu_drop(id) {
     const t = targets[id];
     gl.deleteFramebuffer(t.fb);
@@ -155,10 +162,10 @@ const imports = {
       depth ? targets[id].depth : targets[id].color
     );
   },
-  gpu_state(additive, test, write) {
+  gpu_state(blend, test, write) {
     const set = (cap, on) => (on ? gl.enable(cap) : gl.disable(cap));
-    set(gl.BLEND, additive);
-    gl.blendFunc(gl.ONE, gl.ONE);
+    set(gl.BLEND, blend);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     set(gl.DEPTH_TEST, test);
     gl.depthMask(!!write);
   },
@@ -183,7 +190,19 @@ const start = async () => {
   const scratch = wasm.blood_alloc(1024, 16);
   const lend = (s) =>
     new TextEncoder().encodeInto(s, u8(scratch, 1024)).written;
-  const game = wasm.abyssal_open(scratch, lend(location.search));
+  const fonts = await Promise.all(
+    ["plate.ttf", "plate-italic.ttf"].map(async (file) => {
+      const bytes = new Uint8Array(await (await fetch(file)).arrayBuffer());
+      const at = wasm.blood_alloc(bytes.length, 16);
+      u8(at, bytes.length).set(bytes);
+      return [at, bytes.length];
+    })
+  );
+  const game = wasm.abyssal_open(
+    scratch,
+    lend(location.search),
+    ...fonts.flat()
+  );
   const key = (e, down) => {
     if (wasm.abyssal_key(game, scratch, lend(e.code), down)) {
       e.preventDefault();
@@ -206,7 +225,8 @@ const start = async () => {
         game,
         (now - last) / 1000,
         canvas.width,
-        canvas.height
+        canvas.height,
+        devicePixelRatio
       );
     } catch (error) {
       fail(error);

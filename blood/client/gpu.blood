@@ -12,11 +12,14 @@ pub extern service Gpu {
     fn instances(mesh: u32, layout: [u8], data: [f32]) -> () = "gpu_instances";
     fn draw(mesh: u32, instances: u32) -> () = "gpu_draw";
     fn target(w: u32, h: u32, color: bool, depth: bool, shadow: bool) -> u32 = "gpu_target";
+    /// A picture of one byte a pixel, to read like a target's colour.
+    fn picture(w: u32, h: u32, dots: [u8]) -> u32 = "gpu_picture";
     fn drop_target(target: u32) -> () = "gpu_drop";
     /// Starts drawing into a target, cleared; 0 is the screen.
     fn pass(target: u32, r: f32, g: f32, b: f32) -> () = "gpu_pass";
     fn texture(unit: u32, target: u32, depth: bool) -> () = "gpu_texture";
-    fn state(additive: bool, depth_test: bool, depth_write: bool) -> () = "gpu_state";
+    /// `blend` lays each pixel's colour over what is there, dimmed by its alpha; alpha 0 only adds light.
+    fn state(blend: bool, depth_test: bool, depth_write: bool) -> () = "gpu_state";
 }
 
 pub fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }

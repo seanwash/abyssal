@@ -9,6 +9,9 @@ namespace client
     pub rise: bool = false
     pub sink: bool = false
     pub act: bool = false
+    /// Pressed since the game last looked: dive again, and sound on or off.
+    pub again: bool = false
+    pub mute: bool = false
 }
 
 /// Records a key by its `KeyboardEvent.code`. Returns whether the game uses it.
@@ -20,6 +23,8 @@ pub fn Keys.press(mut k: Keys, code: str, down: bool) -> bool {
     else if code == "KeyK" { k.rise = down }
     else if code == "KeyJ" { k.sink = down }
     else if code == "Space" { k.act = down }
+    else if code == "KeyR" { k.again = k.again || down }
+    else if code == "KeyM" { k.mute = k.mute || down }
     else { return false }
     true
 }

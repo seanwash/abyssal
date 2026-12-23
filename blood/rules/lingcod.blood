@@ -1,0 +1,246 @@
+/// The lingcod, a sick male guarding its eggs. It stalks whoever is nearest them, coils, then
+/// lunges and bites. The lunge commits late in the coil, so a diver who reads the coil slips aside.
+namespace rules
+
+const LING: Hull = Hull { r: 0.5, h: 0.3 }
+const NOTICE: f64 = 6.5
+const COIL: f64 = 0.55
+/// How far into the coil it stops following its prey and commits to where the lunge goes.
+const COMMIT: f64 = 0.7
+pub const LING_RANGE: f64 = 3.4
+/// Within this distance the action key reaches it whichever way the diver faces.
+const LING_AROUND: f64 = 2.2
+const CALM_RATE: f64 = 0.17
+const CALM_DECAY: f64 = 0.04
+const BITE_AIR: f64 = 12.0
+/// How much faster it calms for a diver it is not going for, so one draws it while the other calms.
+const DRAW: f64 = 2.0
+/// The calm lost to holding the key on it while it coils or lunges, once past `GRACE` seconds.
+const KNOCK: f64 = 0.25
+const GRACE: f64 = 0.25
+const AGAIN: f64 = 1.0
+
+/// What the lingcod is doing. Each mode carries only what that mode needs.
+@derive(Copy) pub enum Mode {
+    Guard,
+    Stalk,
+    Coil { left: f64, aim: P3 },
+    Lunge { left: f64, bitten: bool },
+    Recover { left: f64 },
+    Calm,
+}
+
+@derive(Copy) pub struct Lingcod {
+    pub body: Body
+    pub home: P3
+    pub pitch: f64 = 0.0
+    pub mode: Mode = Mode.Guard
+    /// How calm it is, 0 to 1.
+    pub meter: f64 = 0.0
+    pub cooldown: f64 = 0.0
+    /// The diver it is going for.
+    pub prey: Option<u64> = Option<u64>.None
+    pub tended: bool = false
+    /// Seconds it has been coiling or lunging, and when holding on next costs calm.
+    busy_for: f64 = 0.0
+    next_knock: f64 = 0.25
+}
+
+pub fn Lingcod.at_nest(home: P3) -> Lingcod {
+    Lingcod { home, body: Body { at: P3 { x: home.x + 0.8, y: home.y + 0.5, z: home.z + 0.8 }, vel: P3.ZERO, yaw: 0.8 } }
+}
+
+/// Whether it is too worked up to calm.
+pub fn Lingcod.busy(l: Lingcod) -> bool { l.mode is Mode.Coil { .. } || l.mode is Mode.Lunge { .. } }
+pub fn Lingcod.is_calm(l: Lingcod) -> bool { l.mode is Mode.Calm }
+/// How far wound up its lunge is, 0 to 1.
+pub fn Lingcod.charge(l: Lingcod) -> f64 {
+    match l.mode {
+        .Coil { left, .. } => 1.0 - left / COIL
+        _ => 0.0
+    }
+}
+
+fn Lingcod.back_off(mut l: Lingcod, seconds: f64) {
+    l.cooldown = std.f64.max(l.cooldown, seconds)
+    if !l.is_calm() { l.mode = Mode.Recover { left: 0.9 } }
+}
+
+/// Velocity toward `goal` at up to `speed`, bending round boulders, clear of the floor and under
+/// the surface. Each rock near where the body is heading takes away the part of the heading that
+/// points into it and pushes outward.
+fn steer(reef: Reef, b: Body, goal: P3, speed: f64, hull: Hull, gap: f64) -> P3 {
+    let to = goal.less(b.at)
+    let far = to.length()
+    let g = if far > 1.0e-6 { to.times(speed * std.f64.min(1.0, far / 1.5) / far) } else { to }
+    let p = b.at.plus(b.vel.times(0.6))
+    for i in reef.rocks.near(p.x, p.z) {
+        let rock = reef.boulders[i.to_u64()]
+        let a = rock.radius() + hull.r + 0.8
+        let c = rock.half_height() + hull.h + 0.8
+        let d = p.less(rock.at)
+        let k = hyp3(d.x / a, d.y / c, d.z / a)
+        if k >= 1.0 { continue }
+        let n = P3 { x: d.x / (a * a), y: d.y / (c * c), z: d.z / (a * a) }.unit()
+        let into = g.dot(n)
+        if into < 0.0 { g = g.less(n.times(into)) }
+        g = g.plus(n.times((1.0 - k) * speed * 1.6))
+    }
+    let floor = reef.ground.height_at(p.x, p.z) + hull.h + gap
+    if p.y < floor { g.y += (floor - p.y) * 2.5 }
+    let ceiling = SURFACE_Y - 1.2
+    if p.y > ceiling { g.y -= (p.y - ceiling) * 2.5 }
+    g
+}
+
+fn Lingcod.glide(mut l: Lingcod, reef: Reef, goal: P3, speed: f64, response: f64, dt: f64) {
+    let v = steer(reef, l.body, goal, speed, LING, 0.15)
+    l.body.vel = l.body.vel.toward(v, ease(response, dt))
+}
+
+/// Turns toward the direction `d`.
+fn Lingcod.face(mut l: Lingcod, d: P3, response: f64, dt: f64) {
+    let level = hyp2(d.x, d.z)
+    if level < 1.0e-3 { return }
+    l.body.yaw += wrap_angle(std.f64.atan2(d.x, d.z) - l.body.yaw) * ease(response, dt)
+    let pitch = std.f64.atan2(-d.y, std.f64.max(0.3, level)) * 0.8
+    l.pitch += (pitch - l.pitch) * ease(4.0, dt)
+}
+
+/// Circles slowly by the nest.
+fn Lingcod.hover(mut l: Lingcod, reef: Reef, clock: f64, dt: f64) {
+    let t = clock * 0.35
+    let goal = l.home.plus(P3 { x: 0.9 + std.f64.cos(t) * 0.6, y: 0.45, z: 0.6 + std.f64.sin(t) * 0.6 })
+    l.glide(reef, goal, 0.6, 2.0, dt)
+    l.face(l.body.vel, 3.0, dt)
+}
+
+/// The diver nearest the nest. It keeps its prey unless another comes a metre nearer.
+fn choose_prey(l: Lingcod, divers: [Diver; 2]) -> Option<u64> {
+    let best = Option<u64>.None
+    let best_d: f64 = 1.0e9
+    let held_d: f64 = 1.0e9
+    for i in 0u64..2 {
+        if !divers[i].swimming() { continue }
+        let d = divers[i].body.at.dist(l.home)
+        if d > NOTICE { continue }
+        if l.prey == .Some(i) { held_d = d }
+        if d < best_d {
+            best = .Some(i)
+            best_d = d
+        }
+    }
+    if held_d <= best_d + 1.0 && held_d < 1.0e9 { l.prey } else { best }
+}
+
+/// One step of its mind. The dive moves its body afterwards.
+fn Dive.think(mut d: Dive, reef: Reef, dt: f64) {
+    let l = d.ling
+    defer { d.ling = l }
+    if !l.is_calm() && !l.tended { l.meter = std.f64.max(0.0, l.meter - CALM_DECAY * dt) }
+    l.cooldown = std.f64.max(0.0, l.cooldown - dt)
+    l.prey = if l.is_calm() { .None } else { choose_prey(l, d.divers) }
+    let prey: Option<P3> = match l.prey {
+        .Some(i) => .Some(d.divers[i].body.at)
+        .None => .None
+    }
+    match l.mode {
+        .Calm => l.hover(reef, d.clock, dt)
+        .Guard => {
+            l.hover(reef, d.clock, dt)
+            if prey.is_some() && l.cooldown <= 0.0 { l.mode = Mode.Stalk }
+        }
+        .Stalk => {
+            let .Some(at) = prey else {
+                l.mode = Mode.Guard
+                return
+            }
+            // Two metres short of its prey, level with it.
+            let dx = at.x - l.body.at.x
+            let dz = at.z - l.body.at.z
+            let len = hyp2(dx, dz)
+            let short = if len > 0.0 { 2.2 / len } else { 0.0 }
+            let goal = P3 { x: at.x - dx * short, y: at.y, z: at.z - dz * short }
+            goal.y = std.f64.min(at.y, reef.ground.height_at(goal.x, goal.z) + 3.0)
+            l.glide(reef, goal, 2.4, 3.0, dt)
+            l.face(at.less(l.body.at), 6.0, dt)
+            if l.body.at.dist(at) < 3.2 && l.cooldown <= 0.0 { l.mode = Mode.Coil { left: COIL, aim: at } }
+        }
+        .Coil { left, aim } => {
+            let now = left - dt
+            let mark = aim
+            if prey is .Some(at) { if 1.0 - now / COIL < COMMIT { mark = at } }
+            let to = mark.less(l.body.at)
+            l.face(to, 10.0, dt)
+            // Draws back as it winds up.
+            l.body.vel = l.body.vel.toward(to.unit().times(-0.5), ease(6.0, dt))
+            if now <= 0.0 {
+                l.body.vel = to.unit().times(9.0)
+                l.mode = Mode.Lunge { left: 0.32, bitten: false }
+            } else {
+                l.mode = Mode.Coil { left: now, aim: mark }
+            }
+        }
+        .Lunge { left, bitten } => {
+            let hit = bitten || d.bite(mut l)
+            let now = left - dt
+            // A bite that puts a diver down has already sent it off.
+            if l.mode is Mode.Lunge { .. } {
+                l.mode = if now <= 0.0 { Mode.Recover { left: 0.9 } } else { Mode.Lunge { left: now, bitten: hit } }
+            }
+        }
+        .Recover { left } => {
+            l.glide(reef, l.home.plus(P3 { x: 0.9, y: 0.45, z: 0.6 }), 1.2, 2.5, dt)
+            l.face(l.body.vel, 4.0, dt)
+            let now = left - dt
+            if now <= 0.0 {
+                l.mode = Mode.Guard
+                l.cooldown = std.f64.max(l.cooldown, 0.9 + l.meter * 1.6)
+            } else {
+                l.mode = Mode.Recover { left: now }
+            }
+        }
+    }
+}
+
+/// Bites the first diver its head reaches, and shoves them along the lunge.
+fn Dive.bite(mut d: Dive, mut l: Lingcod) -> bool {
+    let head = l.body.at.plus(P3 { x: std.f64.sin(l.body.yaw) * 0.8, y: 0.0, z: std.f64.cos(l.body.yaw) * 0.8 })
+    for i in 0u64..2 {
+        if !d.divers[i].swimming() || d.divers[i].body.at.dist(head) > 0.95 { continue }
+        d.divers[i].body.vel = d.divers[i].body.vel.plus(l.body.vel.unit().times(4.0))
+        d.events.push(Event.Bite { who: i })
+        d.divers[i].air -= BITE_AIR
+        if d.divers[i].air <= 0.0 { d.go_down(i, mut l) }
+        return true
+    }
+    false
+}
+
+/// Diver `by` holds the key on it for a step.
+fn Dive.soothe(mut d: Dive, by: u64, dt: f64) {
+    d.ling.tended = true
+    if d.ling.busy() { return }
+    let drawn = match d.ling.prey { .Some(p) => p != by, .None => false }
+    d.ling.meter = std.f64.min(1.0, d.ling.meter + CALM_RATE * (if drawn { DRAW } else { 1.0 }) * dt)
+    if d.ling.meter >= 1.0 {
+        d.ling.mode = Mode.Calm
+        d.ling.prey = .None
+        d.events.push(Event.Calmed { by })
+    }
+}
+
+/// Holding on while it is worked up knocks its calm back, and again each second.
+fn Dive.agitate(mut d: Dive, held_by: Option<u64>, dt: f64) {
+    if !d.ling.busy() {
+        d.ling.busy_for = 0.0
+        d.ling.next_knock = GRACE
+        return
+    }
+    d.ling.busy_for += dt
+    let .Some(by) = held_by else { return }
+    if d.ling.busy_for < d.ling.next_knock { return }
+    d.ling.next_knock = std.f64.max(d.ling.next_knock, d.ling.busy_for - dt) + AGAIN
+    d.ling.meter = std.f64.max(0.0, d.ling.meter - KNOCK)
+    d.events.push(Event.Agitated { by })
+}

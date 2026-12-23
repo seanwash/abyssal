@@ -71,6 +71,7 @@ pub struct View {
     blade: Look
     flesh_look: Look
     speck: u32
+    bubble: u32
     haze: u32
     blur: u32
     finish: u32
@@ -78,7 +79,7 @@ pub struct View {
     targets: Targets
     screen: u32
     pub flesh: u32
-    globals: Vec<f32>
+    pub globals: Vec<f32>
     /// Rows drawn, as a share of the screen's own. It drops when frames run slow.
     pub quality: f32
 }
@@ -88,6 +89,7 @@ pub struct Moment {
     pub camera: Camera
     pub clock: f32
     pub diver: math.Vec3
+    pub beast: math.Vec3
     pub buddy: Option<math.Vec3>
     pub lamp: Lamp
     pub buddy_lamp: Lamp
@@ -107,6 +109,7 @@ pub fn View.open() -> View needs { Gpu } {
         blade: look(BLADE_VS, BLADE_FS)
         flesh_look: look(FLESH_VS, FLESH_FS)
         speck: Gpu.program("${HEAD}${SPECK_VS}", "${HEAD}${SPECK_FS}")
+        bubble: Gpu.program("${HEAD}${BUBBLE_VS}", "${HEAD}${LIGHT}${BUBBLE_FS}")
         haze: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${LIGHT}${HAZE_FS}")
         blur: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${BLUR_FS}")
         finish: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${FINISH_FS}")
@@ -172,9 +175,10 @@ fn View.set_globals(mut v: View, m: Moment) {
     v.row(c.up, c.half_h)
     v.row(c.at, 0.0)
     v.row(math.Vec3.ZERO, 0.0)
+    v.row(m.beast, 0.0)
 }
 
-/// Sets the last global, which only some passes read.
+/// Sets `G[19]`, which only some passes read.
 fn View.set_extra(mut v: View, a: f32, b: f32, c: f32, d: f32) {
     v.globals[76] = a
     v.globals[77] = b
@@ -188,7 +192,8 @@ fn View.full(v: View, program: u32) needs { Gpu } {
 }
 
 pub fn View.draw(
-    mut v: View, m: Moment, reef: rules.Reef, mut scenery: Scenery, forest: Forest, plankton: Plankton, w: u32, h: u32,
+    mut v: View, m: Moment, reef: rules.Reef, mut scenery: Scenery, forest: Forest, plankton: Plankton,
+    bubbles: Bubbles, fish: Fish, w: u32, h: u32,
 ) needs { Gpu } {
     v.fit(
         std.num.max((w.to_f32() * v.quality).to_u32(), 64),
@@ -209,6 +214,7 @@ pub fn View.draw(
     forest.draw_stipes()
     Gpu.use_program(v.flesh_look.cast, v.globals)
     Gpu.draw(v.flesh, 1)
+    fish.draw_eggs()
 
     v.set_extra(0.0, 0.0, 0.0, 0.0)
     let deep = m.mood.color.scale(0.32)
@@ -224,9 +230,12 @@ pub fn View.draw(
     forest.draw_blades()
     Gpu.use_program(v.flesh_look.seen, v.globals)
     Gpu.draw(v.flesh, 1)
+    fish.draw_eggs()
     Gpu.state(true, true, false)
     Gpu.use_program(v.speck, v.globals)
     plankton.draw()
+    Gpu.use_program(v.bubble, v.globals)
+    bubbles.draw()
 
     Gpu.state(false, false, false)
     Gpu.pass(t.haze, 0.0, 0.0, 0.0)

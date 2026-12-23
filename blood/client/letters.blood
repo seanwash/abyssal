@@ -1,0 +1,258 @@
+/// Lettering, read straight from TrueType files: Blood traces each glyph's outline into one picture
+/// of distances to its edge, which stays sharp at any size and gives every word its soft shadow.
+namespace client
+
+/// Pixels to the em in the picture, and how far from an edge distances are kept.
+const EM: f32 = 48.0
+const SPREAD: f32 = 6.0
+const SHEET: u64 = 1024
+const FIRST: u32 = 32
+/// Characters past ASCII the game writes with: · – — ’ …
+const EXTRA: [u32; 5] = [0xB7, 0x2013, 0x2014, 0x2019, 0x2026]
+const COUNT: u64 = 100
+
+@derive(Copy) pub enum Face { Roman, Italic }
+
+/// Where a glyph is on the sheet in pixels, and in ems how it sits by the pen: x and y of its top
+/// left corner from the baseline, y down.
+@derive(Copy) struct Glyph {
+    sx: f32 = 0.0
+    sy: f32 = 0.0
+    w: f32 = 0.0
+    h: f32 = 0.0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    advance: f32 = 0.0
+}
+
+pub struct Letters { roman: Vec<Glyph>, italic: Vec<Glyph>, pub sheet: u32 }
+
+fn slot(c: u32) -> u64 {
+    if c >= FIRST && c < 127 { return (c - FIRST).to_u64() }
+    for i in 0u64..5 { if EXTRA[i] == c { return 95 + i } }
+    0
+}
+
+/// The sheet being filled, row by row.
+struct Sheet { dots: Vec<u8>, x: u64, y: u64, tall: u64 }
+
+@derive(Copy) struct Point { x: f32, y: f32 }
+
+struct Font { data: Vec<u8>, glyf: u64, loca: u64, hmtx: u64, cmap: u64, metrics: u64, long: bool, em: f32 }
+
+fn u16_at(d: [u8], at: u64) -> u32 { d[at].to_u32() * 256 + d[at + 1].to_u32() }
+fn i16_at(d: [u8], at: u64) -> f32 {
+    let v = u16_at(d, at).to_f32()
+    if v >= 32768.0 { v - 65536.0 } else { v }
+}
+fn u32_at(d: [u8], at: u64) -> u64 { u16_at(d, at).to_u64() * 65536 + u16_at(d, at + 2).to_u64() }
+
+fn table(d: [u8], tag: str) -> u64 {
+    for i in 0..u16_at(d, 4).to_u64() {
+        let at = 12 + i * 16
+        if (std.text.from_utf8_slice(d[at..at + 4]) ?? "") == tag { return u32_at(d, at + 8) }
+    }
+    0
+}
+
+fn Font.read(d: [u8]) -> Font {
+    let data: Vec<u8> = []
+    for b in d { data.push(b) }
+    let head = table(d, "head")
+    let cmap = table(d, "cmap")
+    Font {
+        data
+        glyf: table(d, "glyf")
+        loca: table(d, "loca")
+        hmtx: table(d, "hmtx")
+        cmap: cmap + u32_at(d, cmap + 8)
+        metrics: u16_at(d, table(d, "hhea") + 34).to_u64()
+        long: u16_at(d, head + 50) == 1
+        em: u16_at(d, head + 18).to_f32()
+    }
+}
+
+/// The glyph for character `c`, from the format 4 map.
+fn Font.glyph_of(f: Font, c: u32) -> u64 {
+    let d: [u8] = f.data
+    let twice = u16_at(d, f.cmap + 6).to_u64()
+    let at = f.cmap + 14
+    let i: u64 = 0
+    while i < twice {
+        if c <= u16_at(d, at + i) {
+            let start = u16_at(d, at + twice + 2 + i)
+            if c < start { return 0 }
+            let delta = u16_at(d, at + 2 * twice + 2 + i)
+            let range = u16_at(d, at + 3 * twice + 2 + i)
+            if range == 0 { return ((c + delta) % 65536).to_u64() }
+            return u16_at(d, at + 3 * twice + 2 + i + range.to_u64() + 2 * (c - start).to_u64()).to_u64()
+        }
+        i += 2
+    }
+    0
+}
+
+/// A glyph's outline as closed runs of straight lines, in sheet pixels, y down.
+fn Font.outline(f: Font, id: u64) -> Vec<Vec<Point>> {
+    let d: [u8] = f.data
+    let off = if f.long { u32_at(d, f.loca + id * 4) } else { u16_at(d, f.loca + id * 2).to_u64() * 2 }
+    let end = if f.long { u32_at(d, f.loca + id * 4 + 4) } else { u16_at(d, f.loca + id * 2 + 2).to_u64() * 2 }
+    let out: Vec<Vec<Point>> = []
+    if end <= off { return out }
+    let g = f.glyf + off
+    let runs = u16_at(d, g).to_u64()
+    let n = u16_at(d, g + 10 + runs * 2 - 2).to_u64() + 1
+    let at = g + 10 + runs * 2 + 2 + u16_at(d, g + 10 + runs * 2).to_u64()
+    let flags: Vec<u8> = []
+    while flags.len() < n {
+        let flag = d[at]
+        at += 1
+        flags.push(flag)
+        if flag & 8 != 0 {
+            for _i in 0..d[at] { flags.push(flag) }
+            at += 1
+        }
+    }
+    let xs: Vec<f32> = []
+    let ys: Vec<f32> = []
+    for axis in 0u64..2 {
+        let short: u8 = if axis == 0 { 2 } else { 4 }
+        let same: u8 = if axis == 0 { 16 } else { 32 }
+        let v: f32 = 0.0
+        for i in 0..n {
+            if flags[i] & short != 0 {
+                let step = d[at].to_f32()
+                v += if flags[i] & same != 0 { step } else { -step }
+                at += 1
+            } else if flags[i] & same == 0 {
+                v += i16_at(d, at)
+                at += 2
+            }
+            if axis == 0 { xs.push(v * EM / f.em) } else { ys.push(-v * EM / f.em) }
+        }
+    }
+    let first: u64 = 0
+    for r in 0..runs {
+        let last = u16_at(d, g + 10 + r * 2).to_u64()
+        let len = last + 1 - first
+        let line: Vec<Point> = []
+        // Curve points with no corner between them meet halfway.
+        for k in 0..len {
+            let i = first + k
+            let j = first + (k + 1) % len
+            let h = first + (k + len - 1) % len
+            if flags[i] & 1 != 0 {
+                line.push(Point { x: xs[i], y: ys[i] })
+                continue
+            }
+            let a = if flags[h] & 1 != 0 { Point { x: xs[h], y: ys[h] } } else { Point { x: (xs[h] + xs[i]) / 2.0, y: (ys[h] + ys[i]) / 2.0 } }
+            let b = if flags[j] & 1 != 0 { Point { x: xs[j], y: ys[j] } } else { Point { x: (xs[j] + xs[i]) / 2.0, y: (ys[j] + ys[i]) / 2.0 } }
+            for s in 0u32..=4 {
+                let t = s.to_f32() / 4.0
+                let u = 1.0 - t
+                line.push(Point { x: a.x * u * u + 2.0 * xs[i] * u * t + b.x * t * t, y: a.y * u * u + 2.0 * ys[i] * u * t + b.y * t * t })
+            }
+        }
+        out.push(line)
+        first = last + 1
+    }
+    out
+}
+
+/// Traces one glyph onto the sheet.
+fn Sheet.trace(mut s: Sheet, f: Font, c: u32) -> Glyph {
+    let id = f.glyph_of(c)
+    let advance = u16_at(f.data, f.hmtx + std.num.min(id, f.metrics - 1) * 4).to_f32() / f.em
+    let runs = f.outline(id)
+    if runs.len() == 0 { return Glyph { advance } }
+    let x0: f32 = 1.0e9
+    let y0: f32 = 1.0e9
+    let x1: f32 = -1.0e9
+    let y1: f32 = -1.0e9
+    for run in runs {
+        for p in run {
+            x0 = std.f32.min(x0, p.x)
+            y0 = std.f32.min(y0, p.y)
+            x1 = std.f32.max(x1, p.x)
+            y1 = std.f32.max(y1, p.y)
+        }
+    }
+    let left = x0.floor() - SPREAD
+    let top = y0.floor() - SPREAD
+    let w = (x1 - left + SPREAD).ceil().to_u64()
+    let h = (y1 - top + SPREAD).ceil().to_u64()
+    if s.x + w > SHEET {
+        s.x = 0
+        s.y += s.tall
+        s.tall = 0
+    }
+    s.tall = std.num.max(s.tall, h)
+    let near: Vec<f32> = []
+    let winding: Vec<f32> = []
+    for _i in 0..w * h {
+        near.push(SPREAD)
+        winding.push(0.0)
+    }
+    for run in runs {
+        for k in 0..run.len() {
+            let a = run[k]
+            let b = run[(k + 1) % run.len()]
+            let ax = a.x - left
+            let ay = a.y - top
+            let ex = b.x - a.x
+            let ey = b.y - a.y
+            let len2 = ex * ex + ey * ey
+            if len2 < 1.0e-9 { continue }
+            let i0 = std.f32.max(std.f32.min(ax, ax + ex) - SPREAD, 0.0).to_u64()
+            let j0 = std.f32.max(std.f32.min(ay, ay + ey) - SPREAD, 0.0).to_u64()
+            let i1 = std.num.min((std.f32.max(ax, ax + ex) + SPREAD).to_u64() + 1, w)
+            let j1 = std.num.min((std.f32.max(ay, ay + ey) + SPREAD).to_u64() + 1, h)
+            for j in j0..j1 {
+                let py = j.to_f32() + 0.5 - ay
+                for i in i0..i1 {
+                    let px = i.to_f32() + 0.5 - ax
+                    let t = std.f32.clamp((px * ex + py * ey) / len2, 0.0, 1.0)
+                    let dx = px - ex * t
+                    let dy = py - ey * t
+                    let d = std.f32.sqrt(dx * dx + dy * dy)
+                    if d < near[j * w + i] { near[j * w + i] = d }
+                }
+                // Where the edge crosses this row, everything to the right turns once more.
+                let from = std.f32.min(0.0, ey)
+                if py >= from && py < from + ey.abs() {
+                    let i = std.f32.max(ax + ex * py / ey + 0.5, 0.0).to_u64()
+                    if i < w { winding[j * w + i] += if ey > 0.0 { 1.0 } else { -1.0 } }
+                }
+            }
+        }
+    }
+    for j in 0..h {
+        let turns: f32 = 0.0
+        for i in 0..w {
+            turns += winding[j * w + i]
+            let d = if turns.abs() > 0.5 { near[j * w + i] } else { -near[j * w + i] }
+            s.dots[(s.y + j) * SHEET + s.x + i] = ((d / SPREAD * 0.5 + 0.5) * 255.0).to_u8()
+        }
+    }
+    let g = Glyph { sx: s.x.to_f32(), sy: s.y.to_f32(), w: w.to_f32(), h: h.to_f32(), x: left / EM, y: top / EM, advance }
+    s.x += w
+    g
+}
+
+fn Sheet.trace_all(mut s: Sheet, f: Font) -> Vec<Glyph> {
+    let all: Vec<Glyph> = []
+    for i in 0..COUNT { all.push(s.trace(f, if i < 95 { FIRST + i.to_u32() } else { EXTRA[i - 95] })) }
+    all
+}
+
+pub fn Letters.open(roman: [u8], italic: [u8]) -> Letters needs { Gpu } {
+    let s = Sheet { dots: [], x: 0, y: 0, tall: 0 }
+    for _i in 0..SHEET * SHEET / 2 { s.dots.push(0) }
+    let r = s.trace_all(Font.read(roman))
+    let i = s.trace_all(Font.read(italic))
+    Letters { roman: r, italic: i, sheet: Gpu.picture(SHEET.to_u32(), (SHEET / 2).to_u32(), s.dots) }
+}
+
+fn Letters.glyph(l: Letters, face: Face, c: u32) -> Glyph {
+    match face { .Roman => l.roman[slot(c)], .Italic => l.italic[slot(c)] }
+}

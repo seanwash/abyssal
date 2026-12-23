@@ -37,3 +37,45 @@ pub fn kelp(h: u64, mut out: [f64]) -> u32 {
         r.kelp.len().to_u32()
     })
 }
+
+/// Runs one step of the fight with two divers held where `ask` says, five numbers each: x, y, z,
+/// yaw and whether they hold the action key. Answers with the lingcod and both divers' air.
+@export("parity_fight")
+pub fn fight(reef: u64, dive: u64, ask: [f64], mut out: [f64]) {
+    std.hot.with_box<rules.Reef, ()>(reef, { r =>
+        std.hot.with_box_mut<rules.Dive, ()>(dive, { mut d =>
+            for i in 0u64..2 {
+                let k = i * 5
+                d.divers[i].body.at = rules.P3 { x: ask[k], y: ask[k + 1], z: ask[k + 2] }
+                d.divers[i].body.yaw = ask[k + 3]
+                d.divers[i].stroke = rules.Stroke { act: ask[k + 4] > 0.5 }
+            }
+            d.fight(r, rules.DT)
+            let l = d.ling
+            let mode: f64 = match l.mode {
+                .Guard => 0.0
+                .Stalk => 1.0
+                .Coil { .. } => 2.0
+                .Lunge { .. } => 3.0
+                .Recover { .. } => 4.0
+                .Calm => 5.0
+            }
+            let prey: f64 = match l.prey { .Some(i) => i.to_f64(), .None => -1.0 }
+            let row: [f64; 12] = [
+                mode, prey, l.meter, l.body.at.x, l.body.at.y, l.body.at.z, l.body.yaw, l.pitch,
+                d.divers[0].air, d.divers[1].air, d.divers[0].revive, d.divers[1].revive,
+            ]
+            for k in 0..12 { out[k] = row[k] }
+        })
+    })
+}
+
+@export("parity_dive")
+pub fn dive(reef: u64) -> u64 {
+    std.hot.with_box<rules.Reef, u64>(reef, { r =>
+        let d = rules.Dive.new(r)
+        d.join(0)
+        d.join(1)
+        std.hot.box_new<rules.Dive>(d)
+    })
+}

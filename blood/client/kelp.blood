@@ -47,7 +47,7 @@ pub fn Forest.grow(kelp: [rules.Kelp]) -> Forest needs { Gpu } {
                 wide: (0.10 + rng.next() * 0.06).to_f32()
                 phase: (rng.next() * 6.28).to_f32()
             })
-            node += 0.15 / seg
+            node += 0.24 / seg
         }
         f.plants.push(Plant { at: rules.P3 { x: k.x, y: k.floor, z: k.z }, seg, first, blades })
     }
