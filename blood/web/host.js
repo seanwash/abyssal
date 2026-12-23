@@ -10,8 +10,11 @@ const gl = canvas.getContext("webgl2", {
   antialias: false,
   powerPreference: "high-performance",
 });
-/** Made while the page loads: a browser takes a third of a second over it, too long for a key press. */
-const ears = new AudioContext();
+/**
+ * Made with no speaker attached. Chrome stops the page for a third of a second to open one here, but
+ * opens it beside the game when `start` asks for it afterwards.
+ */
+const ears = new AudioContext({ sinkId: { type: "none" } });
 const master = ears.createGain();
 master.connect(ears.destination);
 const sounds = [];
@@ -314,6 +317,7 @@ const start = async () => {
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   document.body.className = "diving";
   performance.mark("dive");
+  ears.setSinkId?.("");
   last = performance.now();
   const loop = (now) => {
     try {
