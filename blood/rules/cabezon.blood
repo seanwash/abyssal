@@ -31,16 +31,21 @@ const REAR: f64 = 0.95
 const TURNS: f64 = 0.7
 /// How far into rearing he commits to where the strike goes.
 const SET: f64 = 0.45
+/// How much longer he holds, set to strike, the first time he rears from his perch at a diver who
+/// came not knowing his song, and how much of that goes each time. His burst from hiding comes as
+/// fast for everyone.
+pub const HOLDS: f64 = 0.6
+const TIRES: f64 = 0.05
 const DASH: f64 = 9.5
 const CABEZON_AIR: f64 = 8.0
 /// How calm he is when his strikes start to come in pairs.
 const PAIRS: f64 = 0.6
 
-/// What he is doing. `ready` runs from 0 to 1 as he rears.
+/// What he is doing. `ready` runs from 0 to 1 as he rears, `held` seconds longer than usual once he is set.
 @derive(Copy) pub enum Ambush {
     Lurk,
     Perch,
-    Rear { ready: f64, rate: f64, aim: P3 },
+    Rear { ready: f64, rate: f64, held: f64, aim: P3 },
     Strike { left: f64, bitten: bool },
     /// Winded by a miss.
     Spent { left: f64 },
@@ -75,6 +80,11 @@ pub fn Cabezon.busy(c: Cabezon) -> bool { c.doing is .Rear { .. } || c.doing is 
 pub fn Cabezon.hidden(c: Cabezon) -> bool { c.doing is .Lurk }
 /// How far reared up he is, 0 to 1.
 pub fn Cabezon.charge(c: Cabezon) -> f64 { if c.doing is .Rear { ready, .. } { ready } else { 0.0 } }
+/// Once he has picked the spot he will strike, how much longer than usual he holds there, in seconds.
+pub fn Cabezon.holding(c: Cabezon) -> f64 {
+    if c.doing is .Rear { held, .. } { if c.committed() { return held } }
+    0.0
+}
 /// Whether he has picked the spot he will strike.
 pub fn Cabezon.committed(c: Cabezon) -> bool { c.charge() >= SET }
 
@@ -139,7 +149,7 @@ fn Dive.cabezon_step(mut d: Dive, mut l: Beast, c: Cabezon, reef: Reef, prey: Op
     match c.doing {
         .Lurk => {
             l.body.at = rest
-            if prey is .Some(at) { if l.body.at.dist(at) < AMBUSH && l.cooldown <= 0.0 { now.doing = .Rear { ready: 0.0, rate: 1.0 / BURST, aim: at } } }
+            if prey is .Some(at) { if l.body.at.dist(at) < AMBUSH && l.cooldown <= 0.0 { now.doing = .Rear { ready: 0.0, rate: 1.0 / BURST, held: 0.0, aim: at } } }
         }
         .Perch => {
             l.dart(rest, 1.6, 4.0, dt)
@@ -148,23 +158,26 @@ fn Dive.cabezon_step(mut d: Dive, mut l: Beast, c: Cabezon, reef: Reef, prey: Op
             now.flush = std.f64.clamp(c.flush + d.stir(l, c, dt), 0.0, most)
             if prey is .Some(at) {
                 l.settle(at.less(l.body.at), 3.0, dt)
-                if now.flush >= 1.0 && l.body.at.dist(at) < FEELS + 1.0 { now.doing = .Rear { ready: 0.0, rate: 1.0 / REAR, aim: at } }
+                if now.flush >= 1.0 && l.body.at.dist(at) < FEELS + 1.0 {
+                    now.doing = .Rear { ready: 0.0, rate: 1.0 / REAR, held: l.lingers(HOLDS, TIRES), aim: at }
+                    l.strikes += 1
+                }
             }
         }
-        .Rear { ready, rate, aim } => {
+        .Rear { ready, rate, held, aim } => {
             let mark = aim
-            if ready < SET { if l.prey is .Some(i) { mark = d.heading(l, i, (1.0 - ready) / rate + l.body.at.dist(aim) / DASH) } }
+            if ready < SET { if l.prey is .Some(i) { mark = d.heading(l, i, (1.0 - ready) / rate + held + l.body.at.dist(aim) / DASH) } }
             let to = mark.less(l.body.at)
             l.turn(to, 14.0, WHIP, dt)
             l.body.vel = l.body.vel.toward(P3 { y: 0.55, ..to.unit().times(-0.35) }, ease(6.0, dt))
             now.flush = 1.0
-            let wound = ready + dt * rate
+            let wound = ready + dt * (if ready < SET { rate } else { (1.0 - SET) / ((1.0 - SET) / rate + held) })
             if wound >= 1.0 {
                 l.body.vel = to.unit().times(DASH)
                 now.again = !c.again && l.meter >= PAIRS
                 now.doing = .Strike { left: std.f64.clamp(to.length() / DASH, 0.16, 0.6), bitten: false }
             } else {
-                now.doing = .Rear { ready: wound, rate, aim: mark }
+                now.doing = .Rear { ready: wound, rate, held, aim: mark }
             }
         }
         .Strike { left, bitten } => {
@@ -177,7 +190,8 @@ fn Dive.cabezon_step(mut d: Dive, mut l: Beast, c: Cabezon, reef: Reef, prey: Op
                 now = Cabezon { doing: .Perch, flush: 0.3, again: false, ..c }
                 l.cooldown = 2.0
             } else if c.again && prey.is_some() {
-                now.doing = .Rear { ready: 0.0, rate: 1.0 / TURNS, aim: l.body.at }
+                now.doing = .Rear { ready: 0.0, rate: 1.0 / TURNS, held: l.lingers(HOLDS, TIRES), aim: l.body.at }
+                l.strikes += 1
             } else {
                 now = Cabezon { doing: .Spent { left: 1.8 }, flush: 0.35, again: false, ..c }
             }
@@ -237,21 +251,23 @@ fn Cabezon.write(c: Cabezon, mut p: Pen) {
     p.byte(doing)
     p.num(left)
     p.num(c.flush)
+    if c.doing is .Rear { held, .. } { p.num(held) }
 }
 
 fn read_cabezon(mut r: std.bytes.Reader, at: P3) -> Option<Cabezon> {
     let doing = r.u8()?
     let left = read_num(mut r)?
+    let flush = read_num(mut r)?
     .Some(Cabezon {
         doing: match doing {
             0 => .Lurk
             1 => .Perch
-            2 => .Rear { ready: left, rate: 0.0, aim: at }
+            2 => .Rear { ready: left, rate: 0.0, held: read_num(mut r)?, aim: at }
             3 => .Strike { left, bitten: false }
             4 => .Spent { left }
             5 => .Slip { left }
             _ => return .None
         }
-        flush: read_num(mut r)?
+        flush
     })
 }

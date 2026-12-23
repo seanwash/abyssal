@@ -242,7 +242,7 @@ pub fn cabezon_words() -> Words {
 }
 
 /// Knocks and a croaking drone, as sculpins make them, and a growl as it rears that ends in two quick
-/// knocks as its mouth opens.
+/// knocks as its mouth opens. When it holds there for long, a croak climbs until it strikes.
 pub fn cabezon_voice() -> Voice needs { Speaker } {
     let knock = Swell { attack: 0.004, hold: 0.05, fade: 13.0 }
     let hum_short = Tape.new(0.5)
@@ -260,10 +260,13 @@ pub fn cabezon_voice() -> Voice needs { Speaker } {
         rear.hiss(at, 0.03, 0.02, 0.4, 0.6, 0.5)
     }
     rear.tone(0.0, 0.5, 58.0, 150.0, 0.30, 1.5, 0.07, Swell { attack: 0.18, hold: 0.36, fade: 18.0 })
+    let croak = Tape.new(rules.HOLDS + 0.5)
+    for apart in [0.0f64, 5.0] { croak.tone(0.0, rules.HOLDS + 0.5, 54.0 + apart, 104.0 + apart, 0.17, 1.5, 0.03, Swell { attack: 0.15, hold: rules.HOLDS + 0.45, fade: 20.0 }) }
     Voice {
         hum_short: Speaker.load(hum_short.s, false)
         hum_long: Speaker.load(hum_long.s, false)
         winding: Speaker.load(rear.s, false)
+        held: .Some((Speaker.load(croak.s, false), rules.HOLDS))
         calmed: Speaker.load(whole_song(rules.cabezon_song()), false)
     }
 }
