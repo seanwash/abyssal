@@ -65,18 +65,26 @@ pub fn Dive.bag(d: Dive, i: u64) -> Vec<Item> {
     out
 }
 
+/// Whether a diver's key could reach a find: not from too far, nor from behind unless right beside it.
+@derive(Copy, Eq) pub enum Reach { Far, Behind, Within }
+
+pub fn Dive.reach(d: Dive, i: u64, find: u64) -> Reach {
+    let body = d.divers[i].body
+    let to = d.haul[find].at.less(body.at)
+    let far = to.length()
+    if far > FIND_REACH { return .Far }
+    let ahead = (to.x * std.f64.sin(body.yaw) + to.z * std.f64.cos(body.yaw)) / std.f64.max(1.0e-6, hyp3(to.x, to.y * 0.5, to.z))
+    if ahead < 0.2 && far > FIND_AROUND { .Behind } else { .Within }
+}
+
 /// The find diver `me`'s key reaches, and how far it is.
 fn Dive.find_near(d: Dive, me: u64) -> Option<(u64, f64)> {
-    let body = d.divers[me].body
     let best = Option<(u64, f64)>.None
     let near = FIND_REACH
     for i in 0..d.haul.len() {
         if d.haul[i].lot != Lot.Lying { continue }
-        let to = d.haul[i].at.less(body.at)
-        let far = to.length()
-        if far > near { continue }
-        let ahead = (to.x * std.f64.sin(body.yaw) + to.z * std.f64.cos(body.yaw)) / std.f64.max(1.0e-6, hyp3(to.x, to.y * 0.5, to.z))
-        if ahead < 0.2 && far > FIND_AROUND { continue }
+        let far = d.haul[i].at.dist(d.divers[me].body.at)
+        if far > near || d.reach(me, i) != Reach.Within { continue }
         best = .Some((i, far))
         near = far
     }

@@ -112,6 +112,21 @@ test "the ammonite comes loose only while both divers hold the key, and is found
     assert d.beside(0, .Ammonite) == 999
 }
 
+test "both hold the key, but it stays fast while one is too far off or has their back to it" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let k = d.beside(0, .Ammonite)
+    let at = d.haul[k].at
+    let there: [(f64, bool, Reach); 4] = [(2.2, false, Reach.Far), (1.5, true, Reach.Behind), (1.5, false, Reach.Within), (0.8, true, Reach.Within)]
+    for (off, away, reach) in there {
+        d.haul[k].work = 0.0
+        d.divers[1].body = Body { at: at.plus(P3 { x: off, y: 0.0, z: 0.0 }), vel: P3.ZERO, yaw: if away { 1.5708 } else { -1.5708 } }
+        assert d.reach(1, k) == reach
+        d.hold_key(reef, [true, true], 0.5)
+        assert (d.haul[k].work > 0.0) == (reach == Reach.Within)
+    }
+}
+
 test "a lone diver pries the ammonite loose in three times as long, and it shows from the start" {
     let reef = Reef.cannery_row()
     let d = Dive.new(reef, Log.new())
