@@ -62,22 +62,33 @@ fn Dive.climb(mut d: Dive, i: u64) {
     d.line = nearest_line(d.divers[i].body.at)
     let finds: Vec<Find> = []
     let trip = d.log.trips + 1
+    let gear: u64 = 0
     for l in mut d.haul {
         if l.lot != (Lot.Bagged { by: i }) { continue }
-        let by: Vec<str> = [d.who[i].clone()]
-        if l.both { by.push(d.who[1 - i].clone()) }
-        finds.push(Find { item: l.item, by, trip })
         l.lot = .Away
+        match l.thing {
+            .Find { item } => {
+                let by: Vec<str> = [d.who[i].clone()]
+                if l.both { by.push(d.who[1 - i].clone()) }
+                finds.push(Find { item, by, trip })
+            }
+            .Gear { piece } => {
+                d.log.locker.pieces.push(piece)
+                gear += 1
+            }
+        }
     }
     d.divers[i].aboard = true
     d.divers[i].body.vel = P3.ZERO
-    d.events.push(Event.Climbed { who: i, finds: finds.len() })
+    d.events.push(Event.Climbed { who: i, finds: finds.len() + gear })
+    d.log.locker.fresh = gear
     d.log.take(move finds, i)
 }
 
 /// Diver `i` dives again, with full air.
 fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
     d.join(reef, i)
+    d.uncover(reef, i)
     d.events.push(Event.Dived { who: i })
 }
 
@@ -86,15 +97,23 @@ fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
 @derive(Copy) pub enum Choice {
     /// Begin a new evening.
     Evening,
+    /// Put on a piece of gear, by its id, or take it off if it is on.
+    Wear { piece: u16 },
+    /// Give a piece away for good.
+    GiveAway { piece: u16 },
 }
 
 /// Why the station would not do it.
-@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Refusal { InWater, StillSick }
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Refusal { InWater, StillSick, NoPiece, Worn }
 
 /// Does what the diver in seat `who` chose, or says why not. Only a diver at the station can choose.
 pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
     if !d.divers[who].here || !d.divers[who].aboard { return }
-    let refused = match choice { .Evening => d.renew(reef) }
+    let refused = match choice {
+        .Evening => d.renew(reef)
+        .Wear { piece } => d.wear(who, piece)
+        .GiveAway { piece } => d.give_away(piece)
+    }
     if refused is .Some(why) { d.events.push(Event.Refused { who, why }) }
 }
 

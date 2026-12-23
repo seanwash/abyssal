@@ -9,6 +9,8 @@ namespace client
     pub rise: bool = false
     pub sink: bool = false
     pub act: bool = false
+    /// Parting with a piece of gear at the station.
+    pub part: bool = false
     /// Naming every find in the light.
     pub names: bool = false
 }
@@ -61,6 +63,7 @@ pub fn Keys.press(mut k: Keys, code: str, down: bool) -> bool {
     else if code == "KeyK" { k.rise = down }
     else if code == "KeyJ" { k.sink = down }
     else if code == "Space" { k.act = down }
+    else if code == "KeyX" { k.part = down }
     else if code == "AltLeft" || code == "AltRight" { k.names = down }
     else { return pressed_once(code) }
     true

@@ -147,7 +147,8 @@ fn Party.join(mut p: Party, reef: rules.Reef, seat: u64, who: str) {
     p.seated[seat] = true
     p.used[seat] = std.f64.round(p.dive.clock / rules.DT).to_u32()
     p.waiting[seat].clear()
-    p.told[seat] = 0
+    // Who wears what changes with who is here, so the shelf goes to both.
+    p.told = [0, 0]
     p.dive.seat(reef, seat, who)
 }
 
@@ -155,6 +156,7 @@ fn Party.leave(mut p: Party, seat: u64) {
     p.seated[seat] = false
     p.waiting[seat].clear()
     p.choices.retain { c => c.0 != seat }
+    p.told = [0, 0]
     p.dive.leave(seat)
 }
 
@@ -336,7 +338,9 @@ fn Caller.seat(mut c: Caller, code: str, who: str, key: str, mut parties: Vec<Pa
             return
         }
         let saved = l.version
-        parties.push(Party { id: next, code: code.clone(), dive: rules.Dive.new(reef, move l), waiting: [[], []], choices: [], used: [0, 0], seated: [false, false], saved, told: [0, 0] })
+        let dive = rules.Dive.new(reef, move l)
+        dive.chance = rules.Rng.new(std.sys.Clock.wall().ns.to_u32())
+        parties.push(Party { id: next, code: code.clone(), dive: move dive, waiting: [[], []], choices: [], used: [0, 0], seated: [false, false], saved, told: [0, 0] })
     }
     let seat: u64 = if !parties[at].seated[0] { 0 } else { 1 }
     if parties[at].seated[seat] {

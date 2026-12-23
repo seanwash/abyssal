@@ -1,0 +1,365 @@
+/// What gear promises: fair rolls, a locker that never loses or doubles a piece, and powers that do
+/// what their words say. The helpers are the ones in haul_tests.blood.
+namespace rules
+
+fn a_piece(id: u16, slot: Slot, title: Title, perks: [Perk]) -> Piece {
+    let p = Piece { id, slot, title }
+    for k in perks { p.with(k) }
+    p
+}
+fn named(id: u16, power: Power) -> Piece {
+    let facts = power.facts()
+    a_piece(id, facts.slot, .Named { power }, facts.perks)
+}
+/// Puts a piece in the locker and on diver `i`.
+fn Dive.dress(mut d: Dive, i: u64, p: Piece) {
+    d.log.locker.pieces.push(p)
+    assert d.wear(i, p.id).is_none()
+}
+/// Two divers in open water, `apart` metres from each other and `deep` below the surface, far from any animal.
+fn afloat(reef: Reef, deep: f64, apart: f64) -> Dive {
+    let d = evening(reef)
+    for i in 0u64..2 { d.divers[i].body.at = uv(104.0 - i.to_f64() * apart, -6.0).at_height(-deep) }
+    d
+}
+fn near(a: f64, b: f64, by: f64) -> bool { (a - b).abs() < by }
+
+/// How many of the pieces the tide has out now, and their ids.
+fn Dive.out(d: Dive) -> Vec<u16> {
+    let ids: Vec<u16> = []
+    for l in d.haul { if l.of_tide() && l.lot == Lot.Lying && l.thing is .Gear { piece } { ids.push(piece.id) } }
+    ids
+}
+/// Bags the first piece the tide has out, as diver `i`. Returns its id.
+fn Dive.bag_gear(mut d: Dive, reef: Reef, i: u64) -> u16 {
+    for k in 0..d.haul.len() {
+        if !d.haul[k].of_tide() || d.haul[k].lot != Lot.Lying { continue }
+        let .Gear { piece } = d.haul[k].thing else { continue }
+        d.divers[i].body.at = d.haul[k].at.plus(P3 { x: 0.0, y: 0.2, z: 0.0 })
+        d.hold_key(reef, [i == 0, i == 1], 0.6)
+        assert d.haul[k].lot == Lot.Bagged { by: i }
+        return piece.id
+    }
+    0
+}
+
+test "rolls keep the odds luck gives them, and every line stays in its range" {
+    let rng = Rng.new(9)
+    // Luck, whether it is a machine's, then the shares expected to be named and to be rare or named.
+    for (luck, fine, most_named, most_fine) in [(0.0f64, false, 0.06f64, 0.30f64), (1.0, false, 0.12, 0.60), (9.0, false, 0.25, 0.80), (0.0, true, 0.20, 1.0)] {
+        let best: f64 = 0.0
+        let good: f64 = 0.0
+        for _i in 0..8000 {
+            let p = roll(mut rng, luck, fine, [false; 8])
+            if p.tier() == Tier.Named { best += 1.0 }
+            if p.tier() != Tier.Tuned { good += 1.0 }
+            if p.title is .Named { power } {
+                assert !power.waits()
+                continue
+            }
+            let lines = p.lines()
+            assert lines.len() == (if p.tier() == Tier.Rare { 4u64 } else { 2 })
+            for i in 0..lines.len() {
+                let facts = lines[i].stat.facts()
+                assert lines[i].amount >= facts.low && lines[i].amount <= facts.high && !lines[i].stat.waits()
+                for k in 0..i { assert lines[k].stat != lines[i].stat }
+            }
+        }
+        assert near(best / 8000.0, most_named, 0.015)
+        assert near(good / 8000.0, most_fine, 0.02)
+    }
+}
+
+test "a party finds every named piece once before any comes twice" {
+    let rng = Rng.new(4)
+    let owned: [bool; 8] = [false; 8]
+    let found: u64 = 0
+    while found < 6 {
+        if roll(mut rng, 9.0, true, owned).title is .Named { power } {
+            assert !owned[power.tag()]
+            owned[power.tag()] = true
+            found += 1
+        }
+    }
+    let again = false
+    for _i in 0..100 { if roll(mut rng, 9.0, true, owned).title is .Named { .. } { again = true } }
+    assert again
+}
+
+/// Whether `at` is clear of every boulder, with room beside it for a diver whose key reaches it.
+fn in_reach(reef: Reef, at: P3) -> bool {
+    for i in reef.rocks.near(at.x, at.z) {
+        let rock = reef.boulders[i.to_u64()]
+        let off = at.less(rock.at)
+        if hyp3(off.x / rock.radius(), off.y / rock.half_height(), off.z / rock.radius()) <= 1.0 { return false }
+    }
+    let nearest: f64 = 1.0e9
+    for k in 0..24 {
+        let turn = k.to_f64() * 0.2618
+        let from = at.plus(P3 { x: std.f64.cos(turn) * 0.9, y: 0.8, z: std.f64.sin(turn) * 0.9 })
+        let body = Body { at: from, vel: P3.ZERO, yaw: 0.0 }
+        collide(reef, mut body, DIVER, from)
+        nearest = std.f64.min(nearest, body.at.dist(at))
+    }
+    nearest < FIND_REACH - 0.3
+}
+
+test "a diver can reach all gear, wherever the tide uncovers it or an animal frees it" {
+    let reef = Reef.cannery_row()
+    for place in TIDE { assert in_reach(reef, reef.rest_at(place)) }
+    // An animal calmed at the foot of each boulder an animal can be driven to, by a diver on its far side.
+    for k in 0..reef.boulders.len() {
+        let rock = reef.boulders[k]
+        let d = evening(reef)
+        if !d.beasts.any({ b => !b.nature().ashore && b.home.dist(rock.at) < 14.0 }) { continue }
+        d.beasts[0].body.at = rock.at.plus(P3 { x: rock.radius() + 0.5, y: 0.0, z: 0.0 })
+        d.divers[0].body.at = rock.at.plus(P3 { x: -2.0, y: rock.half_height() + 1.0, z: 0.0 })
+        d.calm_for_good(0, 0)
+        for _i in 0..90 { d.gather(reef, [.None, .None], DT) }
+        for l in d.haul { if l.lot == Lot.Lying && l.from == .Some(0u64) && l.thing is .Gear { .. } { assert in_reach(reef, l.at) } }
+    }
+}
+
+test "gear goes to the locker, not among the finds, and back to the reef if both go down" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let lost = d.bag_gear(reef, 0)
+    for i in 0u64..2 { d.divers[i].air = 0.0 }
+    d.hold_key(reef, [false, false], WIPE_RESET + 0.5)
+    assert d.out().any { id => id == lost }
+    let id = d.bag_gear(reef, 0)
+    d.beside(0, .SeaLemon)
+    d.hold_key(reef, [true, false], 0.6)
+    d.climb_out(reef, 0)
+    assert d.log.finds.len() == 1
+    assert d.log.locker.pieces.len() == 1 && d.log.locker.pieces[0].id == id
+}
+
+test "the tide replaces only what was taken, and only once nobody is in the water" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let first = d.out()
+    assert first.len() == 6
+    let taken = d.bag_gear(reef, 0)
+    d.climb_out(reef, 0)
+    d.go_in(reef, 0)
+    assert d.out().len() == 5
+    d.climb_out(reef, 0)
+    d.climb_out(reef, 1)
+    d.go_in(reef, 1)
+    let now = d.out()
+    assert now.len() == 6
+    for id in first { assert now.any({ n => n == id }) == (id != taken) }
+}
+
+test "a calmed animal frees one piece in reach, which the key still held does not take" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let l = d.beasts[0].body.at
+    d.divers[0].body.at = l.plus(P3 { x: 2.0, y: 0.6, z: 0.5 })
+    d.divers[0].stroke = Stroke { act: true }
+    d.calm_for_good(0, 0)
+    let at = d.haul.len()
+    for k in 0..d.haul.len() { if d.haul[k].from == .Some(0u64) && d.haul[k].thing is .Gear { .. } { at = k } }
+    assert d.haul[at].lot == Lot.Lying
+    let off = d.haul[at].at.less(l)
+    assert near(hyp2(off.x, off.z), 1.2, 0.001) && off.x > 0.0
+    d.divers[1].aboard = true
+    d.hold_key(reef, [true, false], 1.0)
+    d.divers[0].body.at = d.haul[at].at.plus(P3 { x: 0.0, y: 0.3, z: 0.0 })
+    d.divers[0].stroke = Stroke { act: true }
+    // Anything else in reach goes first, so what is left is the gear.
+    for k in 0..d.haul.len() { if k != at { d.haul[k].lot = .Away } }
+    d.haul[at].held_off = .Some(0u64)
+    for _i in 0..30 { d.fight(reef, DT) }
+    assert d.haul[at].lot == Lot.Lying
+    d.hold_key(reef, [false, false], 0.1)
+    d.hold_key(reef, [true, false], 0.6)
+    assert d.haul[at].lot == Lot.Bagged { by: 0 }
+}
+
+test "a piece is on one diver at a time, one to a slot, and cannot be given away while worn" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.dress(0, named(7, .Mola))
+    d.log.locker.pieces.push(named(8, .Killdeer))
+    assert d.wear(1, 7) == .Some(Refusal.Worn)
+    assert d.give_away(7) == .Some(Refusal.Worn)
+    assert d.wear(0, 8).is_none()
+    assert d.divers[0].build.has(.Killdeer) && !d.divers[0].build.has(.Mola)
+    assert d.wear(1, 7).is_none()
+    assert d.wear(1, 7).is_none() && !d.divers[1].build.has(.Mola)
+    assert d.give_away(7).is_none()
+    assert d.wear(1, 7) == .Some(Refusal.NoPiece)
+    d.leave(0)
+    assert d.wear(1, 8).is_none()
+    assert d.build_of(1).has(.Killdeer) && !d.build_of(0).has(.Killdeer)
+}
+
+test "whoever comes last under a name has its gear, and nobody wears a piece twice" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.dress(0, named(7, .Mola))
+    d.seat(reef, 1, A)
+    assert d.divers[1].build.has(.Mola) && !d.divers[0].build.has(.Mola)
+}
+
+test "a log keeps gear and who wears it, and one damaged piece loses nothing else" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.dress(0, named(7, .Otter))
+    d.dress(1, a_piece(300, .Fins, .Rare { first: 9, second: 10 }, [Perk { stat: .Swim, amount: 6 }, Perk { stat: .Calm, amount: 11 }]))
+    d.log.locker.pieces.push(a_piece(65535, .Tank, .Tuned, [Perk { stat: .Air, amount: 9 }, Perk { stat: .Depth, amount: 20 }]))
+    let text = d.log.write()
+    let back = Log.read(text) ?? Log.new()
+    assert back.write() == text
+    assert back.locker.pieces.len() == 3 && back.locker.wearer(7) == .Some(A) && back.locker.wearer(300) == .Some(B)
+    assert back.locker.pieces[0].build().share(.Air) == -0.1
+    assert back.locker.pieces[1].name() == "Whaler’s Watch" && back.locker.pieces[2].name() == "Midnight Steel 72"
+    for bad in ["swim:six", "swim:101", "swim:4000000000", "swim:-2147483648"] {
+        let hurt = Log.read(text.replace("swim:6", bad)) ?? Log.new()
+        assert hurt.locker.pieces.len() == 2 && hurt.locker.wearer(300).is_none() && hurt.locker.wearer(7) == .Some(A)
+    }
+    // 65836 is 300 once cut to the two bytes an id has.
+    let far = Log.read(text.replace(" 300", " 65836")) ?? Log.new()
+    assert far.locker.pieces.len() == 2 && far.locker.wearer(300).is_none()
+}
+
+test "a browser reads the same gear the server sent" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.dress(0, named(7, .Otter))
+    d.dress(1, named(600, .Mola))
+    d.bag_gear(reef, 1)
+    d.divers[1].bask = 3.0
+    let e = Dive.new(reef, Log.new())
+    let told = e.read(d.write(0, 1, true))
+    assert told is .Some(_)
+    if told is .Some(t) { if t.shelf is .Some(s) {
+        assert s.gear.hung.len() == 2 && s.gear.hung[0].by == Holder.You && s.gear.hung[1].by == Holder.Buddy && s.gear.hung[1].piece.id == 600
+    } }
+    assert e.divers[0].build.room() == 9 && e.divers[0].build.share(.Air) == -0.1
+    assert e.divers[1].build.has(.Mola) && e.divers[1].bask == 3.0
+    assert e.out().len() == 5 && e.bag(1).len() == 1
+    for (i, id) in [(0u64, d.out()[0]), (4, d.out()[4])] { assert e.out()[i] == id }
+}
+
+test "gear changes the air a diver uses by what it says" {
+    let reef = Reef.cannery_row()
+    let d = afloat(reef, 4.0, 3.0)
+    // 0.75, and 0.06 for each of 4 metres.
+    assert near(d.air_used(0), 0.99, 1.0e-9)
+    d.dress(0, a_piece(1, .Tank, .Tuned, [Perk { stat: .Air, amount: 10 }, Perk { stat: .Depth, amount: 25 }]))
+    assert near(d.air_used(0), (0.75 + 0.18) * 0.9, 1.0e-9)
+    d.dress(1, named(2, .Siphonophore))
+    assert near(d.air_used(0), (0.75 + 0.18) * 0.78, 1.0e-9)
+    d.dress(0, named(3, .ElephantSeal))
+    assert near(d.air_used(0), 0.75 * 0.78, 1.0e-9)
+    d.divers[1].body.at = d.divers[0].body.at.plus(P3 { x: 8.5, y: 0.0, z: 0.0 })
+    assert near(d.air_used(0), 0.75 * 0.9, 1.0e-9)
+}
+
+test "Siphonophore's Thread evens out both tanks, but not from afar" {
+    let reef = Reef.cannery_row()
+    for (apart, gap) in [(3.0f64, 0.0f64), (12.0, 60.0)] {
+        let d = afloat(reef, 4.0, apart)
+        d.dress(1, named(2, .Siphonophore))
+        d.divers[0].air = 90.0
+        d.divers[1].air = 30.0
+        for _i in 0..90 { d.fight(reef, DT) }
+        assert near(d.divers[0].air - d.divers[1].air, gap, 1.0)
+        assert near(d.divers[0].air + d.divers[1].air, 114.5, 1.0)
+    }
+}
+
+test "surfacing refills by what the tank's wearer has on" {
+    let reef = Reef.cannery_row()
+    for (power, after) in [(Power.Killdeer, 38.0f64), (Power.ElephantSeal, 24.0), (Power.Mola, 100.0)] {
+        let d = afloat(reef, 1.0, 3.0)
+        d.dress(0, named(2, power))
+        d.divers[0].air = 10.0
+        for _i in 0..30 { d.fight(reef, DT) }
+        assert near(d.divers[0].air, after, 0.01)
+        assert d.divers[0].pace() < 1.1
+        d.divers[0].body.at.y = -4.0
+        assert near(d.divers[0].pace(), match power { .Mola => 1.30, .Killdeer => 1.06, _ => 1.0 }, 1.0e-9)
+        for _i in 0..372 { d.fight(reef, DT) }
+        assert d.divers[0].pace() < 1.1
+    }
+}
+
+test "a pace is how many times faster a diver ends up swimming" {
+    let reef = Reef.cannery_row()
+    let far: [f64; 2] = [0.0, 0.0]
+    for (k, pace) in [(0u64, 1.0f64), (1, 1.3)] {
+        let body = Body { at: uv(100.0, 30.0).at_height(-4.0), vel: P3.ZERO, yaw: 0.0 }
+        // Up to speed first, then measured over a second. Kept in place, so nothing is in the way.
+        for i in 0..150 {
+            swim(reef, mut body, Stroke { z: 1.0 }, pace, 0.0, DT)
+            if i >= 120 { far[k] += body.vel.z * DT }
+            body.at = uv(100.0, 30.0).at_height(-4.0)
+        }
+    }
+    assert near(far[1] / far[0], 1.3, 0.03)
+}
+
+test "the wearer of Killdeer's Feint is chosen over a nearer buddy, and hits cost them less" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let l = d.beasts[0]
+    d.divers[0].body.at = l.home.plus(P3 { x: 5.0, y: 1.0, z: 0.0 })
+    d.divers[1].body.at = l.home.plus(P3 { x: 1.0, y: 1.0, z: 0.0 })
+    assert choose_prey(l, d.divers) == .Some(1u64)
+    d.dress(0, named(2, .Killdeer))
+    assert choose_prey(l, d.divers) == .Some(0u64)
+    d.divers[0].body.at = l.home.plus(P3 { x: 12.0, y: 1.0, z: 0.0 })
+    assert choose_prey(l, d.divers) == .Some(1u64)
+    // 12 air, less 10%, less a third.
+    d.wound(mut l, 0, 12.0)
+    assert near(d.divers[0].air, 92.8, 1.0e-9)
+}
+
+test "Midshipman's Hum calms faster, halves a wrong note, and its calm stays" {
+    let reef = Reef.cannery_row()
+    for (worn, right, wrong) in [(false, 0.03f64, 0.47f64), (true, 0.0336, 0.485)] {
+        let d = evening(reef)
+        for v in mut d.divers { v.body.at = uv(104.0, -6.0).at_height(-4.0) }
+        if worn { d.dress(0, named(2, .Midshipman)) }
+        d.answer(0, 0, .Short)
+        assert near(d.beasts[0].meter, right, 1.0e-9)
+        d.beasts[0].meter = 0.5
+        d.answer(0, 0, .Long)
+        assert near(d.beasts[0].meter, wrong, 1.0e-9)
+        for _i in 0..150 { d.fight(reef, DT) }
+        assert if worn { near(d.beasts[0].meter, wrong, 1.0e-9) } else { d.beasts[0].meter < wrong - 0.05 }
+    }
+}
+
+test "a family of finds gives both divers its boon" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    for item in [Item.UrchinTest, Item.TurbanSnail, Item.UrchinTest] { d.log.finds.push(Find { item, by: [A.clone()], trip: 1 }) }
+    d.go_in(reef, 1)
+    assert d.divers[1].pace() == 1.0
+    d.log.finds.push(Find { item: .AbaloneShell, by: [A.clone()], trip: 2 })
+    for i in 0u64..2 {
+        d.go_in(reef, i)
+        assert near(d.divers[i].pace(), 1.05, 1.0e-9)
+    }
+}
+
+test "a comparison tells the bad side of a piece, on the way in and on the way out" {
+    let plain = a_piece(1, .Tank, .Tuned, [Perk { stat: .Air, amount: 12 }]).build()
+    let seal = named(2, .ElephantSeal).build()
+    let bad = [s.words.clone() for s in seal.swings(plain) if !s.good]
+    assert bad.len() == 2 && bad[0] == "2% more air used" && bad[1] == "the surface refills you half as fast"
+    let back = plain.swings(seal)
+    assert back.any({ s => s.good && s.words == "the surface refills you twice as fast" })
+    assert back.any({ s => !s.good && s.words == "100% more extra air used by depth" })
+    // A power that goes is a loss, and one that costs its wearer something says so.
+    for (power, costs) in [(Power.Mola, false), (Power.Killdeer, true), (Power.Siphonophore, true), (Power.Otter, true), (Power.Midshipman, false)] {
+        let b = named(3, power).build()
+        assert b.swings(Build {}).any({ s => !s.good }) == costs
+        assert Build {}.swings(b).any({ s => !s.good })
+    }
+}

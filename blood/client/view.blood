@@ -101,6 +101,8 @@ pub struct Moment {
     pub buddy_lamp: Lamp
     pub mood: Mood
     pub hurt: f32
+    /// How far your lamp reaches, as a multiple of the usual.
+    pub sight: f32
 }
 
 pub fn View.open() -> View needs { Gpu } {
@@ -186,7 +188,7 @@ fn View.set_globals(mut v: View, m: Moment, bed: f32) {
     v.row(m.lamp.aim, -reach)
     v.row(m.lamp.at, m.lamp.strength)
     v.row(m.lamp.aim, bed)
-    v.row(m.diver, m.mood.reach * LAMP_REACH)
+    v.row(m.diver, m.mood.reach * LAMP_REACH * m.sight)
     match m.buddy {
         .Some(at) => v.row(at, 1.0)
         .None => v.row(v3(0.0, 900.0, 0.0), 0.0)
@@ -217,7 +219,7 @@ fn View.full(v: View, program: u32) needs { Gpu } {
 
 pub fn View.draw(
     mut v: View, m: Moment, reef: rules.Reef, mut scenery: Scenery, forest: Forest, plankton: Plankton,
-    bubbles: Bubbles, creatures: [Creature], w: u32, h: u32,
+    bubbles: Bubbles, shafts: Shafts, creatures: [Creature], w: u32, h: u32,
 ) needs { Gpu } {
     v.fit(
         std.num.max((w.to_f32() * v.quality).to_u32(), 64),
@@ -263,6 +265,8 @@ pub fn View.draw(
     plankton.draw()
     Gpu.use_program(v.bubble, v.globals)
     bubbles.draw()
+    Gpu.use_program(shafts.program, v.globals)
+    shafts.draw()
 
     Gpu.state(false, false, false)
     Gpu.pass(t.haze, 0.0, 0.0, 0.0)

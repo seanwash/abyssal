@@ -14,7 +14,8 @@ fn evening(reef: Reef) -> Dive {
 /// Puts diver `i` on the first `item` still lying on the reef. Returns its place in the haul.
 fn Dive.beside(mut d: Dive, i: u64, item: Item) -> u64 {
     for k in 0..d.haul.len() {
-        if d.haul[k].item != item || d.haul[k].lot != Lot.Lying { continue }
+        let .Find { item: lies } = d.haul[k].thing else { continue }
+        if lies != item || d.haul[k].lot != Lot.Lying { continue }
         d.divers[i].body.at = d.haul[k].at.plus(P3 { x: 0.3, y: 0.4, z: 0.0 })
         return k
     }
