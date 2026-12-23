@@ -1,13 +1,21 @@
-/// The reef as meshes: the floor in chunks, so only those on screen are drawn, and four shapes of
-/// boulder drawn many times over.
+/// The reef as meshes: the floor in chunks, so only those on screen are drawn, four shapes of
+/// boulder drawn many times over, and the weed on both.
 namespace client
 
 const CHUNK: u64 = 40
-const ROCK_SIDE: u32 = 13
+const ROCK_SIDE: u32 = 20
+const ROCK_SEEDS: [u32; 4] = [5, 18, 31, 44]
+
+/// Which of the four shapes a boulder takes, and its half extents before it is turned.
+fn rock_seed(b: rules.Boulder) -> u32 { ROCK_SEEDS[b.seed.to_u64() % 4] }
+fn rock_size(b: rules.Boulder) -> math.Vec3 {
+    let r = b.r.to_f32()
+    v3(r, r * b.sy.to_f32(), r * (0.85 + (b.seed % 7).to_f32() / 20.0))
+}
 
 @derive(Copy) struct Chunk { mesh: u32, at: math.Vec3 }
 
-pub struct Scenery { floor: Vec<Chunk>, rocks: [u32; 4], data: Vec<f32> }
+pub struct Scenery { floor: Vec<Chunk>, rocks: [u32; 4], growth: Growth, data: Vec<f32> }
 
 fn build_chunk(g: rules.Ground, ci: u64, cj: u64) -> Chunk needs { Gpu } {
     let m = Mesh.new()
@@ -44,7 +52,7 @@ fn rock_skin(d: math.Vec3, seed: u32) -> math.Vec3 {
     let a = rules.value_noise(x * 1.3 + y * 0.7 + s, z * 1.3 - y * 0.5, seed) - 0.5
     let b = rules.value_noise(x * 3.7 + s * 0.3, z * 3.7 + y * 2.1, seed + 3) - 0.5
     let c = rules.value_noise(x * 8.1 - z * 2.0, y * 8.1 + x, seed + 9) - 0.5
-    d.scale((1.0 + a * 0.5 + b * 0.2 + c * 0.06).to_f32())
+    d.scale((1.0 + a * 0.5 + b * 0.26 + c * 0.11).to_f32())
 }
 
 /// A cube's faces blown out into a sphere, then broken into a boulder.
@@ -90,7 +98,7 @@ pub fn Scenery.build(reef: rules.Reef) -> Scenery needs { Gpu } {
         }
         cj += CHUNK
     }
-    Scenery { floor, rocks: [build_rock(5), build_rock(18), build_rock(31), build_rock(44)], data: [] }
+    Scenery { floor, rocks: [build_rock(ROCK_SEEDS[0]), build_rock(ROCK_SEEDS[1]), build_rock(ROCK_SEEDS[2]), build_rock(ROCK_SEEDS[3])], growth: Growth.plant(reef), data: [] }
 }
 
 pub fn Scenery.draw_floor(s: Scenery, cam: Camera) needs { Gpu } {
@@ -107,9 +115,9 @@ pub fn Scenery.draw_rocks(mut s: Scenery, reef: rules.Reef, cam: Camera) needs {
             let at = to_v3(b.at)
             let r = b.r.to_f32()
             if b.seed.to_u64() % 4 == shape && cam.sees(at, r * 1.6 + 1.0) {
-                let squash = 0.85 + (b.seed % 7).to_f32() / 20.0
+                let size = rock_size(b)
                 let fill: f32 = if b.stone == rules.Stone.Fill { 1.0 } else { 0.0 }
-                for x in [at.x, at.y, at.z, r, r * b.sy.to_f32(), r * squash, b.rot.to_f32(), fill] { s.data.push(x) }
+                for x in [at.x, at.y, at.z, size.x, size.y, size.z, b.rot.to_f32(), fill] { s.data.push(x) }
                 n += 1
             }
         }
@@ -119,3 +127,5 @@ pub fn Scenery.draw_rocks(mut s: Scenery, reef: rules.Reef, cam: Camera) needs {
         }
     }
 }
+
+pub fn Scenery.draw_growth(s: Scenery, cam: Camera) needs { Gpu } { s.growth.draw(cam) }

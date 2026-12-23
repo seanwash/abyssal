@@ -1,0 +1,98 @@
+/// Small weed rooted all over the reef: red and brown fronds on boulders and rocky floor. Nothing
+/// here moves but in the shader, so each patch of reef keeps its own fronds on the card.
+namespace client
+
+/// Metres along each side of a patch, and patches along each side of the world.
+const PATCH: f64 = 12.0
+const PATCHES: u64 = 40
+
+@derive(Copy) struct Patch { mesh: u32, count: u32, at: math.Vec3 }
+
+/// Fronds gathered for one patch before they are handed over.
+struct Bed { data: Vec<f32>, count: u32, sum: math.Vec3 }
+
+pub struct Growth { patches: Vec<Patch> }
+
+struct Gardener { beds: Vec<Bed>, rng: rules.Rng }
+
+fn Gardener.some(mut g: Gardener) -> f32 { g.rng.next().to_f32() }
+
+/// Roots a tuft of `n` fronds at `at`, standing off along `out`.
+fn Gardener.tuft(mut g: Gardener, at: math.Vec3, out: math.Vec3, n: u32, size: f32) {
+    let half = PATCHES.to_f64() * 0.5
+    let i = std.f64.clamp(at.x.to_f64() / PATCH + half, 0.0, PATCHES.to_f64() - 1.0).to_u64()
+    let j = std.f64.clamp(at.z.to_f64() / PATCH + half, 0.0, PATCHES.to_f64() - 1.0).to_u64()
+    let k = j * PATCHES + i
+    // A tuft is all one weed, anywhere from red to brown. The blade shader reads that from below 0.
+    let hue = -0.05 - g.some() * 0.95
+    for _i in 0..n {
+        let (s, c) = std.f32.sin_cos(g.some() * 6.28)
+        let dir = out.scale(0.9).add(v3(c * 0.7, 0.35, s * 0.7)).normalize_or_zero()
+        let long = size * (0.5 + g.some() * 0.8)
+        let phase = g.some() * 6.28
+        for x in [at.x + c * 0.05, at.y - 0.03, at.z + s * 0.05, dir.x, dir.y, dir.z, long, 0.018 + long * 0.10, phase, hue] {
+            g.beds[k].data.push(x)
+        }
+    }
+    g.beds[k].count += n
+    g.beds[k].sum = g.beds[k].sum.add(at.scale(n.to_f32()))
+}
+
+/// Weed on the tops and shoulders of a boulder, rooted in its skin.
+fn Gardener.boulder(mut g: Gardener, b: rules.Boulder) {
+    let r = b.r.to_f32()
+    let size = rock_size(b)
+    let (s, c) = std.f32.sin_cos(b.rot.to_f32())
+    let bare: f32 = if b.stone == rules.Stone.Fill { 0.25 } else { 1.0 }
+    for _i in 0..(r * r * 40.0 * bare).to_u32() {
+        let turn = g.some() * 6.28
+        let up = -0.1 + g.some() * 1.1
+        let wide = std.f32.sqrt(std.f32.max(1.0 - up * up, 0.0))
+        let d = v3(std.f32.cos(turn) * wide, up, std.f32.sin(turn) * wide)
+        // Weed crowds together and leaves gaps.
+        if rules.value_noise((d.x * 2.2 + b.seed.to_f32()).to_f64(), (d.z * 2.2 + d.y).to_f64(), 71) < 0.46 { continue }
+        let skin = rock_skin(d, rock_seed(b))
+        let p = v3(skin.x * size.x, skin.y * size.y, skin.z * size.z)
+        let out = v3(d.x / size.x, d.y / size.y, d.z / size.z).normalize_or_zero()
+        let at = to_v3(b.at).add(v3(c * p.x + s * p.z, p.y, c * p.z - s * p.x))
+        g.tuft(at, v3(c * out.x + s * out.z, out.y, c * out.z - s * out.x), 4, 0.30)
+    }
+}
+
+/// Weed on rocky floor, thinning out to sand.
+fn Gardener.floor(mut g: Gardener, ground: rules.Ground) {
+    for j in 0..ground.nv - 1 {
+        for i in 0..ground.nu - 1 {
+            let soil = ground.makeup[j * ground.nu + i]
+            let map = rules.uv(ground.u0 + (i.to_f64() + g.rng.next()) * ground.step, ground.v0 + (j.to_f64() + g.rng.next()) * ground.step)
+            let at = map.at_height(0.0)
+            let clump = rules.value_noise(at.x * 0.7, at.z * 0.7, 72)
+            if g.rng.next() * 0.9 > soil.reef.to_f64() * (clump - 0.38) * 2.6 { continue }
+            at.y = ground.height_at(at.x, at.z)
+            g.tuft(to_v3(at), math.Vec3.Y, 4, 0.26)
+        }
+    }
+}
+
+pub fn Growth.plant(reef: rules.Reef) -> Growth needs { Gpu } {
+    let g = Gardener { beds: [], rng: rules.Rng.new(53) }
+    for _i in 0..PATCHES * PATCHES { g.beds.push(Bed { data: [], count: 0, sum: math.Vec3.ZERO }) }
+    for b in reef.boulders { g.boulder(b) }
+    g.floor(reef.ground)
+    let leaf = leaf_mesh(4)
+    let patches: Vec<Patch> = []
+    for b in g.beds {
+        if b.count == 0 { continue }
+        let mesh = Gpu.mesh([2u8])
+        Gpu.fill(mesh, leaf.verts, leaf.index)
+        Gpu.instances(mesh, [3u8, 3, 4], b.data)
+        patches.push(Patch { mesh, count: b.count, at: b.sum.scale(1.0 / b.count.to_f32()) })
+    }
+    Growth { patches }
+}
+
+pub fn Growth.draw(g: Growth, cam: Camera) needs { Gpu } {
+    for p in g.patches {
+        if cam.sees(p.at, 10.0) { Gpu.draw(p.mesh, p.count) }
+    }
+}

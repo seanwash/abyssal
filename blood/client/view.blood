@@ -1,5 +1,5 @@
 /// The camera, and the order a frame is drawn in: the lamp's shadows, the reef, the light caught in
-/// the water, and a finish of bloom and vignette.
+/// the water, and a finish that softens what is far and adds bloom and vignette.
 namespace client
 
 const VIEW_HEIGHT: f32 = 11.0
@@ -58,11 +58,11 @@ pub fn Mood.ease(mut m: Mood, goal: Mood, k: f32) {
 @derive(Copy) struct Look { seen: u32, cast: u32 }
 
 fn look(vertex: str, fragment: str) -> Look needs { Gpu } {
-    Look { seen: Gpu.program("${HEAD}${vertex}", "${HEAD}${LIGHT}${fragment}"), cast: Gpu.program("${HEAD}${vertex}", "${HEAD}${DEPTH_FS}") }
+    Look { seen: Gpu.program("${HEAD}${vertex}", "${HEAD}${NOISE}${TORCH}${LIGHT}${CRUST}${fragment}"), cast: Gpu.program("${HEAD}${vertex}", "${HEAD}${DEPTH_FS}") }
 }
 
 /// The offscreen pictures, sized to the window and the quality.
-@derive(Copy) struct Targets { w: u32, h: u32, scene: u32, haze: u32, glow: u32, blur: u32 }
+@derive(Copy) struct Targets { w: u32, h: u32, scene: u32, haze: u32, air: u32, small: u32, glow: u32, blur: u32 }
 
 pub struct View {
     floor: Look
@@ -74,9 +74,12 @@ pub struct View {
     bubble: u32
     haze: u32
     bright: u32
+    settle: u32
+    small: u32
     blur: u32
     finish: u32
     shadow: u32
+    dots: u32
     targets: Targets
     screen: u32
     pub flesh: u32
@@ -109,14 +112,17 @@ pub fn View.open() -> View needs { Gpu } {
         stipe: look(STIPE_VS, STIPE_FS)
         blade: look(BLADE_VS, BLADE_FS)
         flesh_look: look(FLESH_VS, FLESH_FS)
-        speck: Gpu.program("${HEAD}${SPECK_VS}", "${HEAD}${SPECK_FS}")
-        bubble: Gpu.program("${HEAD}${BUBBLE_VS}", "${HEAD}${LIGHT}${BUBBLE_FS}")
-        haze: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${LIGHT}${HAZE_FS}")
+        speck: Gpu.program("${HEAD}${NOISE}${TORCH}${SPECK_VS}", "${HEAD}${SPECK_FS}")
+        bubble: Gpu.program("${HEAD}${BUBBLE_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${BUBBLE_FS}")
+        haze: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${HAZE_FS}")
+        settle: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${SETTLE_FS}")
+        small: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${SMALL_FS}")
         bright: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${BRIGHT_FS}")
         blur: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${BLUR_FS}")
         finish: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${FINISH_FS}")
         shadow: Gpu.target(SHADOW_SIZE, SHADOW_SIZE, false, true, true)
-        targets: Targets { w: 0, h: 0, scene: 0, haze: 0, glow: 0, blur: 0 }
+        dots: noise_dots()
+        targets: Targets { w: 0, h: 0, scene: 0, haze: 0, air: 0, small: 0, glow: 0, blur: 0 }
         screen
         flesh: Gpu.mesh([3u8, 3, 3, 3, 1])
         globals: []
@@ -124,15 +130,29 @@ pub fn View.open() -> View needs { Gpu } {
     }
 }
 
+/// The random dots that `NOISE` reads: 256 a side, and the first again at the end so it wraps.
+fn noise_dots() -> u32 needs { Gpu } {
+    let rng = rules.Rng.new(97)
+    let square: Vec<u8> = []
+    for _i in 0..65536 { square.push((rng.next() * 255.99).to_u8()) }
+    let dots: Vec<u8> = []
+    for j in 0u64..257 {
+        for i in 0u64..257 { dots.push(square[(j % 256) * 256 + i % 256]) }
+    }
+    Gpu.picture(257, 257, dots)
+}
+
 fn View.fit(mut v: View, w: u32, h: u32) needs { Gpu } {
     if v.targets.w == w && v.targets.h == h { return }
     if v.targets.w > 0 {
-        for t in [v.targets.scene, v.targets.haze, v.targets.glow, v.targets.blur] { Gpu.drop_target(t) }
+        for t in [v.targets.scene, v.targets.haze, v.targets.air, v.targets.small, v.targets.glow, v.targets.blur] { Gpu.drop_target(t) }
     }
     v.targets = Targets {
         w, h
         scene: Gpu.target(w, h, true, true, false)
         haze: Gpu.target(w / 2 + 1, h / 2 + 1, true, false, false)
+        air: Gpu.target(w / 2 + 1, h / 2 + 1, true, false, false)
+        small: Gpu.target(w / 4 + 1, h / 4 + 1, true, false, false)
         glow: Gpu.target(w / 4 + 1, h / 4 + 1, true, false, false)
         blur: Gpu.target(w / 4 + 1, h / 4 + 1, true, false, false)
     }
@@ -143,7 +163,7 @@ fn View.row(mut v: View, a: math.Vec3, w: f32) {
 }
 
 /// Fills `G`. Its order is the one `HEAD` in shaders.blood reads.
-fn View.set_globals(mut v: View, m: Moment) {
+fn View.set_globals(mut v: View, m: Moment, bed: f32) {
     v.globals.clear()
     let c = m.camera
     v.row(c.right.scale(1.0 / c.half_w), -c.right.dot(c.at) / c.half_w)
@@ -163,7 +183,7 @@ fn View.set_globals(mut v: View, m: Moment) {
     v.row(m.lamp.aim.scale(k), -reach * k - 2.0 * far * near / (far - near))
     v.row(m.lamp.aim, -reach)
     v.row(m.lamp.at, m.lamp.strength)
-    v.row(m.lamp.aim, 0.0)
+    v.row(m.lamp.aim, bed)
     v.row(m.diver, m.mood.reach * LAMP_REACH)
     match m.buddy {
         .Some(at) => v.row(at, 1.0)
@@ -201,7 +221,7 @@ pub fn View.draw(
         std.num.max((w.to_f32() * v.quality).to_u32(), 64),
         std.num.max((h.to_f32() * v.quality).to_u32(), 64),
     )
-    v.set_globals(m)
+    v.set_globals(m, reef.ground.height_at(m.diver.x.to_f64(), m.diver.z.to_f64()).to_f32())
     let t = v.targets
     forest.load()
 
@@ -222,17 +242,20 @@ pub fn View.draw(
     let deep = m.mood.color.scale(0.32)
     Gpu.pass(t.scene, deep.x, deep.y, deep.z)
     Gpu.texture(0, v.shadow, true)
-    Gpu.use_program(v.floor.seen, v.globals)
-    scenery.draw_floor(m.camera)
-    Gpu.use_program(v.rock.seen, v.globals)
-    scenery.draw_rocks(reef, m.camera)
-    Gpu.use_program(v.stipe.seen, v.globals)
-    forest.draw_stipes()
-    Gpu.use_program(v.blade.seen, v.globals)
-    forest.draw_blades()
+    Gpu.texture(1, v.dots, false)
+    // What hides most goes first, so little is lit that something else then covers.
     Gpu.use_program(v.flesh_look.seen, v.globals)
     Gpu.draw(v.flesh, 1)
     for c in creatures { c.draw_home() }
+    Gpu.use_program(v.blade.seen, v.globals)
+    forest.draw_blades()
+    scenery.draw_growth(m.camera)
+    Gpu.use_program(v.stipe.seen, v.globals)
+    forest.draw_stipes()
+    Gpu.use_program(v.rock.seen, v.globals)
+    scenery.draw_rocks(reef, m.camera)
+    Gpu.use_program(v.floor.seen, v.globals)
+    scenery.draw_floor(m.camera)
     Gpu.state(true, true, false)
     Gpu.use_program(v.speck, v.globals)
     plankton.draw()
@@ -243,9 +266,14 @@ pub fn View.draw(
     Gpu.pass(t.haze, 0.0, 0.0, 0.0)
     Gpu.texture(2, t.scene, true)
     v.full(v.haze)
+    Gpu.pass(t.air, 0.0, 0.0, 0.0)
+    Gpu.texture(1, t.haze, false)
+    v.full(v.settle)
+    Gpu.pass(t.small, 0.0, 0.0, 0.0)
+    Gpu.texture(1, t.scene, false)
+    v.full(v.small)
     v.set_extra(0.0, 1.0 / t.w.to_f32(), 1.0 / t.h.to_f32(), 0.0)
     Gpu.pass(t.glow, 0.0, 0.0, 0.0)
-    Gpu.texture(1, t.scene, false)
     v.full(v.bright)
     v.set_extra(0.0, 1.0 / (t.w / 4 + 1).to_f32(), 0.0, 0.0)
     Gpu.pass(t.blur, 0.0, 0.0, 0.0)
@@ -256,8 +284,9 @@ pub fn View.draw(
     Gpu.texture(1, t.blur, false)
     v.full(v.blur)
     Gpu.pass(0, 0.0, 0.0, 0.0)
+    Gpu.texture(0, t.small, false)
     Gpu.texture(1, t.scene, false)
     Gpu.texture(2, t.glow, false)
-    Gpu.texture(3, t.haze, false)
+    Gpu.texture(3, t.air, false)
     v.full(v.finish)
 }

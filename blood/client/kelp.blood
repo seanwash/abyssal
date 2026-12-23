@@ -8,7 +8,7 @@ const LIVE: f64 = 17.0
 
 @derive(Copy) struct Blade { node: f32, turn: f32, len: f32, wide: f32, phase: f32 }
 
-struct Plant { at: rules.P3, seg: f32, first: u64, blades: Vec<Blade> }
+struct Plant { at: rules.P3, seg: f32, first: u64, twist: f32, blades: Vec<Blade> }
 
 pub struct Forest {
     plants: Vec<Plant>
@@ -19,6 +19,8 @@ pub struct Forest {
     stipes: Vec<f32>
     leaves: Vec<f32>
     counts: (u32, u32)
+    /// The plants in view, by how far from the eye.
+    order: Vec<(i32, u64)>
 }
 
 /// Something shouldering through the water.
@@ -26,7 +28,7 @@ pub struct Forest {
 
 pub fn Forest.grow(kelp: [rules.Kelp]) -> Forest needs { Gpu } {
     let rng = rules.Rng.new(31)
-    let f = Forest { plants: [], at: [], vel: [], stipe: Gpu.mesh([2u8, 1]), blade: Gpu.mesh([2u8]), stipes: [], leaves: [], counts: (0, 0) }
+    let f = Forest { plants: [], at: [], vel: [], stipe: Gpu.mesh([2u8, 1]), blade: Gpu.mesh([2u8]), stipes: [], leaves: [], counts: (0, 0), order: [] }
     for k in kelp {
         // A little longer than the water is deep, so the tops lie over in a canopy.
         let seg = (k.height * 1.12).to_f32() / (NODES - 1).to_f32()
@@ -41,15 +43,16 @@ pub fn Forest.grow(kelp: [rules.Kelp]) -> Forest needs { Gpu } {
         while node < (NODES - 1).to_f32() {
             let top = node / (NODES - 1).to_f32()
             turn += 2.4 + (rng.next() * 0.4).to_f32()
-            blades.push(Blade {
+            // Grazers and storms take some.
+            if rng.next() > 0.16 { blades.push(Blade {
                 node, turn
-                len: (0.75 + rng.next() * 0.55).to_f32() * (1.0 + top * 0.5)
-                wide: (0.10 + rng.next() * 0.06).to_f32()
+                len: (0.55 + rng.next() * 0.80).to_f32() * (1.0 + top * 0.5)
+                wide: (0.090 + rng.next() * 0.075).to_f32()
                 phase: (rng.next() * 6.28).to_f32()
-            })
+            }) }
             node += 0.24 / seg
         }
-        f.plants.push(Plant { at: rules.P3 { x: k.x, y: k.floor, z: k.z }, seg, first, blades })
+        f.plants.push(Plant { at: rules.P3 { x: k.x, y: k.floor, z: k.z }, seg, first, twist: k.phase.to_f32(), blades })
     }
     let tube = Mesh.new()
     for end in 0u32..2 {
@@ -60,16 +63,22 @@ pub fn Forest.grow(kelp: [rules.Kelp]) -> Forest needs { Gpu } {
     }
     tube.grid(0, 2, 6)
     Gpu.fill(f.stipe, tube.verts, tube.index)
+    let leaf = leaf_mesh(8)
+    Gpu.fill(f.blade, leaf.verts, leaf.index)
+    f
+}
+
+/// A flat blade `n` lengths long, which the blade shader shapes: how far along, then -1 to 1 across.
+pub fn leaf_mesh(n: u32) -> Mesh {
     let leaf = Mesh.new()
-    for i in 0u32..=8 {
+    for i in 0..=n {
         for j in 0u32..3 {
-            leaf.verts.push(i.to_f32() / 8.0)
+            leaf.verts.push(i.to_f32() / n.to_f32())
             leaf.verts.push(j.to_f32() - 1.0)
         }
     }
-    leaf.grid(0, 9, 3)
-    Gpu.fill(f.blade, leaf.verts, leaf.index)
-    f
+    leaf.grid(0, n + 1, 3)
+    leaf
 }
 
 /// Swings every plant near `focus` through `dt`.
@@ -107,21 +116,43 @@ pub fn Forest.step(mut f: Forest, focus: rules.P3, movers: [Mover], clock: f64, 
     }
 }
 
+/// How far a twining stipe stands off its plant's first at node `i`: close at the root, loose above.
+fn twine(turn: f32, i: u64) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(turn + i.to_f32() * 0.8)
+    let off = 0.05 + i.to_f32() * 0.012
+    v3(c * off, 0.0, s * off)
+}
+
 /// Lays out the stipes, floats and blades to draw this frame.
 pub fn Forest.lay_out(mut f: Forest, focus: rules.P3, cam: Camera) {
     f.stipes.clear()
     f.leaves.clear()
     let stipes: u32 = 0
     let leaves: u32 = 0
-    for p in f.plants {
+    f.order.clear()
+    for i in 0..f.plants.len() {
+        let p = f.plants[i]
         if rules.hyp2(p.at.x - focus.x, p.at.z - focus.z) > LIVE { continue }
-        if !cam.sees(f.at[p.first + NODES / 2], p.seg * 6.0 + 1.5) { continue }
+        let mid = f.at[p.first + NODES / 2]
+        if cam.sees(mid, p.seg * 6.0 + 1.5) { f.order.push(((mid.dot(cam.back) * -1000.0).to_i32(), i)) }
+    }
+    // Nearest first, so the card can skip what they hide.
+    f.order.sort_by { a, b => a.0.cmp(b.0) }
+    for turn in f.order {
+        let p = f.plants[turn.1]
         for i in 0..NODES - 1 {
             let a = f.at[p.first + i]
             let b = f.at[p.first + i + 1]
             let thick = 0.036 - 0.0015 * i.to_f32()
             for x in [a.x, a.y, a.z, b.x, b.y, b.z, thick, thick] { f.stipes.push(x) }
             stipes += 1
+            // Younger stipes twine up around the first.
+            for s in 0u32..2 {
+                let from = twine(p.twist + s.to_f32() * 2.6, i)
+                let to = twine(p.twist + s.to_f32() * 2.6, i + 1)
+                for x in [a.x + from.x, a.y, a.z + from.z, b.x + to.x, b.y, b.z + to.z, thick * 0.55, thick * 0.55] { f.stipes.push(x) }
+                stipes += 1
+            }
         }
         for l in p.blades {
             let i = l.node.floor().to_u64()
