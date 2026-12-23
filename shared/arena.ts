@@ -6,12 +6,13 @@ import { dist3 } from "./creatures/common";
 import type { Creature, CreatureShape, World } from "./creatures/common";
 import type { Level, Point } from "./level";
 import { clearLine, collide } from "./physics";
+import { lineEntry, Progress } from "./progress";
 import type { DiverSim } from "./protocol";
 
 /**
- * The fight: air, buddy breathing, what the action key acts on, and the reef's phases. Each kind
- * of creature lives in its own module under `creatures/`, and this file runs them all the same
- * way. The server runs these rules; the client only draws their results and predicts which target
+ * The fight: air, buddy breathing, what the action key acts on, and wipes. Each kind of creature
+ * lives in its own module under `creatures/`, and this file runs them all the same way. What
+ * stays done for the evening and where a wipe starts the divers again is `progress.ts`'s. The server runs these rules; the client only draws their results and predicts which target
  * the action key would pick.
  */
 
@@ -22,17 +23,18 @@ const REVIVE_TIME = 2.5;
 const REVIVE_AIR = 40;
 const SHARED_AIR = 15;
 const SURFACE_REFILL = 28;
-const CLEAR_RESET = 20;
+/** Seconds after both divers are down before they start again at the last station line. */
 const WIPE_RESET = 4;
 /** Seconds every creature backs off after a diver runs out of air, so the buddy can reach them. */
 const RESCUE_WINDOW = 6;
 
-export const PHASE = { dive: 0, clear: 1, wiped: 2 } as const;
+export const PHASE = { dive: 0, wiped: 1 } as const;
 
 export interface ArenaDiver {
   id: string;
   sim: DiverSim;
-  spawn: Point;
+  /** Its seat, which decides which side of a station's line it goes in at. */
+  slot: number;
   air: number;
   down: boolean;
   /** Buddy-breathing progress while down, 0 to 1. */
@@ -57,6 +59,7 @@ export type FightEvent =
   | "down"
   | "revived"
   | "clear"
+  | "checkpoint"
   | "wiped"
   | "reset"
   | "bagged"
@@ -90,6 +93,10 @@ export interface Fx {
   item?: string;
   /** How many finds a loot event covers. */
   n?: number;
+  /** The area or station a progress event is about, by its id in the level. */
+  place?: string;
+  /** The areas a reset covers, by id. */
+  areas?: string[];
 }
 
 /** What the action key would do, and to whom: buddy-breathe a downed diver, a creature's action, or one of a `Reachable`'s. */
@@ -244,24 +251,28 @@ export class Arena implements World {
   creatures: Creature[] = [];
   phase: number = PHASE.dive;
   phaseTime = 0;
-  /** Seconds since the reef last reset. */
+  /** Seconds of diving this evening. */
   clock = 0;
   fx: Fx[] = [];
   /** Everything besides divers and creatures the action key can aim at; the server fills it in. */
   reach: () => Reachable[] = noReach;
   readonly level: Level;
+  readonly progress: Progress;
   private agitation = new Agitation();
+  /** The areas the divers were in when they were all down. */
+  private wipedIn = new Set<string>();
 
   constructor(level: Level) {
     this.level = level;
-    this.resetCreatures();
+    this.progress = new Progress(level);
+    this.creatures = level.creatures.map((s) => SPECIES[s.kind].spawn(s));
   }
 
-  addDiver(id: string, sim: DiverSim, spawn: Point) {
+  addDiver(id: string, sim: DiverSim, slot: number) {
     this.divers.set(id, {
       id,
       sim,
-      spawn,
+      slot,
       air: AIR_MAX,
       down: false,
       revive: 0,
@@ -276,32 +287,38 @@ export class Arena implements World {
     this.divers.delete(id);
   }
 
-  private resetCreatures() {
-    this.creatures = this.level.creatures.map((s) => SPECIES[s.kind].spawn(s));
-    this.phase = PHASE.dive;
-    this.phaseTime = 0;
-    this.clock = 0;
-  }
-
-  private reset(respawn: boolean) {
-    this.resetCreatures();
+  /**
+   * After a wipe: every creature in the areas the divers were in that is not yet calmed or wrecked
+   * starts over, and both divers go back in at the last station line passed, with full air.
+   */
+  private restart() {
+    const areas = new Set<string>();
+    this.creatures = this.creatures.map((c, i) => {
+      const area = this.progress.area(c.id);
+      if (!this.wipedIn.has(area) || SPECIES[c.kind].done(c)) {
+        return c;
+      }
+      areas.add(area);
+      const s = this.level.creatures[i];
+      return SPECIES[s.kind].spawn(s);
+    });
+    const line = this.progress.station();
     for (const d of this.divers.values()) {
       d.air = AIR_MAX;
       d.down = false;
       d.revive = 0;
-      if (respawn) {
-        Object.assign(d.sim, {
-          x: d.spawn.x,
-          y: d.spawn.y,
-          z: d.spawn.z,
-          vx: 0,
-          vy: 0,
-          vz: 0,
-          yaw: Math.PI,
-        });
-      }
+      Object.assign(d.sim, {
+        ...lineEntry(this.level, line, d.slot),
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        yaw: Math.PI,
+      });
     }
-    this.fx.push({ k: "reset" });
+    this.phase = PHASE.dive;
+    this.phaseTime = 0;
+    this.wipedIn.clear();
+    this.fx.push({ k: "reset", place: line.id, areas: [...areas] });
   }
 
   /** Runs one fixed step of the fight, after every diver has moved. */
@@ -309,18 +326,14 @@ export class Arena implements World {
     for (const d of this.divers.values()) {
       d.target = null;
     }
-    if (this.phase === PHASE.dive) {
-      this.clock += dt;
-    } else {
+    if (this.phase === PHASE.wiped) {
       this.phaseTime -= dt;
       if (this.phaseTime <= 0) {
-        this.reset(this.phase === PHASE.wiped);
-        return;
+        this.restart();
       }
-      if (this.phase === PHASE.wiped) {
-        return;
-      }
+      return;
     }
+    this.clock += dt;
     this.breathe(dt);
     this.act(dt);
     for (const c of this.creatures) {
@@ -542,21 +555,21 @@ export class Arena implements World {
     }
   }
 
+  /** A new station line passed, areas newly clear, or both divers down. */
   private checkPhase() {
-    if (this.phase !== PHASE.dive) {
-      return;
-    }
     const all = [...this.divers.values()];
+    const line = this.progress.pass(this.alive().map((d) => d.sim));
+    if (line) {
+      this.fx.push({ k: "checkpoint", place: line.id });
+    }
+    for (const area of this.progress.newlyClear(this.creatures)) {
+      this.fx.push({ k: "clear", place: area });
+    }
     if (all.length && all.every((d) => d.down)) {
       this.phase = PHASE.wiped;
       this.phaseTime = WIPE_RESET;
-      this.fx.push({ k: "wiped" });
-      return;
-    }
-    if (this.creatures.every((c) => SPECIES[c.kind].done(c))) {
-      this.phase = PHASE.clear;
-      this.phaseTime = CLEAR_RESET;
-      this.fx.push({ k: "clear", t: this.clock });
+      this.wipedIn = this.progress.areasAt(all.map((d) => d.sim));
+      this.fx.push({ k: "wiped", place: this.progress.line });
     }
   }
 }

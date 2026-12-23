@@ -66,6 +66,8 @@ export const DiveState = schema(
     loot: t.map(LootState),
     phase: t.uint8(),
     phaseTime: t.float32(),
+    /** The id of the last station line a diver passed, where a wipe starts both divers again. */
+    line: t.string(),
     clock: t.float32(),
   },
   "DiveState"

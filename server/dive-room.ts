@@ -9,6 +9,7 @@ import { nearestStation } from "../shared/level";
 import type { Level } from "../shared/level";
 import { BAG_SLOTS, Haul } from "../shared/loot/haul";
 import { stepDiver } from "../shared/physics";
+import { lineEntry } from "../shared/progress";
 import {
   BOT_ID,
   CLOSE_REPLACED,
@@ -40,6 +41,8 @@ interface Seat {
   lastSeq: number;
   /** Out of the water at the field station. */
   aboard: boolean;
+  /** The station it last climbed out at, by id, where it goes back in; unset until it climbs out. */
+  line?: string;
 }
 
 const MAX_INPUTS_PER_TICK = 4;
@@ -251,7 +254,7 @@ export class DiveRoom extends Room {
       vz: 0,
       yaw: Math.PI,
     };
-    this.arena.addDiver(id, sim, spawn);
+    this.arena.addDiver(id, sim, suit);
     const fight = this.arena.divers.get(id);
     if (!fight) {
       throw new Error(`Diver ${id} is missing from the arena after joining it`);
@@ -332,6 +335,7 @@ export class DiveRoom extends Room {
     // An empty bag leaves the log as it was.
     const fresh = bag.length ? logTrip(this.log, bag) : [];
     seat.aboard = true;
+    seat.line = nearestStation(this.level, seat.sim.x, seat.sim.z).id;
     this.arena.removeDiver(id);
     Object.assign(seat.fight, {
       air: AIR_MAX,
@@ -360,15 +364,23 @@ export class DiveRoom extends Room {
     );
   }
 
-  /** The diver goes back in at its spawn below the zone's first station, with full air. */
-  private dive(id: string, seat: Seat) {
+  /**
+   * The diver goes back in with full air at station `line`: by default the one it climbed out at,
+   * or the last line the party passed for a diver that has not climbed out this evening.
+   */
+  private dive(
+    id: string,
+    seat: Seat,
+    line = seat.line ?? this.arena.progress.line
+  ) {
     const d = this.state.divers.get(id);
-    const spawn = this.level.spawns[d?.suit ?? 0];
+    const station = this.level.stations.find((s) => s.id === line);
+    if (!station) {
+      throw new Error(`No station ${line} to dive from`);
+    }
     seat.aboard = false;
     Object.assign(seat.sim, {
-      x: spawn.x,
-      y: spawn.y,
-      z: spawn.z,
+      ...lineEntry(this.level, station, d?.suit ?? 0),
       vx: 0,
       vy: 0,
       vz: 0,
@@ -413,7 +425,7 @@ export class DiveRoom extends Room {
     const a = seat.fight;
     const lead = [...this.seats.values()].find((s) => s !== seat);
     if (lead && seat.aboard && !lead.aboard) {
-      this.dive(id, seat);
+      this.dive(id, seat, lead.line);
     } else if (
       lead?.aboard &&
       !seat.aboard &&
@@ -454,15 +466,13 @@ export class DiveRoom extends Room {
     }
   }
 
-  /** The haul's side of the arena's events: a wipe gives bags back, a reset restocks, and a beaten creature drops its loot. */
+  /** The haul's side of the arena's events: a wipe gives bags back, and a beaten creature drops its loot. */
   private applyFx() {
     for (const f of this.arena.fx) {
       if (f.k === "wiped") {
         for (const a of this.arena.divers.values()) {
           this.haul.giveBack(a);
         }
-      } else if (f.k === "reset") {
-        this.haul.restock();
       } else if (f.k === "calmed" || f.k === "wrecked") {
         const c = this.arena.creatures.find((x) => x.id === f.id);
         const drops = c && SPECIES[c.kind].drops;
@@ -510,6 +520,7 @@ export class DiveRoom extends Room {
       s.prey = c.prey;
     }
     this.state.phase = this.arena.phase;
+    this.state.line = this.arena.progress.line;
     this.state.phaseTime = this.arena.phaseTime;
     this.state.clock = this.arena.clock;
   }

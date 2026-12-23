@@ -196,8 +196,12 @@ const drawLines = (level: Level) => {
   );
   for (const s of level.stations) {
     const p = toMap(s.x, s.z);
+    // A line named after the beat it stands in, such as San Carlos Beach, leaves the naming to the beat's label.
+    const label = level.areas.some((a) => a.name === s.name)
+      ? ""
+      : `<text class="label" x="2.6" y="4.6">${escape(s.name)}</text>`;
     out.push(
-      `<g class="station" transform="translate(${f1(p.u)},${f1(-p.v)})"><line y1="-1.4" y2="2.6"/><circle r="1.4"/><text class="label" x="2.6" y="4.6">${escape(s.name)}</text></g>`
+      `<g class="chart-station" data-station="${s.id}" transform="translate(${f1(p.u)},${f1(-p.v)})"><line y1="-1.4" y2="2.6"/><circle r="1.4"/>${label}</g>`
     );
   }
   for (const a of level.areas) {
@@ -250,6 +254,8 @@ export class Chart {
   private open = false;
   private marks = new Map<string, Mark>();
   private here = "";
+  /** The station line marked as where a wipe starts again. */
+  private line = "";
 
   constructor(level: Level) {
     this.level = level;
@@ -259,7 +265,7 @@ export class Chart {
     const { u0, u1, v0, v1 } = level.bounds;
     this.root.className = "chart";
     this.root.style.setProperty("--aspect", String((u1 - u0) / (v1 - v0)));
-    this.root.innerHTML = `<div class="chart-frame"><i></i><i></i><i></i><i></i></div><div class="chart-map"><canvas></canvas><svg viewBox="${u0} ${-v1} ${u1 - u0} ${v1 - v0}" preserveAspectRatio="none"></svg><div class="chart-marks"></div></div><div class="chart-key"><span class="kick">Chart &middot; ${escape(level.name)}</span><span>Soundings and contours in metres, every ${CONTOUR} m</span><span>${bold(KEYS.chart.name)} close</span></div>`;
+    this.root.innerHTML = `<div class="chart-frame"><i></i><i></i><i></i><i></i></div><div class="chart-map"><canvas></canvas><svg viewBox="${u0} ${-v1} ${u1 - u0} ${v1 - v0}" preserveAspectRatio="none"></svg><div class="chart-marks"></div></div><div class="chart-key"><span class="kick">Chart &middot; ${escape(level.name)}</span><span>Soundings and contours in metres, every ${CONTOUR} m &middot; <i class="last-key"></i> the last line passed, where a wipe starts you again</span><span>${bold(KEYS.chart.name)} close</span></div>`;
     document.body.append(this.root);
     // Drawn once while the loading plate is up, so the first Tab opens the chart without a hitch.
     bakeGround(level, this.root.querySelector("canvas") as HTMLCanvasElement);
@@ -279,7 +285,8 @@ export class Chart {
   }
 
   /** Moves the divers' marks and marks the beat you are in; does nothing while the chart is closed. */
-  update(divers: DiverSnapshot[]) {
+  /** `line` is the id of the last station line passed, which the chart marks as where a wipe starts again. */
+  update(divers: DiverSnapshot[], line: string) {
     if (!this.open) {
       return;
     }
@@ -293,6 +300,14 @@ export class Chart {
       this.here = here;
       for (const g of this.root.querySelectorAll<SVGElement>(".beat")) {
         g.classList.toggle("here", g.dataset.area === here);
+      }
+    }
+    if (line !== this.line) {
+      this.line = line;
+      for (const g of this.root.querySelectorAll<SVGElement>(
+        ".chart-station"
+      )) {
+        g.classList.toggle("last", g.dataset.station === line);
       }
     }
     const live = new Set<string>();

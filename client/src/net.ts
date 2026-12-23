@@ -128,6 +128,7 @@ interface ServerState {
   phase: number;
   phaseTime: number;
   clock: number;
+  line?: string;
   divers: Iterable<[string, ServerDiver]>;
   creatures?: Iterable<[string, ServerCreature]>;
   loot?: Iterable<[string, Omit<LootSnapshot, "id">]>;
@@ -227,6 +228,8 @@ export class Net {
   phase = 0;
   phaseTime = 0;
   clock = 0;
+  /** The id of the last station line a diver passed, where a wipe starts both divers again. */
+  line = "";
   /** Effects from the server since the caller last drained them. */
   fx: Fx[] = [];
   rtt = 0;
@@ -418,6 +421,7 @@ export class Net {
     this.phase = state.phase ?? 0;
     this.phaseTime = state.phaseTime ?? 0;
     this.clock = state.clock ?? 0;
+    this.line = state.line ?? "";
 
     const seen = new Set<string>();
     for (const [id, d] of state.divers) {

@@ -21,7 +21,7 @@ const REACH_AROUND = 1.2;
 /** Height of a resting find's centre above the ground under it. */
 const REST = 0.08;
 
-/** Fossils and evidence are found once per save; specimens and samples come back when the reef resets. */
+/** Fossils and evidence are found once per save; specimens and samples come back the next evening. */
 export const unique = (item: string) =>
   ITEMS[item]?.category === "fossil" || ITEMS[item]?.category === "evidence";
 
@@ -283,20 +283,5 @@ export class Haul {
       c.loot.state = LOOT.logged;
     }
     return out;
-  }
-
-  /** Specimens and samples that were logged grow back in their places. */
-  restock() {
-    for (const l of this.loot) {
-      if (l.state === LOOT.logged && !unique(l.item)) {
-        Object.assign(l, {
-          ...l.home,
-          vy: 0,
-          state: LOOT.lying,
-          work: 0,
-          hands: 0,
-        });
-      }
-    }
   }
 }

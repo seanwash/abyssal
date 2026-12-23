@@ -1,10 +1,10 @@
 import * as THREE from "three/webgpu";
 
-import { AIR_MAX, PHASE, reachDistance } from "../../shared/arena";
+import { AIR_MAX, reachDistance } from "../../shared/arena";
 import type { FightTable, Fx, Target } from "../../shared/arena";
 import { SUITS } from "../../shared/constants";
 import { SPECIES } from "../../shared/creatures";
-import type { Area } from "../../shared/level";
+import type { Area, Level } from "../../shared/level";
 import { BAG_SLOTS } from "../../shared/loot/haul";
 import { ITEMS } from "../../shared/loot/items";
 import { BOT_ID } from "../../shared/protocol";
@@ -35,6 +35,8 @@ const KEY_HINTS = [
 /** The action key and the bot buddy's key in bold, as prompts name them. */
 const ACT = bold(KEYS.act.name);
 const BUDDY = bold(KEYS.buddy.name);
+/** Fight events whose line stays in the top rule longer. */
+const LONG_NEWS = new Set<Fx["k"]>(["clear", "checkpoint", "pried", "reset"]);
 /** Seconds an area's guide fills an empty caption after a diver swims in. */
 const GUIDE_SECONDS = 14;
 
@@ -213,14 +215,13 @@ const hint = (
   downed: DiverSnapshot | undefined,
   partner: DiverSnapshot | undefined,
   sick: CreatureSnapshot | undefined,
-  net: Net,
   air: number
 ): Hint => {
   if (me.down) {
     return {
       act: partner
         ? `Out of air. ${escape(partner.name)} can hold ${ACT} beside you to buddy-breathe.`
-        : `Out of air. Press ${BUDDY} for a bot buddy, or wait for the reset.`,
+        : `Out of air. Press ${BUDDY} for a bot buddy, or wait to start again at the last station line.`,
       alarm: true,
     };
   }
@@ -240,12 +241,6 @@ const hint = (
           : "Turn toward it to calm",
       alarm: false,
       named: sick,
-    };
-  }
-  if (net.phase === PHASE.clear) {
-    return {
-      act: `Reef clear. Resets in ${Math.ceil(net.phaseTime)} s.`,
-      alarm: false,
     };
   }
   if (air < 0.25) {
@@ -372,7 +367,11 @@ export class Hud {
   private since = performance.now();
   private v = new THREE.Vector3();
 
-  constructor(onBuddy: () => void) {
+  /** The zone, which names the areas and station lines progress events are about. */
+  private level: Level;
+
+  constructor(level: Level, onBuddy: () => void) {
+    this.level = level;
     this.menu = new Menu({
       buddy: onBuddy,
       numbers: () => this.toggleNumbers(),
@@ -605,14 +604,31 @@ export class Hud {
       wrecked: `${by} wrecked ${who}.`,
       down: `${who} ${who === "You" ? "are" : "is"} out of air!`,
       revived: `${by} buddy-breathed ${who === "You" ? "you" : who} back up.`,
-      clear: `Reef clear in ${Math.round(f.t ?? 0)} s. It resets shortly.`,
-      wiped: "Both divers are down. The dive starts over.",
-      reset: "The reef resets: the sick animals and the machines are back.",
+      ...this.progressLines(f),
     };
     const line = lines[f.k];
     if (line) {
-      this.news(line, f.k === "clear" || f.k === "pried" ? 6000 : 3200);
+      this.news(line, LONG_NEWS.has(f.k) ? 6000 : 3200);
     }
+  }
+
+  /** The top rule's lines for the dive's progress: a station line passed, an area calm, a wipe and the restart. */
+  private progressLines(f: Fx): FightTable<string> {
+    const { areas, stations } = this.level;
+    const area = (id?: string) =>
+      escape(areas.find((a) => a.id === id)?.name ?? "");
+    const station = escape(
+      stations.find((s) => s.id === f.place)?.name ?? "the station line"
+    );
+    const reset = (f.areas ?? []).map(area).join(" and ");
+    return {
+      checkpoint: `Station line: ${station}. If you both go down, you start again here.`,
+      clear: `${area(f.place)} is calm, and stays calm for the evening.`,
+      wiped: `Both divers are down. You start again at ${station}.`,
+      reset: reset
+        ? `Back in at ${station}. In ${reset}, what you hadn&rsquo;t calmed or wrecked is back.`
+        : `Back in at ${station}.`,
+    };
   }
 
   /** Shows `line` in the top rule for `ms` milliseconds, such as the line a creature's view gives for its own event. */
@@ -670,7 +686,7 @@ export class Hud {
           alarm: target.kind === "calm" && !!tc && SPECIES[tc.kind].busy(tc),
           named: tc,
         }
-      : hint(me, downed, partner, sick, net, air);
+      : hint(me, downed, partner, sick, air);
     const cap = captionFor(
       downed,
       tc,

@@ -77,6 +77,9 @@ const SEA_LION_LOOP = [
   p(112, -8),
 ];
 
+/** The mid-route station line, where the McAbee branch leaves the main route, about halfway. */
+const MID_LINE = p(32, 5);
+
 /** Where the ammonite lies in McAbee's rubble. */
 const AMMONITE = p(2, -20);
 
@@ -199,9 +202,11 @@ export const CANNERY_ROW: ZonePlan = {
     { ...p(112, -22), r: 5 },
     { ...LINGCOD_NEST, r: 3 },
     { ...CABEZON_NEST, r: 2.5 },
+    { ...MID_LINE, r: 3.5 },
   ],
   stations: [
     { id: "beach", name: "San Carlos Beach", at: p(112, -23) },
+    { id: "mid", name: "McAbee Fork", at: MID_LINE },
     { id: "exit", name: "Cannery Row exit", at: p(-114, -12) },
   ],
   areas: [

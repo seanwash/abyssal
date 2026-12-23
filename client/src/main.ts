@@ -206,7 +206,7 @@ const main = async () => {
   const sceneColor = scenePass.getTextureNode("output");
   pipeline.outputNode = isoOutput(sceneColor);
 
-  const hud = new Hud(() => net.toggleBuddy());
+  const hud = new Hud(level, () => net.toggleBuddy());
   const chart = new Chart(level);
   const stationScreen = new StationScreen(() => net.dive());
   loader.step(`Hailing party ${PARTY}`, 0.06);
@@ -690,7 +690,7 @@ const main = async () => {
 
     pipeline.render();
     target = updateAction(divers, me, creatures, loot, dt, t);
-    chart.update(divers);
+    chart.update(divers, net.line);
     frames += 1;
     frameMs += (performance.now() - f0 - frameMs) * 0.1;
     hud.stats(net, frameMs);
