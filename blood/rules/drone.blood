@@ -252,13 +252,13 @@ fn Dive.leave_salvage(mut d: Dive, reef: Reef, by: u64) {
             .Find { item } => {
                 if l.lot != Lot.Away || d.log.done_with(item) { continue }
                 let at = reef.thrown(from, ahead.less(side))
-                d.haul[k] = Loot { lot: .Lying, at, home: at, fall: -0.2, held_off: .Some(by), ..l }
+                d.haul[k] = Loot { lot: .Lying, at, home: at, fall: -0.2, fresh: SEEN, held_off: .Some(by), ..l }
             }
             .Gear { piece: old } => {
                 let at = reef.thrown(from, ahead.plus(side))
                 let piece = d.roll_piece(d.luck(), d.drone.earlier == 0, .None)
                 if l.lot == Lot.Lying && (old.tier() == Tier.Named || piece.tier() == Tier.Tuned) { piece = old }
-                d.haul[k] = Loot { thing: .Gear { piece }, lot: .Lying, at, home: at, fall: -0.2, held_off: .Some(by), ..l }
+                d.haul[k] = Loot { thing: .Gear { piece }, lot: .Lying, at, home: at, fall: -0.2, fresh: SEEN, held_off: .Some(by), ..l }
             }
         }
         d.events.push(Event.Left { find: k })

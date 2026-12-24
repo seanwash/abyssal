@@ -1,22 +1,36 @@
-/// Finds: where each lies, and whose bag it is in. Holding the action key on one bags it, and some
-/// take both divers at once, or a lone diver longer. A bag counts only once it is logged at a
+/// Finds: where each lies, and whose bag it is in. A press of the action key takes one, even a moment
+/// before it is in reach, and holding the key gathers on. Some have to be pried loose instead, by both
+/// divers at once, or by a lone diver for longer. A bag counts only once it is logged at a
 /// station. Until then, running out of air or leaving the dive for good sends what is in it back where it
 /// was found.
 namespace rules
 
 /// How many finds a bag holds without gear that adds to it.
 const BAG: u64 = 6
-const BAG_TIME: f64 = 0.35
+/// Seconds a press goes on reaching for a find that was not in reach yet.
+const EARLY: f64 = 0.4
+/// Seconds between one find and the next while the key stays down. A tap is shorter, so it takes only one.
+const GATHERS: f64 = 0.3
+/// Seconds after an animal or the drone leaves something before a key takes it. The last tap of a song or a
+/// fight often runs on, and would whisk it away unseen.
+const SEEN: f64 = 0.5
 const PRY_TIME: f64 = 2.4
 /// How many times as long a lone diver takes to pry a find loose.
 const PRY_ALONE: f64 = 3.0
-const FIND_REACH: f64 = 1.9
-/// How much farther a find already in hand may be.
+/// How many times it gives on the way. Letting go loses only what was won since it last gave.
+pub const GIVES: f64 = 4.0
+/// How far the key reaches a find, whichever way the diver faces. Height counts for less, since it is
+/// hard to judge from this camera.
+const FIND_REACH: f64 = 2.4
+const FIND_HEIGHT: f64 = 0.7
+/// How much farther a find just offered may be.
 const SLACK: f64 = 0.3
+/// A find farther off than this leaves the key to an animal, a line or a piling. So does one behind the
+/// diver, beyond `FIND_AROUND`.
+const FIND_CLOSE: f64 = 1.9
+const FIND_AROUND: f64 = 1.2
 /// Seconds a prompt may be out of date when the key goes down, for the time messages take each way.
 const STALE: f64 = 0.25
-/// Within this the key reaches a find whichever way the diver faces.
-const FIND_AROUND: f64 = 1.2
 /// How high a find's middle rests over the ground.
 const REST_HEIGHT: f64 = 0.08
 
@@ -43,6 +57,8 @@ const REST_HEIGHT: f64 = 0.08
     pub from: Option<u64> = Option<u64>.None
     /// Who has to let go of the key before it reaches this: they were holding it as this came loose.
     held_off: Option<u64> = Option<u64>.None
+    /// Seconds until a key can take it, since it has only just come loose.
+    fresh: f64 = 0.0
 }
 
 /// Lays an evening's finds out on the reef, without those the party has found for good. Gear the
@@ -85,7 +101,7 @@ fn Dive.leave_find(mut d: Dive, i: u64) {
         let .Find { item } = l.thing else { continue }
         if l.from != .Some(i) || l.lot != Lot.Away || d.log.done_with(item) { continue }
         let by = P3 { x: at.x + aside * 0.7, z: at.z - aside * 0.7, ..at }
-        d.haul[k] = Loot { lot: .Lying, at: by, home: by, fall: -0.2, ..l }
+        d.haul[k] = Loot { lot: .Lying, at: by, home: by, fall: -0.2, fresh: SEEN, ..l }
         aside += 2.2
         d.events.push(Event.Left { find: k })
     }
@@ -98,51 +114,111 @@ pub fn Dive.bag(d: Dive, i: u64) -> Vec<Thing> {
     out
 }
 
-/// Whether a diver's key could reach a find: not from too far, nor from behind unless right beside it.
-@derive(Copy, Eq) pub enum Reach { Far, Behind, Within }
+/// How far a find is from diver `i`, as their reach goes.
+fn Dive.find_away(d: Dive, i: u64, find: u64) -> f64 {
+    let to = d.haul[find].at.less(d.divers[i].body.at)
+    hyp3(to.x, to.y * FIND_HEIGHT, to.z)
+}
 
-pub fn Dive.reach(d: Dive, i: u64, find: u64) -> Reach {
+/// Whether diver `i`'s key could reach a find.
+pub fn Dive.reaches(d: Dive, i: u64, find: u64) -> bool { d.find_away(i, find) < d.divers[i].reach(FIND_REACH) }
+
+/// Whether diver `i` is so near a find, and turned to it, that it comes before other things.
+fn Dive.close_to(d: Dive, i: u64, find: u64) -> bool {
     let body = d.divers[i].body
     let to = d.haul[find].at.less(body.at)
     let far = to.length()
-    if far > d.divers[i].reach(FIND_REACH) { return .Far }
+    if far > d.divers[i].reach(FIND_CLOSE) { return false }
     let ahead = (to.x * std.f64.sin(body.yaw) + to.z * std.f64.cos(body.yaw)) / std.f64.max(1.0e-6, hyp3(to.x, to.y * 0.5, to.z))
-    if ahead < 0.2 && far > d.divers[i].reach(FIND_AROUND) { .Behind } else { .Within }
+    ahead >= 0.2 || far <= d.divers[i].reach(FIND_AROUND)
 }
 
-/// The find diver `me`'s key reaches, and how far it is.
-fn Dive.find_near(d: Dive, me: u64) -> Option<(u64, f64)> {
+/// The nearest find diver `me`'s key reaches, and how far off it is. With `close`, only one they are `close_to`.
+fn Dive.find_near(d: Dive, me: u64, close: bool) -> Option<(u64, f64)> {
     let best = Option<(u64, f64)>.None
-    let near = d.divers[me].reach(FIND_REACH)
+    let near: f64 = 1.0e9
     for i in 0..d.haul.len() {
-        if d.haul[i].lot != Lot.Lying || d.haul[i].held_off == .Some(me) { continue }
-        let far = d.haul[i].at.dist(d.divers[me].body.at)
-        if far > near || d.reach(me, i) != Reach.Within { continue }
+        if d.haul[i].lot != Lot.Lying || d.haul[i].held_off == .Some(me) || d.haul[i].fresh > 0.0 { continue }
+        if !(if close { d.close_to(me, i) } else { d.reaches(me, i) }) { continue }
+        let far = if close { d.haul[i].at.dist(d.divers[me].body.at) } else { d.find_away(me, i) }
+        if far >= near { continue }
         best = .Some((i, far))
         near = far
     }
     best
 }
 
-/// The find that was diver `me`'s when they pressed the key, and stays theirs until they let go or swim off, though
-/// they glide past it or nearer to another. One that has to be pried holds them itself, by `grip`.
+/// The find that was offered to diver `me` as they pressed the key, though they have glided past it or nearer
+/// to another since. One that has to be pried holds them itself, by `grip`.
 fn Dive.in_hand(d: Dive, me: u64) -> Option<u64> {
     let v = d.divers[me]
-    if !v.stroke.act { return .None }
+    if !v.stroke.act && !(v.grasp is .Reaching { .. }) { return .None }
     let find = v.hand?
     let l = d.haul[find]
-    if l.lot == Lot.Lying && !l.thing.pry() && l.at.dist(v.body.at) < v.reach(FIND_REACH) + SLACK { .Some(find) } else { .None }
+    if l.lot == Lot.Lying && !l.thing.pry() && d.find_away(me, find) < v.reach(FIND_REACH) + SLACK { .Some(find) } else { .None }
 }
 
-/// Notes the find diver `i`'s key would take. With the key up it is remembered for `STALE` after it is out of reach.
+/// Notes the find diver `i`'s key would take. With the key up it is remembered for `STALE` after it is out of
+/// reach, unless the key is for something else by then.
 fn Dive.keep_hand(mut d: Dive, i: u64, dt: f64) {
-    if d.target(i) is .Bag { find } {
+    let target = d.target(i)
+    if target is .Bag { find } {
         d.divers[i].hand = .Some(find)
         d.divers[i].hand_age = 0.0
         return
     }
     d.divers[i].hand_age += dt
-    if d.divers[i].stroke.act || d.divers[i].hand_age > STALE { d.divers[i].hand = .None }
+    if d.divers[i].stroke.act || !(target is .Nothing) || d.divers[i].hand_age > STALE { d.divers[i].hand = .None }
+}
+
+/// What a diver's last press of the key is doing about finds.
+@derive(Copy) enum Grasp {
+    /// Nothing: it was for something else, or it is over.
+    Idle,
+    /// Reaching for one, for `left` seconds more after the key is up.
+    Reaching { left: f64 },
+    /// It took one `ago` seconds ago.
+    Took { ago: f64 },
+}
+
+/// The find diver `i`'s key takes in this step, if it reaches one that need not be pried. `pressed` says it
+/// went down in this step. A press meant for an animal, a line or a piling never takes a find.
+fn Dive.grabs(mut d: Dive, i: u64, pressed: bool, dt: f64) -> Option<u64> {
+    if !d.divers[i].swimming() {
+        d.divers[i].grasp = .Idle
+        return .None
+    }
+    let act = d.divers[i].stroke.act
+    let target = d.target(i)
+    let grasp = d.divers[i].grasp
+    if pressed {
+        // A find only just gone from reach still counts, though nothing is offered.
+        grasp = if target is .Nothing || target is .Bag { .. } { .Reaching { left: EARLY } } else { .Idle }
+        d.divers[i].grasp = grasp
+        target = d.target(i)
+    } else {
+        grasp = match grasp {
+            .Idle => .Idle
+            .Reaching { left } => if act || left > dt { .Reaching { left: left - dt } } else { .Idle }
+            .Took { ago } => if act { .Took { ago: ago + dt } } else { .Idle }
+        }
+    }
+    let ready = match grasp { .Idle => false, .Reaching { .. } => true, .Took { ago } => ago >= GATHERS }
+    d.divers[i].grasp = grasp
+    if !ready { return .None }
+    let .Bag { find } = target else { return .None }
+    if d.haul[find].thing.pry() { return .None }
+    d.divers[i].grasp = .Took { ago: 0.0 }
+    .Some(find)
+}
+
+/// Works out ahead of the server which find diver `i`'s key takes in this step, once they have moved. Their
+/// browser shows it at once.
+pub fn Dive.foresee(mut d: Dive, i: u64, dt: f64) -> Option<u64> {
+    let pressed = d.divers[i].pressed()
+    d.keep_hand(i, dt)
+    let find = d.grabs(i, pressed, dt)?
+    if d.bag_full(i) { .None } else { .Some(find) }
 }
 
 /// The nearest find above or below diver `me` but out of the key's reach, to tell them which way to go.
@@ -159,13 +235,15 @@ pub fn Dive.find_past_reach(d: Dive, me: u64) -> Option<u64> {
     best
 }
 
-/// One step of every find, with the find each diver is holding the key on.
+/// One step of every find, with the find each diver takes, or is prying loose.
 fn Dive.gather(mut d: Dive, reef: Reef, on: [Option<u64>; 2], dt: f64) {
     for i in 0..d.haul.len() {
         if d.haul[i].lot != Lot.Lying { continue }
         if d.haul[i].held_off is .Some(who) && !d.divers[who].stroke.act { d.haul[i].held_off = .None }
-        d.work_loose(i, [on[0] == .Some(i), on[1] == .Some(i)], dt)
-        // It hangs still while someone is picking it up, or it would sink out of their reach.
+        d.haul[i].fresh = std.f64.max(0.0, d.haul[i].fresh - dt)
+        let by = [on[0] == .Some(i), on[1] == .Some(i)]
+        if d.haul[i].thing.pry() { d.work_loose(i, by, dt) } else { d.take(i, by) }
+        // It hangs still while someone is working it loose, or it would sink out of their reach.
         if d.haul[i].work <= 0.0 { d.haul[i].settle(reef, dt) }
     }
 }
@@ -193,29 +271,38 @@ pub fn Dive.bag_full(d: Dive, i: u64) -> bool { d.bag(i).len() >= d.divers[i].bu
 /// the station. A diver with nobody in the other seat can pry it alone.
 pub fn Dive.takes_both(d: Dive, thing: Thing) -> bool { thing.pry() && d.divers[0].here && d.divers[1].here }
 
-/// The find diver `i` has a grip on: one that has to be pried, while they hold the key on it and
-/// swim nowhere. Read afresh each step, so letting go or swimming frees them at once.
+/// The find diver `i` has a grip on: one that has to be pried, while they hold the key on it. As at a
+/// piling, the swimming keys do nothing until they let go, so coming in with one still down is no miss.
 fn Dive.grip(d: Dive, i: u64, stroke: Stroke) -> Option<u64> {
-    if !stroke.act || stroke.x != 0.0 || stroke.y != 0.0 || stroke.z != 0.0 { return .None }
+    if !stroke.act { return .None }
     match d.target(i) {
         .Bag { find } => if d.haul[find].thing.pry() { .Some(find) } else { .None }
         _ => .None
     }
 }
 
+/// Puts find `i` in the bag of whoever takes it. If both do in the same step, the nearer diver has it.
+fn Dive.take(mut d: Dive, i: u64, on: [bool; 2]) {
+    let room = [on[0] && !d.bag_full(0), on[1] && !d.bag_full(1)]
+    if !room[0] && !room[1] { return }
+    let by: u64 = if room[0] && (!room[1] || d.find_away(0, i) <= d.find_away(1, i)) { 0 } else { 1 }
+    d.haul[i].lot = .Bagged { by }
+    d.events.push(Event.Bagged { by, find: i })
+}
+
+/// Works find `i` loose for a step, for each diver with the key held on it.
 fn Dive.work_loose(mut d: Dive, i: u64, on: [bool; 2], dt: f64) {
     let l = d.haul[i]
-    let pry = l.thing.pry()
     let both = d.takes_both(l.thing)
     // Alone, it slips back more slowly too, so letting go for a moment costs a lone diver no more.
-    let pace = if pry && !both { dt / PRY_ALONE } else { dt }
+    let pace = if both { dt } else { dt / PRY_ALONE }
     let room = [on[0] && !d.bag_full(0), on[1] && !d.bag_full(1)]
     if !on[0] && !on[1] && l.work <= 0.0 { l.starter = .None }
     else if l.starter.is_none() { l.starter = if on[0] { .Some(0u64) } else if on[1] { .Some(1u64) } else { .None } }
     if (room[0] || room[1]) && (!both || on[0] && on[1]) {
-        l.work += pace / (if pry { PRY_TIME } else { BAG_TIME })
+        l.work += pace / PRY_TIME
     } else {
-        l.work = std.f64.max(0.0, l.work - pace * (if pry { 0.25 } else { 2.0 }))
+        l.work = std.f64.max((l.work * GIVES).floor() / GIVES, l.work - pace * 0.25)
     }
     if l.work >= 1.0 {
         let by: u64 = match l.starter { .Some(s) if room[s] => s, _ => if room[0] { 0 } else { 1 } }

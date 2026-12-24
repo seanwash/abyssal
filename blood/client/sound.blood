@@ -33,7 +33,14 @@ pub struct Voices {
     pub breath_out: u32
     pub down: u32
     pub revived: u32
-    /// A find going in the bag, and one that took both divers.
+    /// A hand sweeping through the water, a find springing to it, and a fine one rising.
+    pub sweep: u32
+    pub pluck: u32
+    pub rises: u32
+    /// Taking hold of something wedged fast, and each time it gives.
+    pub strain: u32
+    pub gives: u32
+    /// A find going in the bag, and a fine one.
     pub bagged: u32
     pub pried: u32
     /// Climbing out, and each find written into the log.
@@ -154,6 +161,23 @@ pub fn Voices.open() -> Voices needs { Speaker } {
     let bagged = Tape.new(0.6)
     bagged.tone(0.0, 0.09, 660.0, 990.0, 0.20, 0.3, 0.0, Swell { attack: 0.005, hold: 0.05, fade: 20.0 })
     bagged.tone(0.06, 0.5, 1318.5, 1318.5, 0.12, 0.1, 0.0, Swell { attack: 0.005, fade: 8.0 })
+    let sweep = Tape.new(0.3)
+    sweep.hiss(0.0, 0.26, 0.02, 0.24, 0.55, 0.8)
+    sweep.tone(0.0, 0.16, 190.0, 260.0, 0.10, 0.1, 0.0, Swell { attack: 0.02, fade: 14.0 })
+    let pluck = Tape.new(0.35)
+    pluck.tone(0.0, 0.13, 330.0, 784.0, 0.24, 0.25, 0.0, Swell { attack: 0.003, hold: 0.04, fade: 16.0 })
+    pluck.tone(0.0, 0.10, 130.0, 80.0, 0.30, 0.2, 0.0, Swell { attack: 0.002, fade: 26.0 })
+    pluck.hiss(0.0, 0.22, 0.03, 0.40, 0.35, 0.6)
+    let rises = Tape.new(1.0)
+    rises.tone(0.0, 0.9, 440.0, 880.0, 0.10, 0.4, 0.004, Swell { attack: 0.10, hold: 0.45, fade: 5.0 })
+    rises.tone(0.0, 0.9, 660.0, 1320.0, 0.06, 0.2, 0.004, Swell { attack: 0.16, hold: 0.45, fade: 5.0 })
+    let strain = Tape.new(0.5)
+    strain.tone(0.0, 0.42, 74.0, 98.0, 0.34, 1.0, 0.03, Swell { attack: 0.02, hold: 0.16, fade: 8.0 })
+    strain.hiss(0.0, 0.40, 0.05, 0.16, 0.5, 0.7)
+    let gives = Tape.new(0.6)
+    gives.tone(0.0, 0.30, 210.0, 92.0, 0.24, 0.8, 0.0, Swell { attack: 0.002, fade: 13.0 })
+    gives.hiss(0.0, 0.09, 0.02, 0.60, 0.5, 0.5)
+    gives.hiss(0.08, 0.40, 0.02, 0.20, 0.3, 0.7)
     let climbed = Tape.new(2.2)
     climbed.hiss(0.0, 0.7, 0.01, 0.22, 0.7, 0.7)
     climbed.tone(0.3, 1.9, 880.0, 880.0, 0.14, 0.2, 0.0, Swell { attack: 0.004, fade: 2.2 })
@@ -188,6 +212,11 @@ pub fn Voices.open() -> Voices needs { Speaker } {
         breath_out: Speaker.load(breath_out.s, false)
         down: Speaker.load(down.s, false)
         revived: Speaker.load(chord([12.0, 19.0], 0.14, 0.8, 0.18), false)
+        sweep: Speaker.load(sweep.s, false)
+        pluck: Speaker.load(pluck.s, false)
+        rises: Speaker.load(rises.s, false)
+        strain: Speaker.load(strain.s, false)
+        gives: Speaker.load(gives.s, false)
         bagged: Speaker.load(bagged.s, false)
         pried: Speaker.load(chord([24.0, 28.0, 31.0, 36.0], 0.07, 1.4, 0.09), false)
         climbed: Speaker.load(climbed.s, false)

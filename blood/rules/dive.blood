@@ -35,11 +35,13 @@ pub const WIPE_RESET: f64 = 4.0
     pub giving: bool = false
     /// The key was down a step ago.
     held: bool = false
-    /// Their kit took this press of the key, so the note it ends as is not played.
+    /// Their kit or a find took this press of the key, so the note it ends as is not played.
     spent: bool = false
     /// The find the key would take, or is taking, and the seconds since it was last within reach.
     hand: Option<u64> = Option<u64>.None
     hand_age: f64 = 0.0
+    /// What their last press is doing about finds.
+    grasp: Grasp = Grasp.Idle
     /// What their gear adds up to.
     pub build: Build = Build {}
     /// Seconds they still swim faster for having basked at the surface.
@@ -356,8 +358,8 @@ fn Dive.reviving(d: Dive, me: u64) -> bool { d.divers[me].swimming() && d.divers
 
 /// What the action key would do for diver `me`: a downed buddy in reach first, then one nearly out of
 /// air, then an octopus in reach that is roused, then the nearest of a sick animal, a machine, a find and
-/// the top of a station's line, then what the Surge Gate offers, and last a buddy who could do with some
-/// air. A song reaches as far as earshot.
+/// the top of a station's line, then what a gate offers, then a find farther off or behind them, and
+/// last a buddy who could do with some air. A song reaches as far as earshot.
 pub fn Dive.target(d: Dive, me: u64) -> Target {
     if d.waits || d.divers[me].aboard { return .Nothing }
     if d.by_downed(me) { return Target.Buddy { who: 1 - me } }
@@ -387,7 +389,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
             near = far
         }
     }
-    if d.find_near(me) is .Some((find, far)) {
+    if d.find_near(me, true) is .Some((find, far)) {
         if far < near && !taken {
             best = Target.Bag { find }
             near = far
@@ -396,6 +398,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
     if d.at_line(at) && d.line_away(d.nearest_line(at), at) < near { best = Target.Climb }
     if best is .Nothing { best = d.gate.offers(at, d.divers[me].carries(.Harpoon)) }
     if best is .Nothing { best = d.tide.offers(at) }
+    if best is .Nothing { if d.find_near(me, false) is .Some((find, _)) { best = Target.Bag { find } } }
     if best is .Nothing && d.can_share(me) { best = Target.Share { who: other } }
     best
 }
@@ -515,14 +518,17 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
             continue
         }
         d.keep_hand(i, dt)
-        if !d.divers[i].swimming() || !stroke.act && stroke.beat == Beat.Rest {
+        let kit = pressed && d.kit_answers(i)
+        if pressed { d.divers[i].spent = false }
+        let grabbed = d.grabs(i, pressed, dt)
+        on[i] = grabbed
+        if !d.divers[i].swimming() || !stroke.act && stroke.beat == Beat.Rest && grabbed.is_none() {
             d.divers[i].giving = false
             continue
         }
-        if pressed && d.kit_answers(i) {
-            d.use_kit(i)
-            d.divers[i].spent = true
-        }
+        if kit { d.use_kit(i) }
+        // The note this press ends as is not played.
+        if kit || grabbed.is_some() { d.divers[i].spent = true }
         if stroke.beat != Beat.Rest && d.divers[i].spent {
             stroke.beat = Beat.Rest
             d.divers[i].spent = false
@@ -536,7 +542,7 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
             .Nothing | .Drone | .Hold { .. } | .Rung { .. } | .Wheel | .Lever { .. } => {}
             .Bolt { hammer, bolt, by_hand } => if stroke.act && by_hand { d.work_bolt(hammer, bolt, i, dt) }
             .Valve => if stroke.act { d.turn_valve(dt) }
-            .Bag { find } => if stroke.act { on[i] = .Some(find) }
+            .Bag { find } => if stroke.act && d.haul[find].thing.pry() { on[i] = .Some(find) }
             // One press climbs out, so a key still held does not dive straight back in.
             .Climb => if stroke.beat != Beat.Rest { d.climb(i) }
             .Calm { beast } => if stroke.beat != Beat.Rest { d.answer(beast, i, stroke.beat) }
