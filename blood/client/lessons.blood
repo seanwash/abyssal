@@ -1,10 +1,10 @@
 /// What a newcomer is told, one thing at a time and only when it is of use: to swim, to sink, to come up
-/// for air, to log a find and to calm an animal. Each is learned by doing it, whether or not the plate
+/// for air, to log a find and to calm an animal, and at the station to pin a clue and to wear gear. Each is learned by doing it, whether or not the plate
 /// asked, and the page remembers that for every later dive. A diver who knows them all sees none of this.
 namespace client
 
 /// Pages remember these by number, so add new ones at the end.
-@derive(Copy, Eq, std.EnumTag) pub enum Lesson { Swim, Sink, Breathe, Log, Sing }
+@derive(Copy, Eq, std.EnumTag) pub enum Lesson { Swim, Sink, Breathe, Log, Sing, Pin, Wear, Mute }
 
 /// Seconds a key is held before its use is learned.
 const TRIED: f32 = 0.4
@@ -23,6 +23,8 @@ const BY_LINE: f64 = 3.5
     /// Seconds the keys for swimming and sinking have been held.
     across: f32 = 0.0
     down: f32 = 0.0
+    /// Whether the station has named the mute key.
+    named_mute: bool = false
 }
 
 pub fn Lessons.new(learned: u32) -> Lessons { Lessons { learned, told: learned } }
@@ -33,6 +35,7 @@ pub fn Lessons.learn(mut l: Lessons, it: Lesson) { l.learned = l.learned | (1u32
 /// Takes in what diver `v`, who is you, did with the keys for `dt`, and tells the page what is newly learned.
 pub fn Lessons.practise(mut l: Lessons, v: rules.Diver, stroke: rules.Stroke, dt: f32) needs { Wire } {
     if v.swimming() {
+        if l.named_mute { l.learn(.Mute) }
         if rules.hyp2(stroke.x, stroke.z) > 0.1 { l.across += dt }
         if stroke.y < 0.0 { l.down += dt }
         if l.across > TRIED { l.learn(.Swim) }
@@ -42,6 +45,40 @@ pub fn Lessons.practise(mut l: Lessons, v: rules.Diver, stroke: rules.Stroke, dt
     if l.learned == l.told { return }
     l.told = l.learned
     Wire.remember(l.learned)
+}
+
+/// The next thing a newcomer at the station has to learn, and the words for it on the open page. One who
+/// has yet to swim, as when joining a dive already begun, is left to go in first.
+fn Lessons.station_hint(l: Lessons, s: rules.Shelf, k: Desk) -> Option<(Lesson, str)> {
+    if !l.knows(.Swim) { return .None }
+    let clue = !l.knows(.Pin) && s.loose().len() > 0
+    let gear = !l.knows(.Wear) && s.gear.hung.any({ p => spare(p) })
+    match k.page {
+        .Shelf => if clue { .Some((.Pin, "You have a clue. Press [C] for the case board")) }
+            else if gear { .Some((.Wear, "You have gear to wear. Press [G] to see it")) }
+            else if !l.knows(.Mute) { .Some((.Mute, "[M] turns the sound off and on")) }
+            else { .None }
+        .Board => if !clue { .None }
+            else if k.board.carrying() { .Some((.Pin, "[W] [S] Find the question it helps answer, then [F]")) }
+            else if k.board.reads_clue() { .Some((.Pin, "Press [F] to take this clue to a question")) }
+            else { .None }
+        .Locker => {
+            if !gear { return .None }
+            let all = in_order(s.gear, k.gear.slot)
+            if all.len() > 0 && spare(all[k.gear.at(all)]) { return .Some((.Wear, "Press [F] to wear this on your next dive")) }
+            .Some((.Wear, "[A] [D] Look in each slot for a piece to wear"))
+        }
+        .Kit => .None
+    }
+}
+
+/// Whether a piece is on nobody. A newcomer is not sent to one your buddy left on when they went.
+fn spare(p: rules.Hung) -> bool { p.by == rules.Holder.Nobody }
+
+/// Takes in what you see and wear at the station. Gear you have on, from this dive or an older one, shows you know how.
+pub fn Lessons.visit(mut l: Lessons, s: rules.Shelf, k: Desk) {
+    if s.gear.hung.any({ p => p.by == rules.Holder.You }) { l.learn(.Wear) }
+    if l.station_hint(s, k) is .Some((.Mute, _)) { l.named_mute = true }
 }
 
 /// Where a newcomer is sent.

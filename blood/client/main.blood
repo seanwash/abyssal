@@ -237,6 +237,7 @@ fn Game.take_keys(mut g: Game) needs { Gpu, Speaker, Wire } {
         if code == "KeyM" {
             g.muted = !g.muted
             Speaker.mute(g.muted)
+            g.lessons.learn(.Mute)
             continue
         }
         if g.dive.divers[g.me].aboard {
@@ -261,6 +262,7 @@ fn Game.take_keys(mut g: Game) needs { Gpu, Speaker, Wire } {
 fn Game.choose(mut g: Game, choice: rules.Choice) needs { Gpu, Speaker, Wire } {
     // What the plate last said may be about the kit they are changing.
     if choice is .Kit { .. } { g.hud.news_left = 0.0 }
+    if choice is .Pin { .. } && !g.dive.waits { g.lessons.learn(.Pin) }
     if g.line.open {
         Wire.send(choice.write())
         return
@@ -317,6 +319,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Gpu, Speaker, Wire } {
     if g.dive.divers[g.me].aboard {
         if g.desk.hold(g.shelf, g.keys.part, dt) is .Some(choice) { g.choose(choice) }
         g.tend_board(dt)
+        g.lessons.visit(g.shelf, g.desk)
         if g.desk.step(g.shelf, dt) { Speaker.play(g.voices.logged, 0.9, 1.0, 0.0) }
     }
     g.lessons.practise(g.dive.divers[g.me], g.keys.stroke(), dt)
@@ -733,7 +736,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         sight: sight(g.dive.divers[g.me])
     }, g.stage.reef, mut g.stage.scenery, g.stage.forest, g.plankton, g.bubbles, g.flats.mud, g.shafts, g.stage.creatures, w, h)
     if g.dive.divers[g.me].aboard {
-        g.hud.draw_station(g.dive, g.me, g.shelf, g.desk, g.line.party.len() > 0, dt, w, h, dot, mut g.view.globals)
+        g.hud.draw_station(g.dive, g.me, g.shelf, g.desk, g.lessons, g.muted, g.line.party.len() > 0, dt, w, h, dot, mut g.view.globals)
         return
     }
     let song: Option<Singing> = match g.singing_to() {
