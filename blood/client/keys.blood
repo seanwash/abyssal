@@ -15,35 +15,105 @@ namespace client
     pub names: bool = false
 }
 
-/// Seconds the action key is down before a tap becomes a hold.
+/// Seconds the action key is down before a tap becomes a hold, when no song says which it wants.
 const HOLD: f32 = 0.30
+/// To a song, a hold is a press this many times as long as your own taps, so it goes at any tempo and
+/// a steady hammering never makes one. The least and the most it can take, in seconds.
+const LONGER: f32 = 1.8
+const SOONEST: f32 = 0.13
+const LATEST: f32 = 0.60
+/// The longest press a song takes for the tap it wants. In a run of notes, each less than `RUN`
+/// seconds after the last, it is only this many times as long as your own taps: a hold among quick
+/// taps is meant for one, and taking it for a tap would put the diver a note out for the rest of the song.
+const LAZY: f32 = 0.40
+const PLAIN: f32 = 2.5
+const RUN: f32 = 0.15
 
 /// Tells taps of the action key from holds, the moment each is decided.
-pub struct Taps { pub ready: Vec<rules.Beat>, held: f32, open: bool, pub struck: bool, pub grew: bool }
-
-pub fn Taps.new() -> Taps { Taps { ready: [], held: 0.0, open: false, struck: false, grew: false } }
-
-/// The action key went down or up. Browsers repeat a key that is held, which changes nothing.
-pub fn Taps.press(mut t: Taps, down: bool) {
-    if down && !t.open {
-        t.open = true
-        t.held = 0.0
-        t.struck = true
-    } else if !down && t.open {
-        t.open = false
-        if t.held < HOLD { t.ready.push(rules.Beat.Short) }
-    }
+pub struct Taps {
+    pub ready: Vec<rules.Beat>
+    open: bool
+    /// The beat the song wanted when the key went down, or `Rest` without one.
+    wants: rules.Beat
+    /// Seconds the press has lasted, or `decided` once it is a hold. `since` is when it began, in milliseconds.
+    held: f32
+    decided: bool
+    since: f64
+    /// How long this diver's taps have lasted lately, or 0 before the first.
+    usual: f32
+    /// When the key last came up, and whether this press followed at once.
+    lifted: f64
+    running: bool
+    /// A press just grew into this beat's hold.
+    pub grew: Option<rules.Beat>
 }
+
+pub fn Taps.new() -> Taps { Taps { ready: [], open: false, wants: rules.Beat.Rest, held: 0.0, decided: false, since: 0.0, usual: 0.0, lifted: -1.0e9, running: false, grew: .None } }
+
+/// The action key went down at `at` milliseconds, to a song that wants `wants` next. Returns whether
+/// it was up: browsers repeat a key that is held, which changes nothing.
+pub fn Taps.press(mut t: Taps, wants: rules.Beat, at: f64) -> bool {
+    if t.open { return false }
+    t.open = true
+    t.decided = false
+    t.held = 0.0
+    t.since = at
+    t.running = at - t.lifted < RUN.to_f64() * 1000.0
+    t.wants = wants
+    true
+}
+
+/// The action key came up. Going by the clock and not by frames, a slow frame never makes a hold of a tap.
+pub fn Taps.lift(mut t: Taps, at: f64) {
+    if !t.open { return }
+    t.open = false
+    t.lifted = at
+    if t.decided { return }
+    let lasted = ((at - t.since) / 1000.0).to_f32()
+    if lasted > 0.0 { t.held = lasted }
+    if t.held >= t.due() {
+        t.grow()
+        return
+    }
+    t.learn()
+    t.ready.push(rules.Beat.Short)
+}
+
+/// Learns how long this diver's taps are from a press that was no hold, or was one where a tap goes.
+fn Taps.learn(mut t: Taps) { t.usual = if t.usual == 0.0 { t.held } else { t.usual + (t.held - t.usual) * 0.3 } }
+
 pub fn Taps.step(mut t: Taps, dt: f32) {
-    if !t.open || t.held >= HOLD { return }
+    if !t.open || t.decided { return }
     t.held += dt
-    if t.held >= HOLD {
-        t.ready.push(rules.Beat.Long)
-        t.grew = true
+    if t.held >= t.due() { t.grow() }
+}
+
+fn Taps.grow(mut t: Taps) {
+    t.decided = true
+    // A diver whose taps have grown slower is soon understood.
+    if t.wants == rules.Beat.Short { t.learn() }
+    t.ready.push(rules.Beat.Long)
+    t.grew = .Some(t.wants)
+}
+
+/// Seconds after which this press is a hold.
+fn Taps.due(t: Taps) -> f32 {
+    match t.wants {
+        .Rest => HOLD
+        .Short => if t.running && t.usual > 0.0 { std.f32.clamp(t.usual * PLAIN, SOONEST, LAZY) } else { LAZY }
+        .Long => std.f32.clamp(t.usual * LONGER, SOONEST, LATEST)
     }
 }
-/// How far a press still being made is toward a hold, 0 to 1.
-pub fn Taps.growing(t: Taps) -> f32 { if t.open && t.held < HOLD { t.held / HOLD } else { 0.0 } }
+
+/// How much of the note it wants a press still being made has filled, 0 to 1. A tap is full at once.
+pub fn Taps.growing(t: Taps) -> f32 {
+    if !t.open || t.decided { return 0.0 }
+    match t.wants {
+        .Rest => 0.0
+        .Short => 1.0
+        .Long => std.f32.clamp(t.held / t.due(), 0.05, 1.0)
+    }
+}
 
 /// The next beat to send, one a step.
 pub fn Taps.next(mut t: Taps) -> rules.Beat {

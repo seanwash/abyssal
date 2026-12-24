@@ -9,6 +9,9 @@ pub extern service Speaker {
     fn play(sound: u32, gain: f32, rate: f32, pan: f32) -> () = "ear_play";
     /// Starts it `from` seconds in.
     fn play_from(sound: u32, gain: f32, pan: f32, from: f32) -> () = "ear_play_from";
+    /// Sounds it round and round until `let_go`. Only one sounds at a time.
+    fn hold(sound: u32, gain: f32, rate: f32) -> () = "ear_hold";
+    fn let_go() -> () = "ear_let_go";
     fn mute(on: bool) -> () = "ear_mute";
 }
 
@@ -17,9 +20,11 @@ const TAU: f64 = 6.283185307179586
 
 /// The sounds that are not an animal's own, by number.
 pub struct Voices {
-    /// The diver's: a soft bell when the key goes down, and a swell when the press becomes a hold.
+    /// The diver's: a soft bell when the key goes down, and a voice for as long as it stays down.
     pub bell: u32
-    pub swell: u32
+    pub voice: u32
+    /// A press that is no note: a dull knock.
+    pub knock: u32
     pub sour: u32
     /// A song finished.
     pub settled: u32
@@ -116,8 +121,16 @@ pub fn Voices.open() -> Voices needs { Speaker } {
     let bell = Tape.new(0.9)
     bell.tone(0.0, 0.9, note(12.0), note(12.0), 0.26, 0.30, 0.0, Swell { attack: 0.006, fade: 5.5 })
     bell.tone(0.0, 0.25, note(40.0), note(40.0), 0.03, 0.0, 0.0, Swell { attack: 0.003, fade: 22.0 })
-    let swell = Tape.new(1.1)
-    swell.tone(0.0, 1.1, note(12.0), note(12.0), 0.20, 0.45, 0.007, Swell { attack: 0.16, hold: 0.45, fade: 4.5 })
+    // A second of whole waves and whole wavers, so it comes round without a seam.
+    let voice = Tape.new(1.0)
+    for i in 0..voice.s.len() {
+        let s = i.to_f64() / RATE * TAU
+        let p = s * 294.0 + 0.45 * std.f64.sin(s * 5.0)
+        voice.s[i] = (0.13 * std.f64.sin(p) + 0.045 * std.f64.sin(p * 2.0) + 0.02 * std.f64.sin(p * 3.0)).to_f32()
+    }
+    let knock = Tape.new(0.3)
+    knock.tone(0.0, 0.28, note(0.0), note(-2.0), 0.30, 0.15, 0.0, Swell { attack: 0.004, fade: 16.0 })
+    knock.hiss(0.0, 0.06, 0.02, 0.20, 0.25, 0.8)
     let sour = Tape.new(0.5)
     sour.tone(0.0, 0.45, note(6.0), note(4.6), 0.13, 1.1, 0.0, Swell { attack: 0.01, hold: 0.08, fade: 7.0 })
     sour.tone(0.0, 0.45, note(7.1), note(5.4), 0.11, 1.1, 0.0, Swell { attack: 0.01, hold: 0.08, fade: 7.0 })
@@ -164,7 +177,8 @@ pub fn Voices.open() -> Voices needs { Speaker } {
     Speaker.play(Speaker.load(sea.s, true), 0.5, 1.0, 0.0)
     Voices {
         bell: Speaker.load(bell.s, false)
-        swell: Speaker.load(swell.s, false)
+        voice: Speaker.load(voice.s, true)
+        knock: Speaker.load(knock.s, false)
         sour: Speaker.load(sour.s, false)
         settled: Speaker.load(settled, false)
         bite: Speaker.load(bite.s, false)

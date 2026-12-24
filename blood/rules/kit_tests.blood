@@ -357,7 +357,8 @@ test "mid-seizure the sea lion takes a ping but never a harpoon, and a medic kee
         let i = d.sealion_at()
         d.divers[0].body.at = d.beasts[i].body.at.plus(P3 { x: -3.5, y: -0.8, z: 0.0 })
         d.beasts[i].meter = 0.5
-        d.beasts[i].mind = .Sealion(.Seize { left: BOUT, flailed: false })
+        d.beasts[i].mind = .Sealion(.Seize { left: BOUT - 0.5, flailed: false })
+        d.beasts[i].roused = 0.5
         assert d.target(0) is .Calm { .. }
         let been = d.tap_key(reef, 0)
         for e in been { assert !(e is Event.Turned { .. }) }

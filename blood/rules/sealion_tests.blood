@@ -46,11 +46,44 @@ test "a seizure hears no notes and keeps the diver's place in the song" {
     d.answer(i, 0, .Short)
     assert d.beasts[i].song.answered == 1
     d.beasts[i].mind = .Sealion(.Seize { left: BOUT, flailed: false })
+    d.wait_beside(reef, 0.5)
     d.answer(i, 0, .Long)
     assert d.beasts[i].song.answered == 1
-    d.wait_beside(reef, BOUT + 0.1)
+    d.wait_beside(reef, BOUT - 0.4)
     d.answer(i, 0, .Long)
     assert d.beasts[i].song.answered == 2
+}
+
+test "a right note counts as a seizure begins, and a wrong one is lost on it" {
+    let reef = Reef.cannery_row()
+    for (beat, heard) in [(Beat.Short, 1u64), (Beat.Long, 0)] {
+        let d = evening(reef)
+        let i = d.sealion_at()
+        d.beasts[i].meter = 0.5
+        d.beasts[i].mind = .Sealion(.Seize { left: BOUT, flailed: false })
+        d.wait_beside(reef, 0.2)
+        let before = d.beasts[i].meter
+        d.answer(i, 0, beat)
+        assert d.beasts[i].song.answered == heard
+        assert d.beasts[i].meter >= before
+    }
+}
+
+test "one tap too many before a hold costs nothing, a second does, and a late one does" {
+    let reef = Reef.cannery_row()
+    for (wait, costs) in [(0.2f64, [false, true]), (0.8, [true, true])] {
+        let d = evening(reef)
+        let i = d.sealion_at()
+        d.beasts[i].meter = 0.5
+        d.answer(i, 0, .Short)
+        d.wait_beside(reef, wait)
+        for cost in costs {
+            let before = d.beasts[i].meter
+            d.answer(i, 0, .Short)
+            assert (d.beasts[i].meter < before) == cost
+            assert d.beasts[i].song.answered == 1
+        }
+    }
 }
 
 test "a seizure winds a diver right beside the sea lion once, and no one farther off" {

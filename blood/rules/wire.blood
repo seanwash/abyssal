@@ -225,6 +225,8 @@ fn read_beast(mut r: std.bytes.Reader, mut b: Beast) -> Option<()> {
     let prey = r.u8()?
     b.prey = if prey < 2 { .Some(prey.to_u64()) } else { .None }
     b.mind = read_mind(mut r, b.body.at)?
+    // The server reports every step.
+    b.rouse(DT)
     .Some(())
 }
 

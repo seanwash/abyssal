@@ -22,6 +22,13 @@ struct Game {
     /// Keys that went down since the last frame, by their `KeyboardEvent.code`.
     pressed: Vec<str>
     taps: Taps
+    /// When you last played a note, in milliseconds, and how well your notes run on, 0 to 1.
+    played: f64
+    flow: f32
+    /// The playing speed of the note you last struck.
+    pitch: f32
+    /// Which note of the song that was.
+    touched: u64
     voices: Voices
     gadgets: Gadgets
     machine: Machine
@@ -113,6 +120,10 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32) -> u64 needs { 
         keys: Keys {}
         pressed: []
         taps: Taps.new()
+        played: 0.0
+        flow: 0.0
+        pitch: 1.0
+        touched: 0
         voices: Voices.open()
         gadgets: Gadgets.open()
         machine: Machine.open(drone)
@@ -125,23 +136,25 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32) -> u64 needs { 
     })
 }
 
-/// A key went down or up. `held` marks a repeat the browser sends while it stays down.
+/// A key went down or up, at `at` milliseconds. `held` marks a repeat the browser sends while it stays down.
 @export("abyssal_key")
-pub fn key(game: u64, code: [u8], down: bool, held: bool) -> bool {
+pub fn key(game: u64, code: [u8], down: bool, held: bool, at: f64) -> bool needs { Speaker } {
     let name = std.text.from_utf8_slice(code) ?? ""
-    std.hot.with_box_mut<Game, bool>(game, { mut g =>
-        if name == "Space" { g.taps.press(down) }
-        let used = g.keys.press(name, down)
-        if used && down && !held { g.pressed.push(name.clone()) }
-        used
-    })
+    let .Some(g) = std.hot.try_box_take<Game>(game) else { return false }
+    defer { std.hot.box_put<Game>(game, move g) }
+    if name == "Space" { if down { g.strike(at) } else { g.let_go(at) } }
+    let used = g.keys.press(name, down)
+    if used && down && !held { g.pressed.push(name.clone()) }
+    used
 }
 
 @export("abyssal_release_keys")
-pub fn release_keys(game: u64) { std.hot.with_box_mut<Game, ()>(game, { mut g =>
-        g.keys = Keys {}
-        g.taps.press(false)
-    }) }
+pub fn release_keys(game: u64) needs { Speaker } {
+    let .Some(g) = std.hot.try_box_take<Game>(game) else { return }
+    defer { std.hot.box_put<Game>(game, move g) }
+    g.keys = Keys {}
+    g.let_go(0.0)
+}
 
 /// The server's report arrived.
 @export("abyssal_hear")
@@ -244,7 +257,11 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
         g.cut_off()
     }
     g.taps.step(dt)
-    g.play_keys()
+    if g.taps.grew is .Some(wanted) {
+        g.taps.grew = .None
+        // A held note rings once it is long enough. One held where a tap goes stops.
+        if wanted == rules.Beat.Long { Speaker.play(g.voices.bell, 0.32, g.pitch * 2.0, 0.0) } else { Speaker.let_go() }
+    }
     g.owed += dt.to_f64()
     while g.owed >= rules.DT {
         g.owed -= rules.DT
@@ -282,22 +299,65 @@ fn Game.singing_to(g: Game) -> Option<u64> {
     }
 }
 
-/// Sounds the diver's own notes the moment the key moves, before the dive has judged them.
-fn Game.play_keys(mut g: Game) needs { Speaker } {
-    let struck = g.taps.struck
-    let grew = g.taps.grew
-    g.taps.struck = false
-    g.taps.grew = false
-    if !(struck || grew) || g.dive.kit_answers(g.me) { return }
-    let .Some(beast) = g.singing_to() else { return }
-    let notes = g.dive.beasts[beast].notes()
-    let at = std.num.min(g.dive.beasts[beast].song.answered + g.line.notes() + (if struck { g.taps.ready.len() } else { 0 }), notes.len() - 1)
-    let rate = lift(notes[at].pitch)
-    if struck {
-        Speaker.play(g.voices.bell, 0.9, rate, 0.0)
-        g.poses[g.me].glow = 1.0
+/// The animal the plate speaks of: the one your key reaches, or else the nearest if it is near enough.
+fn Game.spoken_to(g: Game) -> Option<u64> {
+    if g.singing_to() is .Some(i) { return .Some(i) }
+    let i = g.dive.nearest(g.me)?
+    let b = g.dive.beasts[i]
+    if g.dive.away(g.me, b) < std.f64.max(g.dive.divers[g.me].reach(b.nature().earshot), 7.0) + 1.0 { .Some(i) } else { .None }
+}
+
+/// How many notes of animal `i`'s song are given back, with those you have played that the server has
+/// yet to judge. Past the end of the song it counts on into the next round.
+fn Game.given(g: Game, i: u64) -> u64 {
+    let b = g.dive.beasts[i]
+    let at = b.song.answered
+    if b.deaf() { return at }
+    let notes = b.notes()
+    for beat in g.line.notes() { if beat == notes[at % notes.len()].beat { at += 1 } }
+    for beat in g.taps.ready { if beat == notes[at % notes.len()].beat { at += 1 } }
+    at
+}
+
+/// The action key went down. It sounds and shows at once, before the dive has judged it.
+fn Game.strike(mut g: Game, at: f64) needs { Speaker } {
+    let kit = g.dive.kit_answers(g.me)
+    let song: Option<u64> = if kit { .None } else { g.singing_to() }
+    let .Some(beast) = song else {
+        if !g.taps.press(rules.Beat.Rest, at) { return }
+        // The kit's own sound waits for the server. A diver out of earshot reads why on the plate.
+        if kit || g.dive.divers[g.me].swimming() && g.dive.target(g.me) is .Nothing && g.spoken_to().is_some() {
+            Speaker.play(g.voices.knock, 0.5, 1.0, 0.0)
+            g.poses[g.me].glow = 0.6
+        }
+        return
     }
-    if grew { Speaker.play(g.voices.swell, 0.9, rate, 0.0) }
+    let notes = g.dive.beasts[beast].notes()
+    let next = g.given(beast) % notes.len()
+    if !g.taps.press(notes[next].beat, at) { return }
+    g.pitch = lift(notes[next].pitch)
+    g.touched = next
+    if g.dive.beasts[beast].deaf() {
+        Speaker.play(g.voices.knock, 0.6, g.pitch, 0.0)
+        g.poses[g.me].glow = 0.4
+        g.hud.hushed = 1.0
+        return
+    }
+    // A run of notes is light, and one after a breath rings full. Notes that run on gather a fifth above.
+    let gap = ((at - g.played) / 1000.0).to_f32()
+    g.flow = if gap < 1.2 { std.f32.min(g.flow + 0.15, 1.0) } else { 0.0 }
+    g.played = at
+    let full = std.f32.clamp(gap / 0.45, 0.0, 1.0)
+    Speaker.play(g.voices.bell, 0.60 + 0.30 * full, g.pitch, 0.0)
+    if g.flow > 0.4 { Speaker.play(g.voices.bell, 0.26 * g.flow, g.pitch * 1.5, 0.0) }
+    Speaker.hold(g.voices.voice, 0.75, g.pitch)
+    g.poses[g.me].glow = 1.0
+    g.hud.struck = 1.0
+}
+
+fn Game.let_go(mut g: Game, at: f64) needs { Speaker } {
+    g.taps.lift(at)
+    Speaker.let_go()
 }
 
 /// How loud a sound at `at` that carries `far` metres is to the diver, and on which side.
@@ -329,9 +389,12 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 Speaker.play(g.voices.bite, if who == g.me { 1.0 } else { 0.4 }, 1.0, 0.0)
                 if who == g.me { g.hurt = 1.0 }
             }
-            .Played { beast, by, note, right } => if !right {
+            .Played { beast, by, note, right } => if right {
+                g.creatures[beast].health.singing = 1.6
+            } else {
+                if by == g.me { g.flow *= 0.3 }
                 if by == g.me { g.hud.missed(if g.dive.beasts[beast].notes()[note].beat == rules.Beat.Long { rules.Beat.Short } else { rules.Beat.Long }) }
-                Speaker.play(g.voices.sour, if by == g.me { 0.8 } else { 0.3 }, 1.0, 0.0)
+                Speaker.play(g.voices.sour, if by == g.me { 0.5 } else { 0.3 }, 1.0, 0.0)
             }
             .Sung { beast, by } => {
                 g.creatures[beast].health.gold = 1.0
@@ -552,9 +615,9 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         g.flesh.shoal(g.shoal)
     }
     // The one your key reaches, or else the nearest.
-    let near: Option<u64> = match g.dive.target(g.me) {
-        .Calm { beast } => .Some(beast)
-        _ => g.dive.nearest(g.me)
+    let near: Option<u64> = match g.singing_to() {
+        .Some(i) => .Some(i)
+        .None => g.dive.nearest(g.me)
     }
     g.forest.step(me.at, movers, clock, dt)
     g.forest.lay_out(me.at, camera)
@@ -588,9 +651,9 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         .Some(i) => .Some(g.score(i))
         .None => .None
     }
-    let spoken: Option<Near> = match near {
-        .Some(i) if g.dive.away(g.me, g.dive.beasts[i]) < std.f64.max(g.dive.divers[g.me].reach(g.dive.beasts[i].nature().earshot), 7.0) + 1.0 => .Some(Near { beast: i, words: words_of(g.dive.beasts[i]), learned: g.dive.beasts[i].known[g.me] })
-        _ => .None
+    let spoken: Option<Near> = match g.spoken_to() {
+        .Some(i) => .Some(Near { beast: i, words: words_of(g.dive.beasts[i]), learned: g.dive.beasts[i].known[g.me] })
+        .None => .None
     }
     g.hud.draw(g.dive, Reading {
         song
@@ -610,13 +673,15 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
 fn Game.score(g: Game, i: u64) -> Singing {
     let b = g.dive.beasts[i]
     let notes = b.notes()
+    let given = g.given(i)
     Singing {
         beast: i
-        // A finished song stays gold for a moment before the next begins.
-        answered: if b.song.answered == 0 && g.creatures[i].health.gold > 0.55 { notes.len() } else { b.song.answered + g.line.notes() }
+        // A finished song stays gold for a moment, or until the next begins.
+        answered: if given == 0 && g.taps.growing() == 0.0 && g.creatures[i].health.gold > 0.55 { notes.len() } else if given > notes.len() { given - notes.len() } else { given }
         pulse: b.song.pulse(notes)
         growing: g.taps.growing()
-        busy: b.busy()
+        touched: g.touched
+        busy: b.deaf()
         learned: b.known[g.me]
         tended: g.dive.tended(b)
     }

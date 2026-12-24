@@ -35,6 +35,9 @@ pub struct Hud {
     /// The wrong note just played, and how much it still shows, 1 to 0.
     slip: rules.Beat
     slipped: f32
+    /// How much a note just struck, and a press it was too worked up to hear, still show, 1 to 0.
+    pub struck: f32
+    pub hushed: f32
     /// Whose song is written, whether under its animal, and how far below the animal's middle.
     sung: Option<u64>
     under: bool
@@ -60,6 +63,8 @@ pub fn Hud.open(roman: [u8], italic: [u8]) -> Hud needs { Gpu } {
         hints: 30.0
         slip: rules.Beat.Rest
         slipped: 0.0
+        struck: 0.0
+        hushed: 0.0
         sung: .None
         under: false
         off: 0.0
@@ -403,8 +408,9 @@ fn Hud.place_song(mut h: Hud, beast: u64, animal: Bounds, divers: [Bounds], x: f
 }
 
 /// An animal's song by its body, always read from left to right: a dot for a tap and a bar for a
-/// hold. Notes given back are gold, the next one stands out and says what to do, and a bar fills
-/// while the key is held. The song dims, but stays, while the animal is too worked up to listen.
+/// hold. Notes given back are gold, the next one stands out and says what to do. It takes the gold as
+/// the key goes down: a dot at once, and a bar while the key is held. The song dims, but stays, while
+/// the animal is too worked up to listen.
 fn Hud.song(mut h: Hud, animal: Bounds, divers: [Bounds], notes: [rules.Note], s: Singing, meter: f32, clock: f32, dt: f32) {
     let wide: f32 = -NOTE_GAP
     for n in notes { wide += NOTE_GAP + note_width(n) }
@@ -422,6 +428,14 @@ fn Hud.song(mut h: Hud, animal: Bounds, divers: [Bounds], notes: [rules.Note], s
         let ring: f32 = if next { 4.0 + 1.5 * std.f32.sin(clock * 5.0) } else { 0.0 }
         let swell = sung * 2.0
         let slip = if next { h.slipped } else { 0.0 }
+        // A ripple spreads from the note just struck, which is given back as soon as the key is up.
+        if h.struck > 0.0 && i == s.touched {
+            let out = 5.0 + (1.0 - h.struck) * 16.0
+            h.shape(x - out, y - NOTE / 2.0 - out, w + out * 2.0, NOTE + out * 2.0, Shape.Pill, SUNG.fade(h.struck * 0.45))
+        }
+        if s.busy && i == s.answered && h.hushed > 0.0 {
+            let _ = h.middle("it can’t hear you yet", x + w / 2.0, y - 26.0, Set { size: 20.0, face: Face.Italic, ink: PAPER.fade(std.f32.min(h.hushed * 2.0, 1.0)) })
+        }
         if next {
             h.shape(x - ring - swell, y - NOTE / 2.0 - ring - swell, w + (ring + swell) * 2.0, NOTE + (ring + swell) * 2.0, Shape.Pill, if slip > 0.0 { ALARM } else { PAPER })
             h.shape(x - 1.0, y - NOTE / 2.0 - 1.0, w + 2.0, NOTE + 2.0, Shape.Pill, Ink { a: 1.0, ..NIGHT })
@@ -431,7 +445,7 @@ fn Hud.song(mut h: Hud, animal: Bounds, divers: [Bounds], notes: [rules.Note], s
         h.shape(x - (if next { 0.0 } else { swell }), y - NOTE / 2.0 - (if next { 0.0 } else { swell }), w + (if next { 0.0 } else { swell * 2.0 }), NOTE + (if next { 0.0 } else { swell * 2.0 }), Shape.Pill, ink)
         if next {
             let long = notes[i].beat == rules.Beat.Long
-            if long && s.growing > 0.0 { h.shape(x, y - NOTE / 2.0, NOTE + (w - NOTE) * s.growing, NOTE, Shape.Pill, SUNG) }
+            if s.growing > 0.0 { h.shape(x, y - NOTE / 2.0, NOTE + (w - NOTE) * s.growing, NOTE, Shape.Pill, SUNG) }
             let word = if s.learned && slip <= 0.0 { "" } else if slip > 0.0 { if h.slip == rules.Beat.Long { "just a tap" } else { "hold longer" } } else if long { "hold" } else { "tap" }
             let _ = h.middle(word, x + w / 2.0, y - 26.0, Set { size: 22.0, face: Face.Italic, ink: if slip > 0.0 { ALARM } else { PAPER } })
         }
@@ -514,8 +528,8 @@ const SUNG: Ink = Ink { r: 1.0, g: 0.78, b: 0.30, a: 1.0 }
 const WAITING: Ink = Ink { r: 0.66, g: 0.86, b: 1.0, a: 1.0 }
 fn note_width(n: rules.Note) -> f32 { if n.beat == rules.Beat.Long { 72.0 } else { NOTE } }
 
-/// Where a song stands: notes given back, the one being sung, and how far your press has grown into a hold. `tended` is whether a medic keeps its calm.
-@derive(Copy) pub struct Singing { pub beast: u64, pub answered: u64, pub pulse: Option<(u64, f64)>, pub growing: f32, pub busy: bool, pub learned: bool, pub tended: bool }
+/// Where a song stands: notes given back, the one being sung, and how much of the next your press has filled. `touched` is the note you struck last, and `tended` is whether a medic keeps its calm.
+@derive(Copy) pub struct Singing { pub beast: u64, pub answered: u64, pub pulse: Option<(u64, f64)>, pub growing: f32, pub touched: u64, pub busy: bool, pub learned: bool, pub tended: bool }
 
 /// Everything the plate shows this frame.
 pub struct Reading {
@@ -548,6 +562,8 @@ fn Hud.begin(mut h: Hud, dt: f32, w: u32, tall: u32, dot: f32) {
     h.hints = std.f32.max(h.hints - dt, 0.0)
     h.news_left -= dt
     h.slipped = std.f32.max(h.slipped - dt * 1.1, 0.0)
+    h.struck = std.f32.max(h.struck - dt * 4.0, 0.0)
+    h.hushed = std.f32.max(h.hushed - dt * 1.4, 0.0)
 }
 
 /// The news in the top rule.
