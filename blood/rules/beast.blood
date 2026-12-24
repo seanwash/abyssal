@@ -142,8 +142,12 @@ fn Dive.live(mut d: Dive, i: u64, reef: Reef, dt: f64) {
     d.beasts[i] = b
 }
 
-/// Counts how long it has been too worked up to calm.
-fn Beast.rouse(mut b: Beast, dt: f64) { b.roused = if b.busy() { b.roused + dt } else { 0.0 } }
+/// Counts how long it has been too worked up to calm. An octopus pouring itself away is past hearing
+/// at once, so a stray tap does not begin its next verse.
+fn Beast.rouse(mut b: Beast, dt: f64) {
+    let pours = if b.mind is .Octopus(o) { o.pouring() } else { false }
+    b.roused = if pours { EARS + LATE } else if b.busy() { b.roused + dt } else { 0.0 }
+}
 
 /// Animal `b`, taking its step, bites or stings diver `i` for `air`. If that puts them down, every
 /// animal backs off, `b` included, so check what it is doing again afterwards.
