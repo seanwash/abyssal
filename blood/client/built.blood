@@ -356,6 +356,22 @@ fn Built.hoard(mut b: Built, g: rules.Ground, mut rng: rules.Rng) needs { Gpu } 
     b.keep(m, ring.lerp(mouth, 0.5), 4.5)
 }
 
+/// The old pipe out of the back of the den, lying across two boulders and open at both ends.
+fn Built.pipe(mut b: Built, g: rules.Ground) needs { Gpu } {
+    let m = Mesh.new()
+    let r = rules.PIPE_ROUND.to_f32()
+    let iron = made_of(0x7a6450, IRON)
+    let ribs: Vec<Rib> = []
+    for i in 0..=8 { ribs.push(rib(to_v3(rules.pipe_at(g, i.to_f64() / 8.0)), r, r)) }
+    m.tube(ribs, math.Vec3.Y, iron)
+    for (at, on) in [(0u64, 1u64), (3, 4), (6, 7), (8, 7)] {
+        let way = ribs[on].at.sub(ribs[at].at).normalize_or_zero()
+        m.tube([rib(ribs[at].at, r, r), rib(ribs[at].at.add(way.scale(0.02)), r + 0.07, r + 0.07), rib(ribs[at].at.add(way.scale(0.14)), r + 0.07, r + 0.07), rib(ribs[at].at.add(way.scale(0.16)), r, r)], math.Vec3.Y, iron)
+        if at == 0 || at == 8 { m.hollow(ribs[at].at, way, r * 0.9) }
+    }
+    b.keep(m, ribs[4].at, 4.0)
+}
+
 pub fn Built.raise(g: rules.Ground) -> Built needs { Gpu } {
     let b = Built { pieces: [] }
     let rng = rules.Rng.new(88)
@@ -365,6 +381,7 @@ pub fn Built.raise(g: rules.Ground) -> Built needs { Gpu } {
     b.arch(g, rules.WALLS[0].b, rules.WALLS[1].a)
     b.pier(g, mut rng)
     b.hoard(g, mut rng)
+    b.pipe(g)
     b
 }
 

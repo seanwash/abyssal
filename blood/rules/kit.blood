@@ -123,7 +123,7 @@ fn Dive.ping(mut d: Dive, by: u64) {
         if b.calm || b.body.at.dist(at) > reach { continue }
         b.find()
         if gear.has(.Dolphin) && !b.busy() { b.meter = std.f64.max(b.meter, std.f64.min(MELON_MOST, b.meter + MELON)) }
-        let known = std.num.min(ECHO, b.notes().len() - 1)
+        let known = std.num.min(b.echoes(), b.notes().len() - 1)
         if b.song.answered >= known {
             d.beasts[i] = b
             continue

@@ -230,9 +230,9 @@ pub fn Dive.bodies(d: Dive) -> Vec<Body> {
     out
 }
 
-/// Whether every animal is calm.
+/// Whether every animal a new evening waits for is calm.
 pub fn Dive.all_calm(d: Dive) -> bool {
-    for b in d.beasts { if !b.calm { return false } }
+    for b in d.beasts { if !b.calm && b.awaited() { return false } }
     true
 }
 
@@ -300,8 +300,9 @@ fn Dive.by_downed(d: Dive, me: u64) -> bool {
 fn Dive.reviving(d: Dive, me: u64) -> bool { d.divers[me].swimming() && d.divers[me].stroke.act && d.by_downed(me) }
 
 /// What the action key would do for diver `me`: a downed buddy in reach first, then one nearly out of
-/// air, then the nearest of a sick animal, the drone, a find and the top of a station's line, then what
-/// the Surge Gate offers, and last a buddy who could do with some air. A song reaches as far as earshot.
+/// air, then an octopus in reach that is roused, then the nearest of a sick animal, the drone, a find and
+/// the top of a station's line, then what the Surge Gate offers, and last a buddy who could do with some
+/// air. A song reaches as far as earshot.
 pub fn Dive.target(d: Dive, me: u64) -> Target {
     if d.divers[me].aboard { return .Nothing }
     if d.by_downed(me) { return Target.Buddy { who: 1 - me } }
@@ -317,14 +318,15 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
         best = Target.Calm { beast: i }
         near = far
     }
+    let taken = if best is .Calm { beast } { d.beasts[beast].comes_first() } else { false }
     if d.drone_near(me) is .Some(far) {
-        if far < near {
+        if far < near && !taken {
             best = Target.Drone
             near = far
         }
     }
     if d.find_near(me) is .Some((find, far)) {
-        if far < near {
+        if far < near && !taken {
             best = Target.Bag { find }
             near = far
         }
@@ -347,6 +349,10 @@ pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f
     if d.embraced() {
         let buddy = d.divers[1 - i].body.at
         cling(reef, mut d.divers[i].body, buddy, clock, DT)
+        return
+    }
+    if d.held_by(i) is .Some(to) {
+        d.struggle(reef, i, to, stroke, clock)
         return
     }
     let surge = d.surge_on(i, clock)

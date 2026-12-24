@@ -469,7 +469,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.mood.ease(Mood.of(g.areas[area].water), 1.0 - std.f32.exp(-1.5 * dt))
     // The camera leads the way the diver is going, and a bite knocks it.
     g.focus = g.focus.lerp(at.add(to_v3(me.vel).scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
-    let knock = g.hurt * g.hurt * 0.22
+    let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10
     let shaken = g.focus.add(v3(std.f32.sin(clock.to_f32() * 61.0) * knock, std.f32.sin(clock.to_f32() * 47.0) * knock, 0.0))
     let camera = Camera.new(shaken, w.to_f32() / std.num.max(h, 1).to_f32())
 
@@ -504,9 +504,9 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         let body = bodies[2 + i]
         beasts.push(to_v3(body.at))
         movers.push(Mover { at: to_v3(body.at), vel: to_v3(body.vel), r: (b.nature().hull.r * 1.1).to_f32() })
-        g.creatures[i].step(b, beasts[i], dt)
+        g.creatures[i].step(b, beasts[i], g.reef, dt)
         // Chrome waits a frame for every 16 MB of shapes it is sent, so only bodies on screen are sent.
-        if camera.sees(beasts[i], 4.0) { g.flesh.creature(g.creatures[i]) }
+        if camera.sees(beasts[i], spread(b)) { g.flesh.creature(g.creatures[i]) }
     }
     let hull = bodies[2 + g.creatures.len()]
     let drone = to_v3(hull.at)
@@ -618,6 +618,7 @@ fn Game.score(g: Game, i: u64) -> Singing {
         growing: g.taps.growing()
         busy: b.busy()
         learned: b.known[g.me]
+        written: on_plate(b)
         tended: g.dive.tended(b)
     }
 }

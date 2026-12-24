@@ -8,6 +8,7 @@ pub enum Form {
     Lingcod { it: Fish },
     Cabezon { it: Sculpin },
     Sealion { it: Lion },
+    Octopus { it: Cephalopod },
 }
 
 fn Form.new(b: rules.Beast) -> Form needs { Gpu } {
@@ -15,6 +16,7 @@ fn Form.new(b: rules.Beast) -> Form needs { Gpu } {
         .Lingcod(_) => .Lingcod(Fish.new(b))
         .Cabezon(_) => .Cabezon(Sculpin.new(b))
         .Sealion(_) => .Sealion(Lion.new(b))
+        .Octopus(_) => .Octopus(Cephalopod.new(b))
     }
 }
 
@@ -23,6 +25,7 @@ fn voice_of(b: rules.Beast) -> Voice needs { Speaker } {
         .Lingcod(_) => lingcod_voice()
         .Cabezon(_) => cabezon_voice()
         .Sealion(_) => sealion_voice()
+        .Octopus(_) => octopus_voice()
     }
 }
 
@@ -31,6 +34,7 @@ pub fn words_of(b: rules.Beast) -> Words {
         .Lingcod(_) => lingcod_words()
         .Cabezon(_) => cabezon_words()
         .Sealion(_) => sealion_words()
+        .Octopus(o) => octopus_words(o)
     }
 }
 
@@ -40,14 +44,31 @@ fn winding_up(b: rules.Beast) -> Option<f64> {
         .Lingcod(doing) => if doing is .Coil { .. } { .Some(doing.lingering()) } else { .None }
         .Cabezon(c) => if c.doing is .Rear { .. } { .Some(0.0) } else { .None }
         .Sealion(doing) => if doing.busy() { .Some(0.0) } else { .None }
+        .Octopus(o) => if o.reaching() { .Some(o.dawdling()) } else { .None }
     }
 }
 
-/// Once it is set to strike, how many seconds longer than usual it holds there.
-fn holding(b: rules.Beast) -> f64 { if b.mind is .Cabezon(c) { c.holding() } else { 0.0 } }
+/// Once it is set to strike, how many seconds longer than usual it holds there. For the octopus, how
+/// long the shudder it feels has still to run.
+fn holding(b: rules.Beast) -> f64 {
+    match b.mind {
+        .Cabezon(c) => c.holding()
+        .Octopus(o) => if !b.calm && (o.shaking() || o.warning() > 0.0) { o.quake } else { 0.0 }
+        _ => 0.0
+    }
+}
+
+/// How far its body reaches from its middle, at most.
+pub fn spread(b: rules.Beast) -> f32 { if b.mind is .Octopus(_) { 8.0 } else { 4.0 } }
+
+/// What a diver beside it should do, when the plate would not say it of every animal.
+fn own_act(d: rules.Dive, me: u64, b: rules.Beast) -> Option<(str, bool)> { if b.mind is .Octopus(o) { octopus_act(d, me, o) } else { .None } }
+
+/// Whether the plate leaves out the notes still to play, and whether it shows the next all the same.
+pub fn on_plate(b: rules.Beast) -> (bool, bool) { if b.mind is .Octopus(o) { (o.verse == 0, !o.unwritten()) } else { (true, true) } }
 
 /// Moves its body on. Returns how far it is through its swimming, for its glow to breathe with.
-fn Creature.move_form(mut c: Creature, b: rules.Beast, at: math.Vec3, dt: f32) -> f32 {
+fn Creature.move_form(mut c: Creature, b: rules.Beast, at: math.Vec3, reef: rules.Reef, dt: f32) -> f32 {
     let beat: f32 = 0.0
     c.form = match move c.form {
         .Lingcod(f) => {
@@ -62,6 +83,10 @@ fn Creature.move_form(mut c: Creature, b: rules.Beast, at: math.Vec3, dt: f32) -
             if b.mind is .Sealion(doing) { beat = l.step(b, doing, at, dt) }
             .Sealion(l)
         }
+        .Octopus(o) => {
+            if b.mind is .Octopus(is) { beat = o.step(b, is, at, reef, dt) }
+            .Octopus(o)
+        }
     }
     beat
 }
@@ -72,6 +97,7 @@ pub fn Mesh.creature(mut m: Mesh, c: Creature) {
         .Lingcod(f) => m.fish(f, c.health)
         .Cabezon(f) => m.sculpin(f, c.health)
         .Sealion(l) => m.lion(l, c.health)
+        .Octopus(o) => m.octopus(o, c.health)
     }
 }
 
@@ -80,6 +106,6 @@ pub fn Creature.draw_home(c: Creature) needs { Gpu } {
     match c.form {
         .Lingcod(f) => f.draw_eggs()
         .Cabezon(f) => f.draw_eggs()
-        .Sealion(_) => {}
+        .Sealion(_) | .Octopus(_) => {}
     }
 }

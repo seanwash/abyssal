@@ -195,3 +195,20 @@ test "the drone's question is asked once its housing is logged, and the page clo
     d.pin_all(reef, .Machine)
     assert d.shelf(0).loose().len() == 0 && d.shelf(0).case.closed()
 }
+
+test "either machine's clue asks whose it was, and pinning both leaves the question without an answer" {
+    let reef = Reef.cannery_row()
+    for first in [Item.DroneHousing, .BrokenSensor] {
+        let l = Log.new()
+        l.take([Find { item: first, by: [A.clone()], trip: 1 }], 0)
+        let d = Dive.new(reef, move l)
+        d.seat(reef, 0, A)
+        assert d.shelf(0).asks(.Machine)
+        d.pin_all(reef, .Machine)
+        assert d.shelf(0).case.pins == [first]
+        d = at_the_board(reef)
+        d.pin_all(reef, .Machine)
+        assert d.shelf(0).case.missing(.Machine) == 0
+        for i in 0u64..4 { assert !d.shelf(0).case.open(.Machine, i) }
+    }
+}
