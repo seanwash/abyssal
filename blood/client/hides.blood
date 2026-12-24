@@ -101,10 +101,29 @@ void shark(vec3 q, float dots, float how, inout Matter m) {
   m.high = cloud * 0.002; m.gloss = 0.28; m.sheen = 0.05; m.rim = 0.6;
 }
 
+/// Steel, with `how` of its paint left. Bare, it is dark mill scale that rusts in runs down its length.
+void steel(vec3 q, float dots, float how, vec3 n, inout Matter m) {
+  float crag = fbm(q * 5.0 + 4.0), grit = noise(q * 39.0), big = noise(q * 1.6 + 5.0), run = noise(vec3(q.x * 19.0, q.y * 2.0, q.z * 19.0));
+  vec3 bare = mix(vec3(0.016, 0.019, 0.022), vec3(0.085, 0.094, 0.098), crag * 0.55 + grit * 0.45);
+  float rust = smoothstep(0.44, 0.66, crag * 0.50 + run * 0.28 + big * 0.22);
+  bare = mix(bare, mix(vec3(0.040, 0.014, 0.007), vec3(0.235, 0.080, 0.022), grit * 0.55 + run * 0.45), rust * 0.88);
+  // Paint goes in flakes with sharp edges, and the rust under it weeps through what is left.
+  float left = how * 0.95 - (crag * 0.62 + run * 0.20 + grit * 0.10 + (big - 0.5) * 0.35), coat = how > 0.01 ? smoothstep(0.0, 0.03, left) : 0.0;
+  vec3 paint = m.paint * mix(0.38, 0.88, big * 0.5 + crag * 0.5) * mix(0.8, 1.05, grit);
+  paint = mix(paint, vec3(0.105, 0.045, 0.016), smoothstep(0.40, 0.75, run) * 0.60 + smoothstep(0.10, 0.0, left) * 0.35);
+  m.paint = mix(bare, paint, coat);
+  // Silt lies along whatever faces up.
+  float silt = smoothstep(0.80, 0.98, n.y) * smoothstep(0.35, 0.62, noise(q * 8.0 + 20.0));
+  m.paint = mix(m.paint, vec3(0.120, 0.100, 0.066), silt * 0.55);
+  m.high = coat * 0.0035 + rust * grit * 0.006 + crag * 0.004;
+  m.gloss = mix(0.75, 0.12, max(rust, coat * 0.6)); m.sheen = 0.10 * (1.0 - rust) * (1.0 - silt); m.rim = 0.35;
+}
+
 void hide(float stuff, vec3 q, float dots, float how, float ill, vec3 n, inout Matter m) {
   if (stuff < 1.5) { m.gloss = 0.9; m.sheen = 0.5; m.rim = 0.3; }
   else if (stuff < 2.5) ray(q, dots, ill, n, m);
   else if (stuff < 3.5) flounder(q, dots, how, m);
   else if (stuff < 4.5) shark(q, dots, how, m);
+  else if (stuff > 9.5) steel(q, dots, how, n, m);
 }
 "#
