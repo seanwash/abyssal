@@ -38,6 +38,7 @@ namespace rules
     RidgeCore,
     BatRaySwab,
     HeartbeatRecording,
+    OtterSerum,
 }
 
 pub struct Facts {
@@ -110,6 +111,7 @@ pub fn Item.facts(i: Item) -> Facts {
         }
         .BatRaySwab => ray_clue()
         .HeartbeatRecording => heartbeat_clue()
+        .OtterSerum => otter_clue()
     }
 }
 
@@ -120,7 +122,7 @@ pub fn Item.once(i: Item) -> bool {
 }
 
 /// The zone a find is from. Until that zone is open the shelf does not count it as missing.
-pub fn Item.zone(i: Item) -> Zone { match i { .NitrateKirby | .OlympiaOyster | .HammerPlate | .RidgeCore | .BatRaySwab | .HeartbeatRecording => .ElkhornSlough, _ => .CanneryRow } }
+pub fn Item.zone(i: Item) -> Zone { match i { .NitrateKirby | .OlympiaOyster | .HammerPlate | .RidgeCore | .BatRaySwab | .HeartbeatRecording | .OtterSerum => .ElkhornSlough, _ => .CanneryRow } }
 
 /// Where a find lies on the reef.
 @derive(Copy) pub struct Spot { pub item: Item, pub at: Uv }

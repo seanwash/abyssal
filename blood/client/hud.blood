@@ -632,6 +632,8 @@ pub struct Reading {
     pub song: Option<Singing>
     /// Which finds to name, and the one the key reaches.
     pub named: Vec<u64>
+    /// Whether everything but a warning waits, for something worth watching.
+    pub hush: bool
     /// Whether a ping has told when the surge turns.
     pub sounded: bool
     pub aimed: Option<u64>
@@ -741,7 +743,9 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     let valve = to_v3(rules.VALVE.at_height(-7.6))
     if d.gate.here && turned > 0.0 && turned < 1.0 && r.camera.sees(valve, 0.0) { h.meter(valve, r.camera, turned, GOLD) }
     let waits = Caption { act: "You can swim. Everything else waits until the line is back.", stuck: true }
-    h.caption(if r.waiting { waits } else { caption(d, r.me, r.lessons, r.near, r.sounded) }, me.stroke.act, h.h + 6.0 - row)
-    h.flash()
+    let says = if r.waiting { waits } else { caption(d, r.me, r.lessons, r.near, r.sounded) }
+    if !r.hush || r.waiting || says.alarm { h.caption(says, me.stroke.act, h.h + 6.0 - row) }
+    // Good news keeps until afterwards.
+    if r.hush && h.news_ink.r != ALARM.r { h.news_left += std.f32.min(dt, std.f32.max(h.news_left, 0.0)) } else { h.flash() }
     h.finish(mut globals)
 }

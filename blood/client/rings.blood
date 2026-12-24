@@ -43,7 +43,7 @@ pub fn Swept.open() -> Swept needs { Gpu } {
     length.grid(0, 2, MOST_SIDES + 1)
     let mesh = Gpu.mesh([2u8])
     Gpu.fill(mesh, length.verts, length.index)
-    Swept { look: look(SWEPT_VS, "${MATTER}${HIDES}${CLOTHES}${FLESH_FS}"), mesh, table: Gpu.numbers(TABLE.0, TABLE.1), count: 0 }
+    Swept { look: look(SWEPT_VS, "${MATTER}${PELT}${HIDES}${CLOTHES}${FLESH_FS}"), mesh, table: Gpu.numbers(TABLE.0, TABLE.1), count: 0 }
 }
 
 /// Sends the frame's rings.

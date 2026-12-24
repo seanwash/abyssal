@@ -17,6 +17,7 @@ struct Game {
     surge: Surge
     shoal: Shoal
     flats: Flats
+    cove: Cove
     flesh: Mesh
     hud: Hud
     lessons: Lessons
@@ -123,6 +124,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         surge: Surge.open()
         shoal: Shoal.new()
         flats: Flats.open()
+        cove: Cove.open()
         flesh: Mesh { ringed: true, ..Mesh.new() }
         keys: Keys {}
         pressed: []
@@ -671,7 +673,10 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.focus = g.focus.lerp(at.add(to_v3(me.vel).scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
     let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10 + g.dive.shudder(me.at).to_f32() * 0.09
     let shaken = g.focus.add(v3(std.f32.sin(clock.to_f32() * 61.0) * knock, std.f32.sin(clock.to_f32() * 47.0) * knock, 0.0))
-    let camera = if g.opening.on { g.film(w, h) } else { Camera.new(shaken, w.to_f32() / std.num.max(h, 1).to_f32()) }
+    let aspect = w.to_f32() / std.num.max(h, 1).to_f32()
+    let hush = g.dive.reunion().is_some()
+    g.cove.draw_near(g.dive, at, aspect, dt)
+    let camera = if g.opening.on { g.film(aspect) } else { Camera.new(shaken.add(g.cove.pan()), aspect, g.cove.view_height()) }
 
     g.flesh.clear()
     let movers: Vec<Mover> = []
@@ -684,7 +689,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         let vel = to_v3(bodies[i].vel)
         let drive = rules.hyp3(d.stroke.x, d.stroke.y * 0.7, d.stroke.z).to_f32()
         let acting = g.poses[i].glow > 0.1 || d.stroke.act && !(g.dive.target(i) is rules.Target.Nothing)
-        g.poses[i].step(bodies[i], Doing { drive: std.f32.min(drive, 1.0), down: d.down, acting, to: g.reaches_for(i), grips: both_hands(g.dive, i), fires: g.gadgets.at_work(i) || g.dive.on_harpoon(i).is_some() }, dt)
+        g.poses[i].step(bodies[i], Doing { drive: std.f32.min(drive, 1.0), down: d.down, acting, to: g.reaches_for(i), grips: both_hands(g.dive, i), cradles: g.dive.carries_pup(i), fires: g.gadgets.at_work(i) || g.dive.on_harpoon(i).is_some() }, dt)
         let frame = g.poses[i].frame(bodies[i])
         frames[i] = frame
         g.flesh.diver(frame, g.poses[i], d, i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
@@ -713,6 +718,11 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
             g.flats.step(g.dive, g.stage.reef, beasts[i], b, r, dt)
             g.flesh.flats(g.flats, g.stage.reef, camera)
         }
+        if b.mind is .Otter(o) && g.stage.creatures[i].form is .Otter(her) {
+            g.cove.step(g.dive, b, o, her, [bodies[0], bodies[1]], g.heard(o.at, PUP_CARRIES), dt)
+            if camera.sees(g.cove.pup.at, 1.0) { g.flesh.pup(g.cove, g.stage.creatures[i].health) }
+            g.stage.scenery.meadow.cove = g.cove.cells(g.dive, o, her)
+        }
     }
     let hull = bodies[2 + g.stage.creatures.len()]
     let drone = to_v3(hull.at)
@@ -732,12 +742,13 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
     let named: Vec<u64> = []
     g.shafts.begin(at)
-    // Gear keeps its light until it is in the bag.
-    for f in g.takes.all { if f.landed.is_none() && f.thing is .Gear { piece } { g.shafts.add(f.from, piece.tier()) } }
+    // Gear keeps its light until it is in the bag, but nothing shines or is named while the otters meet.
+    for f in g.takes.all { if !hush && f.landed.is_none() && f.thing is .Gear { piece } { g.shafts.add(f.from, piece.tier()) } }
     for i in 0..g.dive.haul.len() {
         let l = g.dive.haul[i]
         if l.lot != rules.Lot.Lying || !camera.sees(to_v3(l.at), 0.6) { continue }
         g.flesh.find(l, i, aimed == .Some(i), clock.to_f32())
+        if hush { continue }
         if l.thing is .Gear { piece } { g.shafts.add(to_v3(l.at), piece.tier()) }
         let lit: f64 = if g.keys.names { 9.0 } else { 4.5 }
         // A ping names finds all over the plate, so those low enough to run into the caption wait.
@@ -842,7 +853,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if g.dive.waits { "Calling the surface…" } else if !g.line.open && g.line.party.len() > 0 { "This dive is not kept · Reload to call again" } else { "" }
         waiting: g.dive.waits && g.line.lost
         divers: [to_v3(bodies[0].at), to_v3(bodies[1].at)]
-        beasts, drone, named, aimed, sounded: g.gadgets.sounded > 0.0
+        beasts, drone, named, aimed, sounded: g.gadgets.sounded > 0.0, hush
     }, dt, w, h, dot, mut g.view.globals)
 }
 

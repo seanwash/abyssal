@@ -186,9 +186,9 @@ fn Game.tell_story(mut g: Game, dt: f32) needs { Gpu, Speaker } {
 }
 
 /// The camera for the plate: what the story looks at, in the middle of the plate and not of the screen.
-fn Game.film(g: Game, w: u32, h: u32) -> Camera {
+fn Game.film(g: Game, aspect: f32) -> Camera {
     let (eye, wide) = g.opening.eye(g.stage.reef)
-    let c = Camera.new(to_v3(eye), w.to_f32() / std.num.max(h, 1).to_f32())
+    let c = Camera.new(to_v3(eye), aspect, VIEW_HEIGHT)
     let p = g.opening.plate(1.0, 1.0)
     let off = (0.5 - (p.top + p.foot) / 2.0) * 2.0 * c.half_h * wide
     Camera { at: c.at.sub(c.up.scale(off)), half_w: c.half_w * wide, half_h: c.half_h * wide, ..c }

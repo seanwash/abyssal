@@ -165,6 +165,7 @@ fn Mesh.look(mut m: Mesh, item: rules.Item, f: Frame, lit: f32) {
         .CabezonSwab => m.vial(f, 0xa8b888, lit)
         .SealionSwab => m.vial(f, 0xe0b8a8, lit)
         .BatRaySwab => m.vial(f, 0xb0a88c, lit)
+        .OtterSerum => m.vial(f, 0xe8c49c, lit)
         .SardineTin => {
             m.block(Frame { at: f.out(v3(0.0, 0.07, 0.0)), ..f }, v3(0.25, 0.06, 0.17), shiny(0xa8aca4, 0xd8f0f0, lit * 0.8))
             m.block(Frame { at: f.out(v3(0.0, 0.135, 0.0)), ..f }, v3(0.21, 0.006, 0.13), shiny(0xb8482c, 0xff9060, lit))
