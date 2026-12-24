@@ -1,14 +1,17 @@
 /// Elkhorn Slough, the second zone: a shallow tidal channel that runs from Kirby Park out to sea. Its
-/// first three stops are here: Kirby Park, the Mudflats, and the Tide Gate with the first of Seal Bend
-/// behind it. The sea is to the west, so the ebb runs toward lower `u`.
+/// first half lies here: Kirby Park, the Mudflats, the Tide Gate and Seal Bend. How the rest lies is in
+/// seaward.blood. The sea is to the west, so the ebb runs toward lower `u`.
 namespace rules
 
 /// The middle of the channel, from inland out to sea.
-pub const CHANNEL: [Uv; 17] = [
+pub const CHANNEL: [Uv; 33] = [
     Uv { u: 184.0, v: -3.0 }, Uv { u: 168.0, v: 0.0 }, Uv { u: 150.0, v: 4.0 }, Uv { u: 134.0, v: 9.0 }, Uv { u: 118.0, v: 6.0 },
     Uv { u: 103.0, v: -5.0 }, Uv { u: 88.0, v: -8.0 }, Uv { u: 72.0, v: -2.0 }, Uv { u: 52.0, v: 1.0 }, Uv { u: 30.0, v: -2.0 },
     Uv { u: 8.0, v: 0.0 }, Uv { u: -10.0, v: 3.0 }, Uv { u: -22.0, v: 11.0 }, Uv { u: -26.0, v: 22.0 }, Uv { u: -26.0, v: 46.0 },
-    Uv { u: -34.0, v: 57.0 }, Uv { u: -84.0, v: 62.0 },
+    Uv { u: -34.0, v: 57.0 }, Uv { u: -84.0, v: 62.0 }, Uv { u: -100.0, v: 61.0 }, Uv { u: -118.0, v: 59.0 }, Uv { u: -136.0, v: 57.0 },
+    Uv { u: -151.0, v: 58.0 }, Uv { u: -162.0, v: 63.0 }, Uv { u: -170.0, v: 71.0 }, Uv { u: -179.0, v: 71.5 }, Uv { u: -187.0, v: 66.0 },
+    Uv { u: -192.0, v: 56.0 }, Uv { u: -199.0, v: 51.0 }, Uv { u: -209.0, v: 50.0 }, Uv { u: -215.0, v: 40.0 }, Uv { u: -221.0, v: 28.0 },
+    Uv { u: -232.0, v: 20.0 }, Uv { u: -246.0, v: 20.0 }, JETTY_MOUTH,
 ]
 /// How far from its middle the channel keeps its depth and its full current, and where the flats begin.
 const CHANNEL_HALF: f64 = 4.0
@@ -35,6 +38,8 @@ pub const HAMMER_PATCH: f64 = 7.0
 
 const KIRBY_LINE: Uv = Uv { u: 160.0, v: 2.0 }
 const SEAL_LINE: Uv = Uv { u: -46.0, v: 58.0 }
+/// Past the docks, and near enough the jetty that nobody has far to swim back to it.
+const HARBOR_LINE: Uv = Uv { u: -220.0, v: 31.0 }
 
 /// Harbor seals at Seal Bend keep north of this, clear of the south flat.
 const SEALS_END: f64 = 54.0
@@ -49,8 +54,13 @@ fn slough_place() -> Place {
             area("The Tide Gate", "An old farm wall across the channel", uv(-25.0, 22.0), 13.0, 0x3e5e4a, 0.92, 0.80, 0.80),
             area("The Tide Gate", "Through the old farm wall", uv(-26.0, 35.0), 4.6, 0x24402f, 0.94, 0.80, 0.26),
             area("Seal Bend", "Clear water over eelgrass", uv(-46.0, 58.0), 22.0, 0x3f8468, 0.86, 1.00, 1.1),
+            area("Highway 1 Bridge", "Traffic overhead", uv(-112.0, 64.0), 14.0, 0x2c4654, 0.93, 0.85, 0.30),
+            area("Old Salinas Arm", "A channel that drains the fields", uv(-136.0, 24.0), 28.0, 0x8a6a2c, 0.86, 0.85, 1.05),
+            area("The Channel", "Open water below the bridge", uv(-140.0, 58.0), 10.0, 0x46684c, 0.91, 0.80, 0.9),
+            area("The Docks", "Silt, and hulls overhead", uv(-181.0, 62.0), 26.0, 0x4a4630, 0.96, 0.50, 0.50),
+            area("The Harbor Mouth", "The bay’s own water coming in", uv(-223.0, 30.0), 22.0, 0x2f7480, 0.86, 1.10, 1.0),
         ]
-        lines: [Station { name: "Kirby Park", at: KIRBY_LINE }, Station { name: "Seal Bend", at: SEAL_LINE }]
+        lines: [Station { name: "Kirby Park", at: KIRBY_LINE }, Station { name: "Seal Bend", at: SEAL_LINE }, Station { name: "Harbor Mouth", at: HARBOR_LINE }]
         first: 0
         spots: [
             Spot { item: .NitrateKirby, at: uv(157.5, -1.6) },
@@ -61,8 +71,9 @@ fn slough_place() -> Place {
             uv(135.0, 13.5), uv(117.0, 10.5), uv(102.0, -9.5), uv(87.0, -12.0), uv(70.0, 6.0), uv(44.0, 8.0),
             uv(44.0, 28.0), uv(16.0, 34.0), uv(0.0, 20.0), uv(-21.6, 28.4), uv(-40.0, 62.0),
         ]
-        patrol: []
-        hammers: [Footing { at: HAMMER, leaves: [.HammerPlate, .RidgeCore] }]
+        patrol: bridge_patrol()
+        leash: 24.0
+        hammers: [Footing { at: HAMMER, leaves: [.HammerPlate, .RidgeCore] }, Footing { at: BRIDGE_HAMMER, leaves: [] }]
         // One by the channel's second bend and two at Seal Bend. None near the flats, where the bat ray is.
         seals: [
             Haunt { bank: uv(131.0, 18.2), waters: [(uv(134.0, 10.0), -2.6), (uv(120.0, 7.0), -3.4), (uv(107.0, -2.0), -2.8), (uv(122.0, 6.0), -1.8)] },
@@ -80,7 +91,8 @@ fn slough_bed(p: Uv) -> f64 {
     let h = CHANNEL_BED + (FLATS_BED - CHANNEL_BED) * smooth(CHANNEL_HALF, FLATS_FROM, far)
     let flats = smooth(1.12, 0.86, hyp2((p.u - 31.0) / 41.0, (p.v - 17.0) / 26.0))
     let bend = smooth(1.15, 0.8, hyp2((p.u + 54.0) / 26.0, (p.v - 60.0) / 17.0))
-    h += (1.4 - FLATS_BED) * smooth(6.5, 11.5, far) * (1.0 - std.f64.max(flats, bend))
+    h += (1.4 - FLATS_BED) * smooth(6.5, 11.5, far) * (1.0 - std.f64.max(std.f64.max(flats, bend), seaward_room(p)))
+    h = seaward_bed(p, h)
     // The wall, with the tunnel's floor cut through it. Its faces are timber, so the earth starts behind them.
     let off = (p.u - TUNNEL_U).abs()
     let wall = smooth(DIKE[0] + 0.3, DIKE[0] + 1.2, p.v) * smooth(DIKE[1] - 0.3, DIKE[1] - 1.2, p.v)
@@ -92,12 +104,15 @@ fn slough_bed(p: Uv) -> f64 {
 fn slough_animals(reef: Reef) -> Vec<Beast> { [batray(reef.floor_at(PITS[3].at))] }
 
 fn slough_reef() -> Reef {
-    let mounds: Vec<Mound> = [mound(shape(50.0, 0.0, 400.0, 400.0), 0.0, .Mud)]
+    let mounds: Vec<Mound> = [mound(shape(-50.0, 20.0, 600.0, 600.0), 0.0, .Mud)]
     for pit in PITS { mounds.push(mound(shape(pit.at.u, pit.at.v, pit.r * 1.2, pit.r * 1.2), -PIT_DEEP, .Mud)) }
     let pl = Plan {
-        seed: 23, bounds: Bounds { u0: -78.0, u1: 178.0, v0: -30.0, v1: 80.0 }
+        seed: 23, bounds: Bounds { u0: -262.0, u1: 178.0, v0: -30.0, v1: 80.0 }
         mounds, ridges: [], crevices: [], groves: [], lanes: [], clearings: [], grazed: [], rolls: 0.3
     }
     let p = Placer.on(pl, slough_bed)
-    (move p).reef(.ElkhornSlough, pl)
+    let r = (move p).reef(.ElkhornSlough, pl)
+    raise_piles(r.ground, mut r.boulders)
+    r.rocks = RockGrid.build(r.boulders)
+    r
 }

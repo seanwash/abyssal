@@ -219,3 +219,45 @@ test "every find and every place gear turns up in the slough lies in water a div
         assert floor.y < -2.5 && !(in_dike(at.v, 0.5) && (at.u - TUNNEL_U).abs() < WALL_HALF)
     }
 }
+
+test "a diver who lets go anywhere in the docks as the ebb begins is carried out through both rows of hulls" {
+    let reef = Zone.ElkhornSlough.reef()
+    for at in [uv(-151.0, 58.0), uv(-151.0, 54.5), uv(-162.0, 52.0), uv(-168.0, 76.0), uv(-184.0, 52.0), uv(-186.0, 75.0)] {
+        let d = in_slough(reef, 20.0, at, -3.6)
+        // A second ebb at most, for whoever starts farthest off.
+        for _i in 0..(TIDE_TURN * 1.5 / DT).to_u64() {
+            // They hold on while the flood runs, as they would to a piling.
+            if d.tide.now(d.clock).run != Run.Flood { d.tick(reef, [Stroke {}, Stroke {}]) } else { d.clock += DT }
+            d.divers[0].air = AIR_MAX
+            if d.map_of(0).u < HULLS[1].u - 3.0 { break }
+        }
+        assert d.map_of(0).u < HULLS[1].u - 3.0
+    }
+}
+
+test "nobody swims through the hulls or round them" {
+    let reef = Zone.ElkhornSlough.reef()
+    for w in HULLS {
+        for i in 0..96 {
+            let p = uv(w.u, 36.0 + i.to_f64() * 0.5)
+            assert ((p.v - w.gap).abs() < w.half + 0.8) || reef.floor_at(p).y > CEILING
+        }
+    }
+}
+
+test "the second half can be swum from Seal Bend to the jetty and back in any tide, and up the arm" {
+    let reef = Zone.ElkhornSlough.reef()
+    let out: Vec<Uv> = [p for p in CHANNEL if p.u < -50.0]
+    let back = out.clone()
+    back.reverse()
+    let up: Vec<Uv> = [p for p in SALINAS]
+    let down = up.clone()
+    up.reverse()
+    for k in 0..5 {
+        let since = k.to_f64() * 30.0 + 5.0
+        assert swim_out(reef, since, uv(-60.0, 60.0), out, -4.0, 120.0) < 115.0
+        assert swim_out(reef, since, uv(-246.0, 28.0), back, -4.0, 140.0) < 135.0
+        assert swim_out(reef, since, uv(-136.0, 57.0), up, -2.6, 40.0) < 35.0
+        assert swim_out(reef, since, uv(-136.0, -3.0), down, -2.6, 40.0) < 35.0
+    }
+}

@@ -23,7 +23,7 @@ fn Dive.stands(mut d: Dive, i: u64, off: f64, y: f64) {
 fn Dive.until_blow(mut d: Dive, reef: Reef, most: f64) -> f64 {
     for n in 1..(most / DT).to_u64() {
         d.fight(reef, DT)
-        for e in d.events { if e is .Hammered { .. } { return n.to_f64() * DT } }
+        for e in d.events { if e is .Hammered { hammer: 0 } { return n.to_f64() * DT } }
     }
     most
 }
@@ -292,7 +292,7 @@ test "a hammer waits as it was left while the party is in another zone" {
     d.travel(trial)
     assert d.hammers.len() == 0
     d.travel(slough)
-    assert d.hammers.len() == 1 && d.hammers[0].bolts[2] == 0.7
+    assert d.hammers.len() == d.place.hammers.len() && d.hammers[0].bolts[2] == 0.7
 }
 
 test "a browser reads the hammer as the server has it" {

@@ -83,6 +83,7 @@ pub fn Tide.murk(t: Tide, clock: f64) -> f64 {
 /// Which way the ebb runs at a map point, and the share of the channel's speed it has there: all of it in
 /// the channel, a third over the flats, and none in a feeding pit. The Tide Gate's tunnel runs faster.
 pub fn ebb_at(p: Uv) -> (Uv, f64) {
+    if arm_ebb(p) is .Some(arm) { return arm }
     let way = uv(0.0, 0.0)
     let near: f64 = 1.0e9
     for i in 1..CHANNEL.len() {
@@ -96,6 +97,8 @@ pub fn ebb_at(p: Uv) -> (Uv, f64) {
     let share = OVER_FLATS + (1.0 - OVER_FLATS) * smooth(FLATS_FROM, CHANNEL_HALF, near)
     for pit in PITS { share *= smooth(pit.r, pit.r + RIM, hyp2(p.u - pit.at.u, p.v - pit.at.v)) }
     let long = hyp2(way.u, way.v)
+    way = through_gaps(p, uv(way.u / long, way.v / long))
+    long = hyp2(way.u, way.v)
     (uv(way.u / long, way.v / long), share * tunnel_rush(p))
 }
 
