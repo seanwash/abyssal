@@ -159,7 +159,9 @@ pub struct Dive {
 /// An evening's dive in this reef for the party whose log this is.
 pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
     let place = reef.zone.place()
-    let start = place.lines[place.first].at
+    // A party with nothing logged begins off the beach, by the sick sea lion.
+    let line = if log.trips == 0 { 0u64 } else { place.first }
+    let start = place.lines[line].at
     let d = Dive {
         clock: 0.0
         divers: [Diver { body: entry(reef, start, 0) }, Diver { body: entry(reef, start, 1) }]
@@ -168,7 +170,7 @@ pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
         hammers: place.hammers_at(reef)
         seals: place.seals_at(reef)
         haul: []
-        line: place.first
+        line
         gate: place.gate()
         tide: place.water_turns()
         evenings: []

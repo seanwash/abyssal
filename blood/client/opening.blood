@@ -1,0 +1,288 @@
+/// The opening: a page of the atlas that says who you are, what has gone wrong and why you dive. Its plate
+/// is alive. A dive of its own plays in the game's reef, with the game's animals and divers, while the
+/// caption under it tells the story, and at the end the plate opens out into your first dive.
+///
+/// Your own dive waits meanwhile, and the page has not called the server yet or has let go of it, so
+/// nothing can happen to you. A diver new to this browser sees it once, and anyone can ask for it at the
+/// station. It must give away nothing the case board asks.
+namespace client
+
+/// What the plate shows, in order.
+@derive(Copy, Eq, std.Enum, std.EnumTag) enum Scene { Forest, Divers, Sealion, Others, Dive }
+
+/// When each scene begins, and when the last one ends, in seconds.
+const CUTS: [f32; 6] = [0.0, 5.4, 11.0, 22.6, 27.4, 33.2]
+
+/// A line of the story, and when it is up. The lines of one scene follow each other.
+struct Told { from: f32, to: f32, says: str }
+
+/// It holds for a diver alone as well as for one with a buddy, and leaves how to calm an animal for the dive to teach.
+fn story() -> Vec<Told> {
+    [
+        Told { from: 0.5, to: 5.4, says: "There is a forest under Monterey Bay." },
+        Told { from: 5.7, to: 11.0, says: "You look after it. Some days your buddy dives beside you." },
+        Told { from: 11.3, to: 15.6, says: "This morning you found a sea lion at the breakwater, shaking." },
+        Told { from: 15.8, to: 22.6, says: "It sings the same few notes, over and over." },
+        Told { from: 22.9, to: 27.4, says: "More animals fall sick every day, and nobody knows why." },
+        Told { from: 27.7, to: 30.2, says: "Someone has to find out." },
+        Told { from: OPENS, to: CUTS[5], says: "So you dive." },
+    ]
+}
+
+/// When the sea lion's seizure begins, and when the plate starts to open.
+const SEIZES: f32 = 11.5
+const OPENS: f32 = 30.4
+
+/// The sea lion and its place in Cannery Row's list of animals.
+const LION: u64 = 2
+
+pub struct Opening {
+    pub on: bool
+    /// Whether the page has been opened. Until then it shows its title, and waits.
+    begun: bool
+    clock: f32
+    scene: Scene
+    /// Whether the sea lion's seizure has come.
+    seized: bool
+    /// Your own dive, and the seat you have in it.
+    kept: Option<rules.Dive>
+    seat: u64
+    /// Space is still down from the story, so it is no press for the dive.
+    pub spent: bool
+}
+
+pub fn Opening.new() -> Opening { Opening { on: false, begun: false, clock: 0.0, scene: .Forest, seized: false, kept: .None, seat: 0, spent: false } }
+
+/// How far `at` is from `from` to `to`, 0 to 1, gently at both ends.
+fn Opening.through(o: Opening, from: f32, to: f32) -> f32 { rise(from, to, o.clock) }
+
+/// Where the plate looks, and how much it takes in beside what the dive's own view does.
+fn Opening.eye(o: Opening, reef: rules.Reef) -> (rules.P3, f32) {
+    let i = o.scene.tag()
+    let k = std.f32.clamp((o.clock - CUTS[i]) / (CUTS[i + 1] - CUTS[i]), 0.0, 1.0).to_f64()
+    let push = k.to_f32()
+    match o.scene {
+        .Forest => (rules.uv(68.0 + 3.0 * k, -2.0).at_height(-4.4 + 0.6 * k), 1.15)
+        .Divers => (rules.uv(113.6, -23.6).at_height(-2.0 - 0.3 * k), 0.95 - 0.15 * push)
+        .Sealion => (rules.uv(126.9, -6.2).at_height(-0.1), 0.60 - 0.06 * push)
+        .Others => (rules.LINGCOD_NEST.at_height(reef.floor_at(rules.LINGCOD_NEST).y + 0.9), 0.70 - 0.10 * push)
+        .Dive => (rules.uv(113.0, -24.5).at_height(-2.9), 0.8 + 0.2 * o.through(OPENS, CUTS[5]))
+    }
+}
+
+/// Where the plate is seen from: the middle of what is clear in the murk, with no rock left standing before it.
+fn Opening.stands(o: Opening, reef: rules.Reef) -> rules.P3 { if o.scene == .Sealion { rules.uv(125.4, -7.6).at_height(-0.4) } else { o.eye(reef).0 } }
+
+/// Puts your own dive aside and starts the story. `begun` skips its title.
+fn Game.open_story(mut g: Game, begun: bool) needs { Gpu, Speaker } {
+    if g.line.open { g.line = Line.new(g.line.party.clone(), false) }
+    g.opening = Opening { on: true, begun, seat: g.me, ..Opening.new() }
+    g.keys = Keys {}
+    g.taps = Taps.new()
+    g.turn_to(.CanneryRow)
+    let d = rules.Dive.new(g.stage.reef, rules.Log.new())
+    for i in 0u64..2 { d.seat(g.stage.reef, i, if i == 0 { "you" } else { "buddy" }) }
+    // Loose gear sends up a light, which would draw the eye.
+    for l in mut d.haul { l.lot = .Away }
+    g.opening.kept = .Some(std.mem.replace(mut g.dive, move d))
+    g.me = 0
+    g.settle_in()
+    g.set_scene(.Forest)
+}
+
+/// Goes back to your own dive, which has waited. The page calls the server next.
+fn Game.end_story(mut g: Game) needs { Gpu, Speaker } {
+    let .Some(own) = std.mem.replace(mut g.opening.kept, Option<rules.Dive>.None) else { return }
+    g.turn_to(own.place.zone)
+    g.dive = move own
+    g.me = g.opening.seat
+    let from = g.focus
+    g.settle_in()
+    // The view drifts on from where the plate left it.
+    if g.opening.scene == .Dive { g.focus = from }
+    g.opening.on = false
+    g.owed = 0.0
+    g.lessons.learn(.Opening)
+}
+
+/// A key went down or up during the story. Space opens the page and then goes on to the next line, and Esc
+/// ends the story.
+fn Game.press_story(mut g: Game, code: str, down: bool) needs { Gpu, Speaker } {
+    if code == "Space" { g.opening.spent = down }
+    if !down { return }
+    if code == "Escape" { g.end_story() }
+    if code != "Space" { return }
+    if g.opening.begun { g.opening.clock = g.opening.next() } else { g.opening.begun = true }
+}
+
+/// When the next line begins, or now if this is the last.
+fn Opening.next(o: Opening) -> f32 {
+    for t in story() { if t.from > o.clock { return t.from } }
+    o.clock
+}
+
+/// Sets out the divers for a scene.
+fn Game.set_scene(mut g: Game, scene: Scene) {
+    g.opening.scene = scene
+    let right: f64 = 2.356
+    let marks: [(rules.P3, f64); 2] = match scene {
+        .Forest => [(rules.uv(58.5, -2.6).at_height(-3.5), right), (rules.uv(55.6, -1.6).at_height(-4.9), right)]
+        .Divers => [(rules.uv(112.9, -24.4).at_height(-2.0), right), (rules.uv(116.0, -23.2).at_height(-3.0), right + 3.1415927)]
+        .Sealion => [(rules.uv(124.3, -7.2).at_height(-0.9), right), (rules.uv(90.0, -20.0).at_height(-3.0), right)]
+        // Both out of the plate, and too far off for the lingcod to mind them.
+        .Others => [(rules.uv(64.0, 3.0).at_height(-3.0), right), (rules.uv(90.0, -20.0).at_height(-3.0), right)]
+        .Dive => [(rules.uv(113.0, -24.5).at_height(-2.9), right), (rules.uv(90.0, -20.0).at_height(-3.0), right)]
+    }
+    for i in 0u64..2 {
+        let (at, yaw) = marks[i]
+        g.dive.divers[i].body = rules.Body { at, vel: rules.P3.ZERO, yaw }
+        g.poses[i] = Pose { yaw: yaw.to_f32() }
+    }
+    g.was = g.dive.bodies()
+    g.bubbles.all.clear()
+    let (eye, _) = g.opening.eye(g.stage.reef)
+    g.focus = to_v3(eye)
+    g.mood = Mood.of(g.dive.place.areas[rules.area_at(g.dive.place.areas, eye.x, eye.z)].water)
+}
+
+/// What the divers do: they swim off through the kelp once the page is open, and hang still after that.
+fn Opening.stroke(o: Opening) -> rules.Stroke {
+    let along = 0.8 * rules.SQRT1_2
+    if o.begun && o.scene == .Forest { rules.Stroke { x: along, z: -along } } else { rules.Stroke {} }
+}
+
+/// Moves the story on by `dt`.
+fn Game.tell_story(mut g: Game, dt: f32) needs { Gpu, Speaker } {
+    for code in g.pressed { if code == "KeyM" { g.toggle_sound() } }
+    g.pressed.clear()
+    if g.opening.begun { g.opening.clock += dt }
+    let now = g.opening.clock
+    if now >= CUTS[5] {
+        g.end_story()
+        return
+    }
+    let scene = g.opening.scene
+    for s in Scene.values() { if now >= CUTS[s.tag()] { scene = s } }
+    if scene != g.opening.scene { g.set_scene(scene) }
+    if !g.opening.seized && now >= SEIZES {
+        g.opening.seized = true
+        g.dive.beasts[LION].mind = .Sealion(.Seize { left: rules.BOUT, flailed: true })
+    }
+    g.owed += dt.to_f64()
+    while g.owed >= rules.DT {
+        g.owed -= rules.DT
+        g.was = g.dive.bodies()
+        // It seizes when the story says so.
+        if g.dive.beasts[LION].mind is .Sealion(doing) { if !doing.busy() { g.dive.beasts[LION].mind = .Sealion(.Rest { left: 60.0 }) } }
+        for i in 0u64..2 {
+            g.dive.move_diver(g.stage.reef, i, g.opening.stroke(), g.dive.clock)
+            g.dive.divers[i].air = rules.AIR_MAX
+        }
+        g.dive.fight(g.stage.reef, rules.DT)
+        g.dive.events.clear()
+    }
+    g.listen()
+    g.hud.news_left = 0.0
+}
+
+/// The camera for the plate: what the story looks at, in the middle of the plate and not of the screen.
+fn Game.film(g: Game, w: u32, h: u32) -> Camera {
+    let (eye, wide) = g.opening.eye(g.stage.reef)
+    let c = Camera.new(to_v3(eye), w.to_f32() / std.num.max(h, 1).to_f32())
+    let p = g.opening.plate(1.0, 1.0)
+    let off = (0.5 - (p.top + p.foot) / 2.0) * 2.0 * c.half_h * wide
+    Camera { at: c.at.sub(c.up.scale(off)), half_w: c.half_w * wide, half_h: c.half_h * wide, ..c }
+}
+
+/// The ink the page is printed in.
+const SEPIA: Ink = Ink { r: 0.150, g: 0.125, b: 0.100, a: 1.0 }
+
+/// Where the plate is on a page `w` by `h`. It ends as large as the page.
+fn Opening.plate(o: Opening, w: f32, h: f32) -> Bounds {
+    let k = o.through(OPENS, CUTS[5])
+    k = k * k
+    Bounds { left: w * mix(0.09, -0.02, k), top: h * mix(0.075, -0.02, k), right: w * mix(0.91, 1.02, k), foot: h * mix(0.735, 1.02, k) }
+}
+
+/// The figure's name, as a plate has it.
+fn Scene.figure(s: Scene) -> (str, str) {
+    match s {
+        .Forest => ("Macrocystis pyrifera", "Giant kelp")
+        .Divers => ("San Carlos Beach", "The field station’s line")
+        .Sealion => ("Zalophus californianus", "California sea lion")
+        .Others => ("Ophiodon elongatus", "Lingcod, on his eggs")
+        .Dive => ("San Carlos Beach", "")
+    }
+}
+
+/// Draws the page round the living plate, in place of the dive's own plate.
+fn Hud.draw_story(mut h: Hud, o: Opening, lion: rules.Beast, muted: bool, dt: f32, w: u32, tall: u32, dot: f32, mut globals: Vec<f32>) needs { Gpu } {
+    h.begin(dt, w, tall, dot)
+    let p = o.plate(h.w, h.h)
+    let paper = Ink { r: PAPER.r, g: PAPER.g, b: PAPER.b, a: 1.0 }
+    let i = o.scene.tag()
+    // Each picture comes up out of the bare paper.
+    let bare = std.f32.max(1.0 - (o.clock - CUTS[i]) / 0.5, if i < 4 { 1.0 - (CUTS[i + 1] - o.clock) / 0.3 } else { 0.0 })
+    if o.begun && i > 0 || o.clock > 1.0 { h.fill(p.left, p.top, p.right - p.left, p.foot - p.top, paper.fade(std.f32.clamp(bare, 0.0, 1.0))) }
+    h.fill(0.0, 0.0, h.w, std.f32.max(p.top, 0.0), paper)
+    h.fill(0.0, p.foot, h.w, std.f32.max(h.h - p.foot, 0.0), paper)
+    h.fill(0.0, p.top, std.f32.max(p.left, 0.0), p.foot - p.top, paper)
+    h.fill(p.right, p.top, std.f32.max(h.w - p.right, 0.0), p.foot - p.top, paper)
+    // The paper has browned at its edges.
+    for n in 0u64..6 {
+        let deep = n.to_f32() * 5.0 + 3.0
+        let old = Ink { r: 0.45, g: 0.30, b: 0.12, a: 0.035 * (1.0 - o.through(OPENS, OPENS + 0.6)) }
+        h.fill(0.0, 0.0, h.w, deep, old)
+        h.fill(0.0, h.h - deep, h.w, deep, old)
+        h.fill(0.0, 0.0, deep, h.h, old)
+        h.fill(h.w - deep, 0.0, deep, h.h, old)
+    }
+    let left = 1.0 - o.through(OPENS + 0.3, OPENS + 1.2)
+    let ink = SEPIA.fade(left)
+    h.frame(p.left, p.top, p.right - p.left, p.foot - p.top, SEPIA)
+    h.frame(p.left - 5.0, p.top - 5.0, p.right - p.left + 10.0, p.foot - p.top + 10.0, SEPIA.fade(0.55))
+    let mid = h.w / 2.0
+    let room = h.h - p.foot
+    let small = Set { size: 17.0, ink: ink.fade(0.75), flat: true }
+    h.right(if o.begun { "[Space] Next   [Esc] Skip" } else { "[Esc] Skip" }, h.w - 34.0, h.h - 26.0, small)
+    if muted { let _ = h.left("Sound off · [M]", 34.0, h.h - 26.0, small) }
+    if !o.begun {
+        let _ = h.middle("Abyssal", mid, p.foot + room * 0.46, Set { size: 72.0, ink, flat: true })
+        let _ = h.middle("[Space] Open the page", mid, p.foot + room * 0.76, Set { size: 22.0, ink, flat: true })
+        h.finish(mut globals)
+        return
+    }
+    let (latin, name) = o.scene.figure()
+    let end = h.left(latin, p.left, p.foot + 26.0, Set { size: 17.0, face: Face.Italic, ink: ink.fade(0.8), flat: true })
+    let _ = h.left(name, end + 10.0, p.foot + 26.0, small)
+    for t in story() {
+        if o.clock < t.from || o.clock >= t.to { continue }
+        let seen = std.f32.min((o.clock - t.from) / 0.5, (t.to - o.clock) / 0.25)
+        h.spoken(t.says, mid, p.foot + room * 0.56, std.f32.min(p.right - p.left, 1000.0), Set { size: 32.0, ink: ink.fade(std.f32.clamp(seen, 0.0, 1.0)), flat: true })
+    }
+    if o.scene == .Sealion { h.heard_notes(lion, mid, p.foot + room * 0.80, std.f32.min((o.clock - 15.8) / 0.5, (CUTS[3] - o.clock) / 0.25)) }
+    h.finish(mut globals)
+}
+
+/// A line of the story in the middle of the page, smaller where it would run past `width`.
+fn Hud.spoken(mut h: Hud, words: str, mid: f32, y: f32, width: f32, set: Set) {
+    let long = h.run(words, 0.0, 0.0, set, false)
+    let _ = h.middle(words, mid, y, Set { size: set.size * std.f32.min(1.0, width / std.f32.max(long, 1.0)), ..set })
+}
+
+/// An animal's song under the words, each note inked as the animal sounds it.
+fn Hud.heard_notes(mut h: Hud, b: rules.Beast, mid: f32, y: f32, clear: f32) {
+    if clear <= 0.0 { return }
+    let seen = std.f32.min(clear, 1.0)
+    let notes = b.notes()
+    let wide: f32 = -NOTE_GAP
+    for n in notes { wide += note_width(n) + NOTE_GAP }
+    let x = mid - wide / 2.0
+    for i in 0..notes.len() {
+        let w = note_width(notes[i])
+        h.shape(x, y - NOTE / 2.0, w, NOTE, Shape.Pill, SEPIA.fade(0.85 * seen))
+        h.shape(x + 2.0, y - NOTE / 2.0 + 2.0, w - 4.0, NOTE - 4.0, Shape.Pill, Ink { a: seen, ..PAPER })
+        if b.song.pulse(notes) is .Some(p) { if p.0 == i { h.shape(x + 2.0, y - NOTE / 2.0 + 2.0, w - 4.0, NOTE - 4.0, Shape.Pill, Ink { r: 0.45, g: 0.28, b: 0.72, a: seen * p.1.to_f32() }) } }
+        x += w + NOTE_GAP
+    }
+}

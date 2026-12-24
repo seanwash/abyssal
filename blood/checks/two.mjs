@@ -10,6 +10,8 @@ const WEB = process.env.WEB ?? new URL("../web/", import.meta.url).pathname;
 const PORT = process.env.PORT ?? 8199;
 const LAG = Number(process.env.LAG ?? 60);
 const JIT = Number(process.env.JIT ?? 20);
+/** The bit of what a page has learned that says it has seen the opening, so a check starts in its dive. */
+const SEEN_OPENING = 256;
 /** Least time between two messages, so a check that looks at `last` every 2 ms sees each one. */
 const APART = 4;
 
@@ -259,7 +261,9 @@ export const diver = async (
     ...put(Buffer.from(`?quality=1&party=${party}`)),
     ...put(readFileSync(`${WEB}/plate.ttf`)),
     ...put(readFileSync(`${WEB}/plate-italic.ttf`)),
-    7
+    7,
+    0,
+    SEEN_OPENING
   );
   // A number is better than a wrong name, so without a name for every sound they all go by number.
   if (sounds === SOUNDS.length) {

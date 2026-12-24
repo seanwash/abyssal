@@ -20,6 +20,7 @@ struct Game {
     flesh: Mesh
     hud: Hud
     lessons: Lessons
+    opening: Opening
     keys: Keys
     /// Keys that went down since the last frame, by their `KeyboardEvent.code`.
     pressed: Vec<str>
@@ -100,13 +101,14 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
     // shows the dive: a graphics card finishes building a shader only when it is first drawn.
     bubbles.burst(to_v3(start.at))
     stage.creatures = each_creature(dive, [])
-    std.hot.box_new<Game>(Game {
+    let g = Game {
         mood: Mood.of(dive.place.areas[rules.area_at(dive.place.areas, start.at.x, start.at.z)].water)
         was: dive.bodies()
         shelf: dive.shelf(0)
         desk: Desk {}
         hud: Hud.open(roman, italic, dive)
         lessons: Lessons.new(learned)
+        opening: Opening.new()
         hammers: Hammers.open(dive)
         stage, dive, view
         stages: []
@@ -139,16 +141,24 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         hurt: 0.0
         muted: false
         pace: Pace.new()
-    })
+    }
+    if learned == 0 && option(asked, "at").is_none() { g.open_story(false) }
+    std.hot.box_new<Game>(move g)
 }
 
 /// A key went down or up, at `at` milliseconds. `held` marks a repeat the browser sends while it stays down.
 @export("abyssal_key")
-pub fn key(game: u64, code: [u8], down: bool, held: bool, at: f64) -> bool needs { Speaker } {
+pub fn key(game: u64, code: [u8], down: bool, held: bool, at: f64) -> bool needs { Gpu, Speaker } {
     let name = std.text.from_utf8_slice(code) ?? ""
     let .Some(g) = std.hot.try_box_take<Game>(game) else { return false }
     defer { std.hot.box_put<Game>(game, move g) }
-    if name == "Space" { if down { g.strike(at) } else { g.let_go(at) } }
+    if g.opening.on {
+        if !held { g.press_story(name, down) }
+        if name == "Space" || name == "Escape" { return true }
+    } else if name == "Space" {
+        if g.opening.spent { g.opening.spent = down } else if down { g.strike(at) } else { g.let_go(at) }
+        if g.opening.spent { return true }
+    }
     let used = g.keys.press(name, down)
     if used && down && !held { g.pressed.push(name.clone()) }
     used
@@ -159,6 +169,7 @@ pub fn release_keys(game: u64) needs { Speaker } {
     let .Some(g) = std.hot.try_box_take<Game>(game) else { return }
     defer { std.hot.box_put<Game>(game, move g) }
     g.keys = Keys {}
+    g.opening.spent = false
     g.let_go(0.0)
 }
 
@@ -236,15 +247,19 @@ fn Game.take_keys(mut g: Game) needs { Gpu, Speaker, Wire } {
     g.pressed.clear()
     for code in pressed {
         if code == "KeyM" {
-            g.muted = !g.muted
-            Speaker.mute(g.muted)
-            g.lessons.learn(.Mute)
+            g.toggle_sound()
             continue
         }
         if g.dive.divers[g.me].aboard {
             match g.desk.press(g.dive, g.me, g.shelf, code) {
                 .Unused => {}
                 .Taken => continue
+                .Story => {
+                    // The server keeps the seat until this page calls again.
+                    Wire.hang_up()
+                    g.open_story(true)
+                    return
+                }
                 .Chose { choice } => {
                     if choice is .Wear { .. } { Speaker.play(g.voices.bagged, 0.7, 0.8, 0.0) }
                     g.choose(choice)
@@ -257,6 +272,12 @@ fn Game.take_keys(mut g: Game) needs { Gpu, Speaker, Wire } {
             g.hud.tell("Copied this dive's address. Send it to your buddy.", PAPER, 4.0)
         }
     }
+}
+
+fn Game.toggle_sound(mut g: Game) needs { Speaker } {
+    g.muted = !g.muted
+    Speaker.mute(g.muted)
+    g.lessons.learn(.Mute)
 }
 
 /// Asks the station for `choice`: the server's, or your own when you dive alone.
@@ -282,7 +303,12 @@ fn Game.choose(mut g: Game, choice: rules.Choice) needs { Gpu, Speaker, Wire } {
 fn Game.wait_for_line(mut g: Game) { g.hud.tell("Calling back… That has to wait for the line.", ALARM, 2.5) }
 
 fn Game.simulate(mut g: Game, dt: f32) needs { Gpu, Speaker, Wire } {
+    if g.opening.on {
+        g.tell_story(dt)
+        return
+    }
     g.take_keys()
+    if g.opening.on { return }
     let called = g.line.calling()
     g.line.tend(dt.to_f64())
     if called && !g.line.calling() { g.hud.tell("No answer. You dive on alone, and this dive will not be kept.", ALARM, 8.0) }
@@ -637,7 +663,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         if g.line.others() is .Some(seen) { bodies = seen }
         bodies[g.me] = mine
     }
-    let me = bodies[g.me]
+    let me = if g.opening.on { rules.Body { at: g.opening.stands(g.stage.reef), vel: rules.P3.ZERO, yaw: 0.0 } } else { bodies[g.me] }
     let at = to_v3(me.at)
     let area = rules.area_at(g.dive.place.areas, me.at.x, me.at.z)
     g.mood.ease(Mood.of(g.dive.place.areas[area].water).tidal(g.dive.tide, clock), 1.0 - std.f32.exp(-1.5 * dt))
@@ -645,7 +671,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.focus = g.focus.lerp(at.add(to_v3(me.vel).scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
     let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10 + g.dive.shudder(me.at).to_f32() * 0.09
     let shaken = g.focus.add(v3(std.f32.sin(clock.to_f32() * 61.0) * knock, std.f32.sin(clock.to_f32() * 47.0) * knock, 0.0))
-    let camera = Camera.new(shaken, w.to_f32() / std.num.max(h, 1).to_f32())
+    let camera = if g.opening.on { g.film(w, h) } else { Camera.new(shaken, w.to_f32() / std.num.max(h, 1).to_f32()) }
 
     g.flesh.clear()
     let movers: Vec<Mover> = []
@@ -772,8 +798,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         lamp: lamps[g.me]
         clock: clock.to_f32()
         diver: at
-        // Rock is cut away before a machine as it is before an animal.
-        beast: machine ?? (match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) })
+        // Rock is cut away before a machine as it is before an animal. The opening's plates keep most of it.
+        beast: machine ?? (match near { .Some(i) => if g.opening.on { beasts[i].add(camera.back.scale(2.0)) } else { beasts[i] }, .None => v3(0.0, 900.0, 0.0) })
         ashore: match near { .Some(i) => g.dive.beasts[i].nature().ashore, .None => false }
         parts: match near { .Some(i) => g.stage.creatures[i].parts_haze(), .None => 0.0 }
         buddy: if g.dive.divers[other].here && !g.dive.divers[other].aboard { .Some(to_v3(bodies[other].at)) } else { .None }
@@ -785,6 +811,10 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         shade: match near { .Some(i) if machine.is_none() => g.stage.creatures[i].shade(g.stage.reef), _ => (0.0, 0.0) }
         sight: sight(g.dive.divers[g.me])
     }, g.stage.reef, mut g.stage.scenery, g.stage.forest, g.plankton, g.bubbles, g.flats.mud, g.shafts, g.stage.creatures, w, h)
+    if g.opening.on {
+        g.hud.draw_story(g.opening, g.dive.beasts[LION], g.muted, dt, w, h, dot, mut g.view.globals)
+        return
+    }
     if g.dive.divers[g.me].aboard {
         g.hud.draw_station(g.dive, g.me, g.shelf, g.desk, g.lessons, g.muted, g.line.party.len() > 0, dt, w, h, dot, mut g.view.globals)
         return

@@ -152,3 +152,14 @@ test "a finished song is sung back whole, and notes played over it neither count
     d.answer(i, 0, .Short)
     assert d.beasts[i].song.answered == 1
 }
+
+test "a new party goes in nearest the sea lion, and one that has logged a trip goes in where it did" {
+    let reef = Reef.cannery_row()
+    let fresh = Dive.new(reef, Log.new())
+    fresh.seat(reef, 0, "her")
+    assert fresh.nearest(0) == .Some(fresh.sealion_at())
+    let l = Log.new()
+    l.trips = 1
+    let old = Dive.new(reef, move l)
+    assert old.line == old.place.first
+}

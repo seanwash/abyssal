@@ -253,6 +253,9 @@ fn Game.tend_board(mut g: Game, dt: f32) needs { Speaker } {
     }
 }
 
+/// Whether the party has a clue and has yet to pin its first.
+fn first_clue(s: rules.Shelf) -> bool { s.case.pins.len() == 0 && s.case.settled.len() == 0 && s.loose().len() > 0 }
+
 fn counted(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "$n ${one}s" } }
 
 /// Whether your buddy waits for you to mark an answer to this question, or you for them.
@@ -599,6 +602,10 @@ fn Hud.board_list(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
         y = h.wrapped("Nothing loose. Samples and evidence you log at the station wait here to be pinned.", p.x, y, p.wide - 10.0, 25.0, Set { size: 20.0, ink: SOFT }) + 40.0
     }
     h.left(page.title, p.x, y, Set { size: 24.0, face: Face.Italic, ink: GOLD })
+    if first_clue(s) {
+        y += 27.0
+        let _ = h.fitted("The animals can’t tell you. What you bring up can.", p.x, y, p.wide - 10.0, Set { size: 20.0, face: Face.Italic })
+    }
     if b.next_page(s) is .Some(next) {
         let words = next.words().name
         let set = Set { size: 20.0, ink: if b.at is .Turn { .. } { GOLD } else { SOFT } }

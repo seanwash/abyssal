@@ -78,6 +78,10 @@ A clue can be added to a question at any time. A party that has already answered
 
 All of it is in `client/lessons.blood`: a line in `Lesson` at the end, where doing the thing teaches it, and what the plate or the station says until then. Each browser keeps what its diver has learned, and one that dived before there were hints knows them all. Open the page with `?new` to be a newcomer again; it changes no save.
 
+## The opening
+
+`client/opening.blood` holds the story a new diver sees first: `story` has its lines and when each is up, `CUTS` when each scene begins, and `Opening.eye` and `Game.set_scene` where the plate looks and where the divers are. The plate is the game itself, so new looks for divers, animals and kelp show there at once. It must give away nothing the case board asks. `?new` shows it again, and so does T at the station.
+
 ## Messages
 
 If you change what `rules/wire.blood` or any `write` sends, `WIRE` has to go up, once, when it is merged. Pages left open then reload.
