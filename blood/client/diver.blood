@@ -280,8 +280,8 @@ fn outfit(suit: u64, hurt: f32) -> Outfit {
         blade: Skin { color: trim, glow, stuff: BLADE }
         cloth: Skin { color: rgb(0x22282a), glow, stuff: CORDURA }
         rubber: Skin { color: rgb(0x1d2224), glow, stuff: RUBBER }
-        steel: Skin { color: if suit == 0 { rgb(0xa3a294) } else { rgb(0x8296a0) }, glow, stuff: STEEL }
-        dark: Skin { color: rgb(0x3f4646), glow, stuff: STEEL }
+        steel: Skin { color: if suit == 0 { rgb(0xa3a294) } else { rgb(0x8296a0) }, glow, stuff: METAL }
+        dark: Skin { color: rgb(0x3f4646), glow, stuff: METAL }
         hose: Skin { color: rgb(0x1d2224), glow, stuff: RUBBER }
         glow
     }
@@ -341,7 +341,7 @@ fn Mesh.back_gear(mut m: Mesh, f: Frame, p: Pose, o: Outfit, medic: bool) {
     }
     m.loft(s, [tank(0.385, 0.018), tank(0.375, 0.030), tank(0.350, 0.062), tank(0.315, 0.084), tank(0.27, 0.090), tank(-0.02, 0.0905), tank(-0.25, 0.090)], Cut { up: math.Vec3.Y, sides: 24 }, o.steel)
     // Their colour, painted round its shoulder.
-    m.loft(s, [tank(0.232, 0.0906), tank(0.234, 0.0918), tank(0.272, 0.0915), tank(0.300, 0.0895), tank(0.302, 0.0870)], Cut { up: math.Vec3.Y, sides: 24, steps: 2 }, Skin { stuff: STEEL, ..o.trim })
+    m.loft(s, [tank(0.232, 0.0906), tank(0.234, 0.0918), tank(0.272, 0.0915), tank(0.300, 0.0895), tank(0.302, 0.0870)], Cut { up: math.Vec3.Y, sides: 24, steps: 2 }, Skin { stuff: METAL, ..o.trim })
     // A rubber boot, and the two bands that hold it.
     m.loft(s, [tank(-0.215, 0.0915), tank(-0.22, 0.0955), tank(-0.285, 0.0955), tank(-0.312, 0.080), tank(-0.318, 0.01)], Cut { up: math.Vec3.Y, sides: 24, steps: 2 }, o.rubber)
     for z in [0.185f32, -0.055] {
@@ -434,11 +434,11 @@ fn Mesh.leg(mut m: Mesh, f: Frame, p: Pose, i: u64, side: f32, o: Outfit) {
         let beside = v3(0.062, 0.0, 0.0)
         m.loft(s, [ring(knee.lerp(foot, 0.22).add(beside), 0.008, 0.012, 0.012), ring(knee.lerp(foot, 0.26).add(beside), 0.011, 0.016, 0.016), ring(knee.lerp(foot, 0.44).add(beside), 0.011, 0.015, 0.015), ring(knee.lerp(foot, 0.46).add(beside), 0.010, 0.020, 0.020), ring(knee.lerp(foot, 0.84).add(beside.scale(0.85)), 0.008, 0.012, 0.012)], Cut { up: math.Vec3.Y, square: 3.0, sides: 8, steps: 2 }, o.rubber)
     }
-    m.fin(f, p, i, side, foot, bend, o)
+    m.swim_fin(f, p, i, side, foot, bend, o)
 }
 
 /// A boot in its foot pocket, and the blade: stiff rails either side of a panel that carries their colour.
-fn Mesh.fin(mut m: Mesh, f: Frame, p: Pose, i: u64, side: f32, foot: math.Vec3, bend: Bend, o: Outfit) {
+fn Mesh.swim_fin(mut m: Mesh, f: Frame, p: Pose, i: u64, side: f32, foot: math.Vec3, bend: Bend, o: Outfit) {
     let s = Spine.of(f)
     let out = p.trail
     let splay = bend.spread * 0.9
