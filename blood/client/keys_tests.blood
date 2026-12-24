@@ -1,0 +1,56 @@
+/// Which presses a song takes for taps, and which for holds.
+namespace client
+
+/// Plays a tap of `tap` seconds until the song has learned the diver's hand, then a press of `press`
+/// where it wants a hold. Returns what it took that for.
+fn after_taps(tap: f64, press: f64) -> rules.Beat {
+    let t = Taps.new()
+    for i in 0..6 {
+        let at = 1000.0 + i.to_f64() * 1000.0
+        let _ = t.press(.Short, at)
+        t.lift(at + tap * 1000.0)
+        assert t.next() == rules.Beat.Short
+    }
+    let _ = t.press(.Long, 9000.0)
+    t.lift(9000.0 + press * 1000.0)
+    t.next()
+}
+
+test "a hold is a press longer than the diver's own taps, at any tempo, and one more tap never is" {
+    for (tap, press) in [(0.05f64, 0.16f64), (0.12, 0.24), (0.30, 0.56)] {
+        assert after_taps(tap, press) == rules.Beat.Long
+        assert after_taps(tap, tap * 1.2) == rules.Beat.Short
+    }
+}
+
+test "a slow tap is still a tap, and a press held on where a tap goes is not" {
+    for (seconds, beat) in [(0.35f64, rules.Beat.Short), (0.45, rules.Beat.Long)] {
+        let t = Taps.new()
+        let _ = t.press(.Short, 1000.0)
+        t.lift(1000.0 + seconds * 1000.0)
+        assert t.next() == beat
+    }
+}
+
+test "a slow frame does not turn a tap into a hold" {
+    let t = Taps.new()
+    let _ = t.press(.Long, 1000.0)
+    t.step(0.05)
+    t.lift(1060.0)
+    assert t.next() == rules.Beat.Short
+}
+
+test "a hold played where the song wants a tap, in a run, is not taken for one, and later holds still count" {
+    let t = Taps.new()
+    let at = 1000.0
+    for (wants, seconds, beat) in [
+        (rules.Beat.Short, 0.06f64, rules.Beat.Short), (.Short, 0.06, .Short), (.Short, 0.20, .Long),
+        (.Short, 0.06, .Short), (.Short, 0.06, .Short), (.Long, 0.20, .Long),
+    ] {
+        let _ = t.press(wants, at)
+        at += seconds * 1000.0
+        t.lift(at)
+        assert t.next() == beat
+        at += 60.0
+    }
+}

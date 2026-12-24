@@ -47,6 +47,8 @@ const DRAW: f64 = 2.0
     strikes: u64 = 0
     /// Seconds it still goes for each diver for having sung to it.
     sang: [f64; 2] = [0.0, 0.0]
+    /// Seconds it has been too worked up to calm.
+    roused: f64 = 0.0
 }
 
 /// Velocity toward `goal` at up to `speed`, bending round boulders, clear of the floor and under
@@ -135,9 +137,13 @@ fn Dive.live(mut d: Dive, i: u64, reef: Reef, dt: f64) {
         .None => .None
     }
     d.think(mut b, reef, prey, dt)
+    b.rouse(dt)
     if !b.nature().ashore && !b.nature().boneless { drift(reef, mut b.body, b.nature().hull, dt) }
     d.beasts[i] = b
 }
+
+/// Counts how long it has been too worked up to calm.
+fn Beast.rouse(mut b: Beast, dt: f64) { b.roused = if b.busy() { b.roused + dt } else { 0.0 } }
 
 /// Animal `b`, taking its step, bites or stings diver `i` for `air`. If that puts them down, every
 /// animal backs off, `b` included, so check what it is doing again afterwards.
@@ -146,6 +152,9 @@ fn Dive.wound(mut d: Dive, mut b: Beast, i: u64, air: f64) {
     d.divers[i].air -= air * d.divers[i].build.felt()
     if d.divers[i].air <= 0.0 && d.go_down(i) { b.back_off(RESCUE_WINDOW) }
 }
+
+/// Whether it is past hearing a note, a moment into being too worked up to calm.
+pub fn Beast.deaf(b: Beast) -> bool { b.busy() && b.roused >= EARS }
 
 /// Leaves the divers alone for at least `seconds`.
 fn Beast.back_off(mut b: Beast, seconds: f64) {
@@ -191,20 +200,26 @@ fn Dive.teach(mut d: Dive, i: u64, players: [bool; 2]) {
 }
 
 /// Diver `by` plays the next note of animal `i`'s song. A wrong one costs a little calm but not
-/// their place, and one played while it is busy is lost on it. Finishing the song settles it: it
+/// their place, one that only ran on costs nothing, and one played while it is busy is lost on it,
+/// unless it is right and the wind-up has only begun. Finishing the song settles it: it
 /// breaks off for a while, and three songs calm it for good.
 fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     let b = d.beasts[i]
-    if b.busy() { return }
     let notes = b.notes()
     let at = b.song.answered
+    let right = beat == notes[at].beat
+    if b.busy() && !(right && b.roused < EARS + LATE) { return }
+    if !right && b.song.runs_on(notes, beat) {
+        d.beasts[i].song.let_by = true
+        return
+    }
     let gear = d.divers[by].build
     let hums = gear.has(.Midshipman)
     b.kept = b.kept || hums
     b.song.listening = LISTENS
     b.sang[by] = b.nature().follows
-    let right = beat == notes[at].beat
     d.events.push(Event.Played { beast: i, by, note: at, right })
+    b.song.let_by = !right
     if !right {
         if !d.tended(b) { b.meter = std.f64.max(0.0, b.meter - (if hums { WRONG / 2.0 } else { WRONG })) }
         d.beasts[i] = b

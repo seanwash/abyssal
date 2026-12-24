@@ -20,7 +20,7 @@ const SOUNDS = [
     { length: Number(process.env.BEASTS ?? 1) },
     () => VOICE
   ).flat(),
-  ..."sea bell swell sour settled bite in out down revived bagged pried climbed logged".split(
+  ..."sea bell voice knock sour settled bite in out down revived bagged pried climbed logged rare named opened".split(
     " "
   ),
 ];
@@ -215,7 +215,7 @@ export const diver = async (
   /** Presses or lets go of a key. `held` says the browser is repeating it. */
   d.key = (code, isDown, held = 0) => {
     codes[code] ??= put(Buffer.from(code));
-    w.abyssal_key(game, ...codes[code], isDown, held);
+    w.abyssal_key(game, ...codes[code], isDown, held, performance.now());
   };
   let last = performance.now();
   d.timer = setInterval(() => {
