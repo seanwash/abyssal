@@ -37,7 +37,7 @@ pub fn Uv.at_height(p: Uv, y: f64) -> P3 {
 pub fn to_map(x: f64, z: f64) -> Uv { Uv { u: (x - z) * SQRT1_2, v: -(x + z) * SQRT1_2 } }
 
 /// What the floor is made of at each sample, 0 to 1 each; where all are 0 it is sand.
-@derive(Copy) pub struct Makeup { pub reef: f32, pub barren: f32, pub fill: f32 }
+@derive(Copy) pub struct Makeup { pub reef: f32, pub barren: f32, pub fill: f32, pub mud: f32 }
 
 pub struct Ground {
     pub u0: f64
@@ -68,7 +68,7 @@ pub fn Ground.makeup_at(g: Ground, p: Uv) -> Makeup {
     let i = ((p.u - g.u0) / g.step + 0.5).floor()
     let j = ((p.v - g.v0) / g.step + 0.5).floor()
     if i < 0.0 || j < 0.0 || i >= g.nu.to_f64() || j >= g.nv.to_f64() {
-        return Makeup { reef: 0.0, barren: 0.0, fill: 0.0 }
+        return Makeup { reef: 0.0, barren: 0.0, fill: 0.0, mud: 0.0 }
     }
     g.makeup[j.to_u64() * g.nu + i.to_u64()]
 }

@@ -1,0 +1,121 @@
+/// The slough's tide. One clock everyone shares turns it: slack water, then the ebb out to sea, slack
+/// again, then the flood coming in. A dive that starts with nobody in the water starts at slack, and a
+/// buddy who comes later drops into whatever is running. The tide clears and clouds the water, and swings
+/// the Tide Gate, whose rules are in tide_gate.blood.
+///
+/// To ask what it is doing: `d.tide.now(d.clock)` says which tide runs and how long it has left, and
+/// `d.stream(p, d.clock)` how fast the water moves at a point.
+namespace rules
+
+/// Seconds each part of the turn lasts, in order from the start of a dive.
+const SLACK_LASTS: f64 = 20.0
+const EBB_RUNS: f64 = 60.0
+const FLOOD_RUNS: f64 = 50.0
+pub const TIDE_TURN: f64 = 150.0
+/// How fast the channel runs at the height of each, in metres a second.
+pub const EBB_SPEED: f64 = 1.2
+pub const FLOOD_SPEED: f64 = 0.8
+/// Seconds a tide takes to build, and to die away.
+const BUILDS: f64 = 6.0
+/// The share of the channel's current that runs over the flats.
+const OVER_FLATS: f64 = 0.3333333333333333
+/// The share of the open sea's swell that comes this far in.
+const SHELTERED: f64 = 0.25
+/// How far past a pit's rim the current is back to full.
+const RIM: f64 = 0.8
+
+@derive(Copy, Eq) pub enum Run { Slack, Ebb, Flood }
+
+/// What the tide is doing: which part of its turn it is in, and the seconds since that began and until it ends.
+@derive(Copy) pub struct Now { pub run: Run, pub gone: f64, pub left: f64 }
+
+/// A zone's tide. A zone without one has the still kind.
+@derive(Copy) pub struct Tide {
+    pub here: bool
+    /// The dive's clock when its first slack began.
+    pub began: f64 = 0.0
+    /// How far the Tide Gate's wheel has lifted the flap, 0 to 1.
+    pub lift: f64 = 0.0
+}
+
+fn Place.water_turns(p: Place) -> Tide { Tide { here: p.tidal } }
+
+/// Seconds into its turn, `clock` seconds into the dive.
+fn Tide.phase(t: Tide, clock: f64) -> f64 {
+    let since = clock - t.began
+    since - (since / TIDE_TURN).floor() * TIDE_TURN
+}
+
+pub fn Tide.now(t: Tide, clock: f64) -> Now {
+    if !t.here { return Now { run: .Slack, gone: 0.0, left: TIDE_TURN } }
+    let gone = t.phase(clock)
+    for (run, long) in [(Run.Slack, SLACK_LASTS), (Run.Ebb, EBB_RUNS), (Run.Slack, SLACK_LASTS)] {
+        if gone < long { return Now { run, gone, left: long - gone } }
+        gone -= long
+    }
+    Now { run: .Flood, gone, left: FLOOD_RUNS - gone }
+}
+
+/// Seconds until the ebb next begins, or 0 while it runs.
+pub fn Tide.ebbs_in(t: Tide, clock: f64) -> f64 {
+    let at = t.phase(clock)
+    if at < SLACK_LASTS { SLACK_LASTS - at } else if at < SLACK_LASTS + EBB_RUNS { 0.0 } else { TIDE_TURN - at + SLACK_LASTS }
+}
+
+/// How fast the channel runs out to sea, in metres a second. It is below 0 on the flood.
+pub fn Tide.speed(t: Tide, clock: f64) -> f64 {
+    let now = t.now(clock)
+    let built = smooth(0.0, BUILDS, now.gone) * smooth(0.0, BUILDS, now.left)
+    match now.run { .Slack => 0.0, .Ebb => EBB_SPEED * built, .Flood => -FLOOD_SPEED * built }
+}
+
+/// How murky the water is, from 0 at its clearest on the flood to 1 on the ebb. It changes over a few seconds.
+pub fn Tide.murk(t: Tide, clock: f64) -> f64 {
+    let at = t.phase(clock)
+    let ebb_ends = SLACK_LASTS + EBB_RUNS
+    let flood = ebb_ends + SLACK_LASTS
+    if at < SLACK_LASTS { 0.35 * smooth(0.0, SLACK_LASTS, at) }
+    else if at < ebb_ends { 0.35 + 0.65 * smooth(0.0, 10.0, at - SLACK_LASTS) }
+    else if at < flood { 1.0 - 0.65 * smooth(0.0, SLACK_LASTS, at - ebb_ends) }
+    else { 0.35 * smooth(10.0, 0.0, at - flood) }
+}
+
+/// Which way the ebb runs at a map point, and the share of the channel's speed it has there: all of it in
+/// the channel, a third over the flats, and none in a feeding pit. The Tide Gate's tunnel runs faster.
+pub fn ebb_at(p: Uv) -> (Uv, f64) {
+    let way = uv(0.0, 0.0)
+    let near: f64 = 1.0e9
+    for i in 1..CHANNEL.len() {
+        let (a, b) = (CHANNEL[i - 1], CHANNEL[i])
+        let d = segment_distance(p, a, b)
+        near = std.f64.min(near, d)
+        // Every reach of the channel has a say, the nearest far the most, so the current bends smoothly.
+        let say = 1.0 / ((d * d + 6.0) * (d * d + 6.0) * hyp2(b.u - a.u, b.v - a.v))
+        way = uv(way.u + (b.u - a.u) * say, way.v + (b.v - a.v) * say)
+    }
+    let share = OVER_FLATS + (1.0 - OVER_FLATS) * smooth(FLATS_FROM, CHANNEL_HALF, near)
+    for pit in PITS { share *= smooth(pit.r, pit.r + RIM, hyp2(p.u - pit.at.u, p.v - pit.at.v)) }
+    let long = hyp2(way.u, way.v)
+    (uv(way.u / long, way.v / long), share * tunnel_rush(p))
+}
+
+/// The tide's own velocity at `p`, `clock` seconds into the dive: nothing in a pit.
+pub fn Tide.push(t: Tide, p: P3, clock: f64) -> P3 {
+    let speed = t.speed(clock)
+    if speed == 0.0 { return P3.ZERO }
+    let at = to_map(p.x, p.z)
+    let (way, share) = ebb_at(at)
+    let run = speed * share * t.held_back(at, clock)
+    uv(way.u * run, way.v * run).at_height(0.0)
+}
+
+/// What this zone adds to the swell at `p`: the Surge Gate's surge, or the tide and the slough's shelter from the swell.
+pub fn Dive.stream(d: Dive, p: P3, clock: f64) -> P3 {
+    if !d.tide.here { return d.gate.surge(p, clock) }
+    d.tide.push(p, clock).less(swell(p, clock).times(1.0 - SHELTERED))
+}
+
+/// Starts the tide at slack if seat `i` goes in with nobody else in the water.
+fn Dive.wait_for_slack(mut d: Dive, i: u64) {
+    if !d.divers[1 - i].swimming() { d.tide = Tide { here: d.tide.here, began: d.clock } }
+}

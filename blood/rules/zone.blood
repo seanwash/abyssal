@@ -7,7 +7,7 @@ const STEP: f64 = 0.5
 const RAMP: f64 = 3.5
 const TURN: f64 = 6.283185307179586
 
-@derive(Copy, Eq) enum Layer { Reef, Barren, Fill }
+@derive(Copy, Eq) enum Layer { Reef, Barren, Fill, Mud }
 @derive(Copy) struct Shape { at: Uv, ru: f64, rv: f64 }
 @derive(Copy) struct Mound { shape: Shape, h: f64, layer: Layer }
 @derive(Copy) struct Ridge { a: Uv, b: Uv, half: f64, top: f64 }
@@ -29,6 +29,8 @@ struct Plan {
     clearings: Vec<Clearing>
     /// Rock grazed bare of weed.
     grazed: Vec<Shape>
+    /// How much of the usual rise and fall the open floor has.
+    rolls: f64 = 1.0
 }
 
 fn shape(u: f64, v: f64, ru: f64, rv: f64) -> Shape { Shape { at: uv(u, v), ru, rv } }
@@ -67,13 +69,14 @@ fn crevice_depth(p: Uv, c: Crevice) -> f64 {
     c.depth * (1.0 - k * k * (3.0 - 2.0 * k)) * (1.0 - r * r * (3.0 - 2.0 * r))
 }
 
-@derive(Copy) struct Sample { h: f64, reef: f64, barren: f64, fill: f64 }
+@derive(Copy) struct Sample { h: f64, reef: f64, barren: f64, fill: f64, mud: f64 = 0.0 }
 
 fn Sample.cover(mut s: Sample, layer: Layer, k: f64) {
     match layer {
         .Reef => s.reef = std.f64.max(s.reef, k)
         .Barren => s.barren = std.f64.max(s.barren, k)
         .Fill => s.fill = std.f64.max(s.fill, k)
+        .Mud => s.mud = std.f64.max(s.mud, k)
     }
 }
 
@@ -82,8 +85,8 @@ fn sample_ground(pl: Plan, p: Uv, bed: f64) -> Sample {
     let u = p.u
     let v = p.v
     let s = Sample { h: bed, reef: 0.0, barren: 0.0, fill: 0.0 }
-    s.h += (fbm(u * 0.08, v * 0.08, 4, 11) - 0.5) * 1.6
-    s.h += std.f64.sin(u * 0.9 + std.f64.sin(v * 0.35) * 1.6) * 0.06
+    s.h += (fbm(u * 0.08, v * 0.08, 4, 11) - 0.5) * 1.6 * pl.rolls
+    s.h += std.f64.sin(u * 0.9 + std.f64.sin(v * 0.35) * 1.6) * 0.06 * pl.rolls
     let ragged = (fbm(u * 0.3, v * 0.3, 2, 5) - 0.5) * 0.5
     for m in pl.mounds {
         let d = hyp2((u - m.shape.at.u) / m.shape.ru, (v - m.shape.at.v) / m.shape.rv)
@@ -134,7 +137,7 @@ fn build_ground(pl: Plan, bed: (Uv) -> f64) -> Ground {
             let at = uv(u0 + i.to_f64() * STEP, v0 + j.to_f64() * STEP)
             let s = sample_ground(pl, at, bed(at))
             height.push(s.h.to_f32())
-            makeup.push(Makeup { reef: share(s.reef), barren: share(s.barren), fill: share(s.fill) })
+            makeup.push(Makeup { reef: share(s.reef), barren: share(s.barren), fill: share(s.fill), mud: share(s.mud) })
         }
     }
     Ground { u0, v0, step: STEP, nu, nv, height, makeup }

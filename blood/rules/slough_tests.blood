@@ -1,0 +1,170 @@
+/// What the slough's tide and its gate promise the divers.
+namespace rules
+
+/// A dive in the slough `since` seconds after a slack began, with diver 0 at `at`, `y` high.
+fn in_slough(reef: Reef, since: f64, at: Uv, y: f64) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    d.clock = since
+    d.divers[0].here = true
+    d.divers[0].body = Body { at: at.at_height(y), vel: P3.ZERO, yaw: 0.0 }
+    d
+}
+
+fn Dive.map_of(d: Dive, i: u64) -> Uv { to_map(d.divers[i].body.at.x, d.divers[i].body.at.z) }
+
+/// The keys to swim flat out to `to` at height `y`.
+fn Dive.steers_for(d: Dive, i: u64, to: Uv, y: f64) -> Stroke {
+    let way = to.at_height(y).less(d.divers[i].body.at)
+    let far = std.f64.max(1.0, hyp2(way.x, way.z))
+    Stroke { x: way.x / far, y: std.f64.clamp(way.y, -1.0, 1.0), z: way.z / far }
+}
+
+/// Seconds a lone diver takes to swim from `from` along `path`, `y` high, setting out `since` seconds after a
+/// slack began, or `most` if they do not get there.
+fn swim_out(reef: Reef, since: f64, from: Uv, path: [Uv], y: f64, most: f64) -> f64 {
+    let d = in_slough(reef, since, from, y)
+    let next: u64 = 0
+    let took: f64 = 0.0
+    while took < most {
+        let at = d.map_of(0)
+        if hyp2(path[next].u - at.u, path[next].v - at.v) < 1.0 { next += 1 }
+        if next == path.len() { return took }
+        d.divers[0].air = AIR_MAX
+        d.tick(reef, [d.steers_for(0, path[next], y), Stroke {}])
+        took += DT
+    }
+    most
+}
+
+test "the tide turns from slack to ebb to slack to flood, and the ebb is never more than seventy seconds off once it ends" {
+    let t = Tide { here: true, began: 40.0 }
+    for (at, run, left) in [(0.0f64, Run.Slack, 20.0f64), (19.0, Run.Slack, 1.0), (21.0, Run.Ebb, 59.0), (81.0, Run.Slack, 19.0), (101.0, Run.Flood, 49.0), (149.0, Run.Flood, 1.0), (151.0, Run.Slack, 19.0)] {
+        let now = t.now(40.0 + at)
+        assert now.run == run && (now.left - left).abs() < 1.0e-6
+    }
+    assert (t.ebbs_in(140.0) - 70.0).abs() < 1.0e-6 && t.ebbs_in(40.0 + 50.0) == 0.0
+    assert t.speed(40.0 + 50.0) == 1.2 && t.speed(40.0 + 125.0) == -0.8 && t.speed(40.0 + 10.0) == 0.0
+    assert t.murk(40.0 + 60.0) == 1.0 && t.murk(40.0 + 130.0) == 0.0
+}
+
+test "a diver who lets go rides the ebb out to sea in the channel, and a third as fast over the flats" {
+    let reef = Zone.ElkhornSlough.reef()
+    let gone: Vec<f64> = []
+    for (at, y) in [(uv(126.0, 8.0), -4.0f64), (uv(44.0, 24.0), -3.0f64)] {
+        let d = in_slough(reef, 40.0, at, y)
+        for _i in 0..300 { d.tick(reef, [Stroke {}, Stroke {}]) }
+        let now = d.map_of(0)
+        gone.push(hyp2(now.u - at.u, now.v - at.v))
+        assert now.u < at.u
+    }
+    assert gone[0] > 9.0 && gone[0] < 13.5
+    assert gone[1] > 2.4 && gone[1] < 5.0
+    let d = in_slough(reef, 115.0, uv(126.0, 8.0), -4.0)
+    for _i in 0..300 { d.tick(reef, [Stroke {}, Stroke {}]) }
+    assert d.map_of(0).u > 131.0
+}
+
+test "a diver who lets go in a feeding pit stays in it through a whole turn of the tide" {
+    let reef = Zone.ElkhornSlough.reef()
+    for pit in PITS {
+        let d = in_slough(reef, 0.0, pit.at, FLATS_BED - 0.2)
+        for _i in 0..(TIDE_TURN / DT).to_u64() {
+            d.divers[0].air = AIR_MAX
+            d.tick(reef, [Stroke {}, Stroke {}])
+            let at = d.map_of(0)
+            assert hyp2(at.u - pit.at.u, at.v - pit.at.v) < pit.r
+        }
+        assert ebb_at(pit.at).1 == 0.0
+    }
+}
+
+test "a dive nobody is in starts at slack, and a buddy drops into the tide that is running" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = Dive.new(reef, Log.new())
+    d.clock = 77.0
+    d.join(reef, 0)
+    assert d.tide.now(d.clock).run == Run.Slack && d.tide.now(d.clock).gone == 0.0
+    d.clock = 120.0
+    d.join(reef, 1)
+    assert d.tide.now(d.clock).run == Run.Ebb
+}
+
+test "the channel can be swum end to end in any tide, both ways, by a diver alone" {
+    let reef = Zone.ElkhornSlough.reef()
+    let out: Vec<Uv> = [p for p in CHANNEL if p.u < 160.0 && p.u > -60.0]
+    let back = out.clone()
+    back.reverse()
+    for k in 0..5 {
+        let since = k.to_f64() * 30.0 + 5.0
+        assert swim_out(reef, since, uv(159.0, 1.0), out, -4.3, 190.0) < 185.0
+        assert swim_out(reef, since, uv(-52.0, 4.0), back, -4.3, 220.0) < 215.0
+    }
+}
+
+test "the shut flap stops a diver on either side, and the ebb lets them through" {
+    let reef = Zone.ElkhornSlough.reef()
+    let (inland, seaward) = (uv(-16.0, 0.0), uv(-34.0, 0.0))
+    for y in [-1.0f64, -4.0, -6.0] {
+        assert swim_out(reef, 105.0, inland, [seaward], y, 40.0) == 40.0
+        assert swim_out(reef, 105.0, seaward, [inland], y, 40.0) == 40.0
+    }
+    assert swim_out(reef, 105.0, inland, [seaward], -4.3, 90.0) < 75.0
+    assert swim_out(reef, 40.0, inland, [seaward], -4.3, 20.0) < 8.0
+    // Over the wall, or off to one side of the tunnel, there is no way.
+    assert swim_out(reef, 40.0, inland, [uv(-34.0, 0.0)], -1.0, 15.0) == 15.0
+    assert swim_out(reef, 40.0, uv(-16.0, 5.0), [uv(-34.0, 5.0)], -4.0, 15.0) == 15.0
+}
+
+test "a diver who holds the wheel lifts the flap for their buddy on the flood, and letting go drops it" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = in_slough(reef, 105.0, uv(-16.0, 0.0), -4.0)
+    d.divers[1].here = true
+    d.divers[1].body.at = flap_wheel_at(reef).plus(uv(0.0, -0.8).at_height(0.0))
+    let steps: u64 = 0
+    while d.map_of(0).u > -33.0 && steps < 600 {
+        for i in 0u64..2 { d.divers[i].air = AIR_MAX }
+        d.tick(reef, [d.steers_for(0, uv(-34.0, 0.0), -4.3), Stroke { act: true }])
+        steps += 1
+    }
+    assert steps < 400 && d.tide.lift == 1.0
+    for _i in 0..45 { d.tick(reef, [Stroke {}, Stroke {}]) }
+    assert d.tide.flap(d.clock) == 0.0
+}
+
+test "a diver holds a rung by the gate against the ebb" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = in_slough(reef, 15.0, uv(RUNGS[0].u + 0.9, RUNGS[0].v), -4.0)
+    assert d.target(0) is .Rung { .. }
+    for _i in 0..600 { d.tick(reef, [Stroke { act: true }, Stroke {}]) }
+    let at = d.map_of(0)
+    assert hyp2(at.u - RUNGS[0].u, at.v - RUNGS[0].v) < RUNG_REACH && d.tide.speed(d.clock) == EBB_SPEED
+}
+
+test "a zone keeps its tide while the party is elsewhere, and a browser is told of it" {
+    let reef = Reef.cannery_row()
+    let slough = Zone.ElkhornSlough.reef()
+    let d = both_ashore(reef)
+    assert !d.tide.here && d.stream(uv(0.0, 0.0).at_height(-4.0), 50.0).length() == 0.0
+    d.travel(slough)
+    assert d.tide.here
+    d.tide.began = d.clock - 33.0
+    d.tide.lift = 0.5
+    let seen = Dive.new(slough, Log.new())
+    assert seen.read(d.write(0, 1, false)).is_some()
+    assert seen.tide.lift == 0.5 && seen.tide.now(seen.clock).run == Run.Ebb
+    d.travel(reef)
+    assert !d.tide.here
+    d.travel(slough)
+    assert d.tide.here && d.tide.lift == 0.5
+}
+
+test "every find and every place gear turns up in the slough lies in water a diver can reach" {
+    let reef = Zone.ElkhornSlough.reef()
+    let place = slough_place()
+    let spots = [s.at for s in place.spots]
+    for at in place.tide { spots.push(at) }
+    for at in spots {
+        let floor = reef.floor_at(at)
+        assert floor.y < -2.5 && !in_dike(at.u, 0.5)
+    }
+}

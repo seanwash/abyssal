@@ -204,6 +204,8 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
     d.drone.write(mut p)
     p.byte(d.line.to_u8())
     p.num(d.gate.open)
+    p.num(d.tide.began)
+    p.num(d.tide.lift)
     p.byte(d.haul.len().to_u8())
     for l in d.haul { p.loot(l) }
     p.byte(d.events.len().to_u8())
@@ -269,6 +271,8 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
     d.drone = read_drone(mut r)?
     d.line = r.u8()?.to_u64()
     d.gate.open = read_num(mut r)?
+    d.tide.began = read_num(mut r)?
+    d.tide.lift = read_num(mut r)?
     if r.u8()?.to_u64() != d.haul.len() { return .None }
     for l in mut d.haul { read_loot(mut r, mut l)? }
     // The server's note of this is not sent, so a browser keeps its own for the caption.

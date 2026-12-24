@@ -35,7 +35,7 @@ test "another zone opens only once page one is worked out, and the trial reef on
     d.choose(reef, 0, .Travel { zone: .Trial })
     assert d.shelf(0).zones.len() == 1 && d.leaves_for().is_none()
     let open = both_ashore(reef)
-    assert open.shelf(0).zones == [Zone.CanneryRow, Zone.Trial]
+    assert open.shelf(0).zones == [Zone.CanneryRow, Zone.Trial, Zone.ElkhornSlough]
     open.log.trial = false
     assert open.shelf(0).zones == [Zone.CanneryRow]
 }
@@ -123,7 +123,7 @@ test "a browser is told the zone before the rest, and reads both" {
     let seen = Dive.new(reef, Log.new())
     let told = seen.read(d.write(1, 7, true))
     assert told is .Some(t) && t.seat == 1 && t.used == 7
-    if told is .Some(t) { if t.shelf is .Some(s) { assert s.zones.len() == 2 && s.heading[1] == .Some(Zone.Trial) && s.heading[0].is_none() } }
+    if told is .Some(t) { if t.shelf is .Some(s) { assert s.zones.len() == 3 && s.heading[1] == .Some(Zone.Trial) && s.heading[0].is_none() } }
     d.travel(trial)
     let bytes = d.write(1, 8, false)
     assert zone_of(bytes) == .Some(Zone.Trial) && seen.read(bytes).is_none()
