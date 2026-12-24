@@ -4,8 +4,7 @@
 /// on the mud shows how far the blow will run. Chipped white bands on its legs mark how high. Its rules are in `rules/hammer.blood`.
 namespace client
 
-/// Metres its blows carry, and its other noises.
-const POUNDS: f64 = 75.0
+/// Metres its other noises carry. How far its blows do is its zone's to say.
 const WHINES: f64 = 20.0
 const LAMPS: u64 = 12
 /// Seconds the bank of silt a blow sends out is seen.
@@ -166,7 +165,7 @@ fn Game.hear_hammer(mut g: Game, e: rules.Event) needs { Speaker } {
     match e {
         .Hammered { hammer } => {
             let m = g.dive.hammers[hammer]
-            let (loud, side) = g.heard(m.foot, POUNDS)
+            let (loud, side) = g.heard(m.foot, g.dive.place.hammers[hammer].carries)
             if g.dive.divers[g.me].aboard { loud = 0.0 }
             Speaker.play(g.hammers.thud, loud * 0.6, 1.0, side)
             if m.gone() > 0 { Speaker.play(g.hammers.jangle, loud * loud, 1.06 - m.gone().to_f32() * 0.07, side) }
@@ -199,6 +198,21 @@ fn Game.hear_hammer(mut g: Game, e: rules.Event) needs { Speaker } {
         .BoltsFound { hammer, by } => {
             g.hammers.all[hammer].found = 1.0
             g.hud.tell(if by == g.me { "Your ping finds two bolts half loose." } else { "Your buddy’s ping finds two bolts half loose." }, PAPER, 3.0)
+        }
+        .Shaken { .. } => {
+            let at = to_v3(g.dive.drone.body.at)
+            let (loud, side) = g.heard(g.dive.drone.body.at, HUMS)
+            Speaker.play(g.machine.clang, loud * HULL_GAIN * 0.8, 1.3, side)
+            g.machine.hit = 0.8
+            g.machine.scatter(at, 14, 3.0, EMBER)
+            if g.dive.drone.body.at.dist(g.dive.divers[g.me].body.at) < SPOKEN { g.hud.tell("The blow shakes the drone’s plating open.", PAPER, 3.0) }
+        }
+        .Jarred { hammer } => {
+            let m = g.dive.hammers[hammer]
+            let (loud, side) = g.heard(m.foot, WHINES)
+            Speaker.play(g.hammers.clank, loud * 0.7, 0.8, side)
+            g.hammers.all[hammer].jar = 1.0
+            if m.foot.dist(g.dive.divers[g.me].body.at) < SPOKEN { g.hud.tell("The drone’s shock jars the hammer’s bolts looser.", PAPER, 3.0) }
         }
         .SongBroken { beast } => {
             // A pair shares the calm, so one in a farther pit than any blow reaches is told as well.

@@ -1,0 +1,58 @@
+/// What the machines under the Highway 1 Bridge do to each other.
+namespace rules
+
+/// A dive under the bridge, with diver 0 `off` metres west of the hammer and the drone `away` metres east of it, each
+/// that much over its foot. The hammer is about to strike.
+fn under_bridge(reef: Reef, off: f64, y: f64, away: f64, high: f64) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    let foot = d.hammers[1].foot
+    d.divers[0].here = true
+    d.divers[0].body.at = foot.plus(uv(-off, 0.0).at_height(y))
+    d.drone.body.at = foot.plus(uv(away, 0.0).at_height(high))
+    d.hammers[1].weight = .Climb { up: 0.97 }
+    d
+}
+
+test "a blow shakes open the plating of a drone low beside the hammer, even one about to let its shock go" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (away, high, opens) in [(2.0f64, 2.6f64, true), (4.6, 1.5, true), (2.0, 4.2, false), (6.5, 1.5, false)] {
+        let d = under_bridge(reef, 7.5, 3.0, away, high)
+        d.drone.doing = .Charge { ready: 0.1, rate: 0.7, again: false }
+        assert !d.drone.gapes()
+        let told = false
+        for _i in 0..24 {
+            d.fight(reef, DT)
+            if d.events.any({ e => e is .Shaken { hammer: 1 } }) { told = true }
+        }
+        assert d.drone.gapes() == opens && told == opens
+    }
+}
+
+test "a shock let go beside the hammer loosens the bolts near it, and one farther off does not" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (away, loosens) in [(1.2f64, true), (6.0, false)] {
+        let d = under_bridge(reef, 7.5, 3.0, away, 1.0)
+        d.shock()
+        let loose = [b for b in d.hammers[1].bolts if b > 0.0].len()
+        assert (loose > 0) == loosens && loose < BOLTS
+        assert d.hammers[0].bolts == [0.0, 0.0, 0.0, 0.0]
+    }
+}
+
+test "the bridge's drone keeps down by the hammer, and lets a diver go who leaves the bridge" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = under_bridge(reef, 4.0, 5.4, 4.0, 2.0)
+    d.hammers[1].weight = .Down
+    let top: f64 = -9.0
+    for _i in 0..300 {
+        d.divers[0].air = AIR_MAX
+        d.fight(reef, DT)
+        top = std.f64.max(top, d.drone.body.at.y)
+    }
+    assert top < -3.0
+    d.divers[0].body.at = uv(-150.0, 58.0).at_height(-4.0)
+    d.drone.body.at = uv(-145.0, 58.0).at_height(-4.0)
+    d.drone.doing = .Hunt { lost: 0.0 }
+    for _i in 0..120 { d.fight(reef, DT) }
+    assert d.drone.doing is .Patrol
+}
