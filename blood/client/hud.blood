@@ -200,7 +200,7 @@ fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
     let b = d.beasts[near.beast]
     if d.target(me) is rules.Target.Calm {
         if b.busy() { return (kit_act(d, me) ?? near.words.busy.clone(), true) }
-        if b.song.replying() { return ("Listen: it is singing back to you", true) }
+        if b.song.replying() { return ("Listen: it is singing back to you", false) }
         if near.learned { return ("Play its song back with [Space]", false) }
         return (if b.notes()[b.song.answered].beat == rules.Beat.Long { "Hold [Space] until the bar fills" } else { "Tap [Space] for the dot" }, false)
     }
