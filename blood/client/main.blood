@@ -311,7 +311,7 @@ fn Game.spoken_to(g: Game) -> Option<u64> {
 }
 
 /// How many notes of animal `i`'s song are given back, with those you have played that the server has
-/// yet to judge. Past the end of the song it counts on into the next round.
+/// yet to judge.
 fn Game.given(g: Game, i: u64) -> u64 {
     let b = g.dive.beasts[i]
     let at = b.song.answered
@@ -338,7 +338,15 @@ fn Game.strike(mut g: Game, at: f64) needs { Speaker } {
         return
     }
     let notes = g.dive.beasts[beast].notes()
-    let next = g.given(beast) % notes.len()
+    let given = g.given(beast)
+    let next = given % notes.len()
+    if g.dive.beasts[beast].song.replying() || given >= notes.len() {
+        if !g.taps.waste(at) { return }
+        Speaker.play(g.voices.knock, 0.4, 1.0, 0.0)
+        g.poses[g.me].glow = 0.4
+        g.hud.hushed = 1.0
+        return
+    }
     if !g.taps.press(notes[next].beat, at) { return }
     g.pitch = lift(notes[next].pitch)
     g.touched = next
@@ -404,7 +412,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             .Sung { beast, by } => {
                 g.creatures[beast].health.gold = 1.0
                 if !g.dive.beasts[beast].calm {
-                    Speaker.play(g.voices.settled, 0.9, 1.0, 0.0)
+                    Speaker.play(g.voices.settled, 0.6, 1.0, 0.0)
                     g.hud.tell(words_of(g.dive.beasts[beast]).sung, PAPER, 3.0)
                 }
             }
@@ -681,8 +689,9 @@ fn Game.score(g: Game, i: u64) -> Singing {
     let given = g.given(i)
     Singing {
         beast: i
-        // A finished song stays gold for a moment, or until the next begins.
-        answered: if given == 0 && g.taps.growing() == 0.0 && g.creatures[i].health.gold > 0.55 { notes.len() } else if given > notes.len() { given - notes.len() } else { given }
+        // A finished song stays gold while the animal sings it back.
+        answered: if b.song.replying() { notes.len() } else { std.num.min(given, notes.len()) }
+        replying: b.song.replying()
         pulse: b.song.pulse(notes)
         growing: g.taps.growing()
         touched: g.touched

@@ -132,7 +132,7 @@ fn Dive.ping(mut d: Dive, by: u64) {
         // The song's last note is still the diver's to play, so an echo never calms an animal for good.
         b.meter = std.f64.max(b.meter, std.f64.min(0.99, b.meter + (known - b.song.answered).to_f64() * RIGHT * b.share(by)))
         b.song.answered = known
-        b.song.listening = LISTENS
+        b.song.listening = std.f64.max(b.song.listening, LISTENS)
         d.beasts[i] = b
         d.events.push(Event.Echoed { beast: i, by })
     }

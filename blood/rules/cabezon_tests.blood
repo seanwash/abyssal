@@ -88,6 +88,8 @@ test "three of its songs calm it, and a browser reads the same animal the server
         assert far.beasts[CAB].hidden() == d.beasts[CAB].hidden()
         assert far.beasts[CAB].busy() == d.beasts[CAB].busy()
         assert (far.beasts[CAB].meter - d.beasts[CAB].meter).abs() < 0.0001
+        // It hears no more until it has sung the song back.
+        let _ = d.cross(reef, 0.0, REPLIES)
     }
     assert d.beasts[CAB].calm
 }

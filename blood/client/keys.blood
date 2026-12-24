@@ -65,6 +65,13 @@ pub fn Taps.press(mut t: Taps, wants: rules.Beat, at: f64) -> bool {
     true
 }
 
+/// The action key went down where a press can be no note. Nothing comes of it, however long it lasts.
+pub fn Taps.waste(mut t: Taps, at: f64) -> bool {
+    if !t.press(rules.Beat.Rest, at) { return false }
+    t.decided = true
+    true
+}
+
 /// The action key came up. Going by the clock and not by frames, a slow frame never makes a hold of a tap.
 pub fn Taps.lift(mut t: Taps, at: f64) {
     if !t.open { return }
