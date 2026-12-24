@@ -20,6 +20,10 @@ const REST: f64 = 1.4
 const SONG: f64 = 0.34
 const RIGHT: f64 = 0.03
 const WRONG: f64 = 0.03
+/// Slips a diver may make in a song at that cost or none, and what each wrong note after them costs.
+/// Letting the animal sing clears them, so only pressing on without listening is dear.
+const SLIPS: u64 = 3
+const FRAYS: f64 = 0.20
 /// Seconds after a note that the animal waits for the next before it sings again.
 const LISTENS: f64 = 2.2
 
@@ -43,11 +47,19 @@ const LATE: f64 = 0.15
     players: [bool; 2] = [false, false]
     /// Whether a note has been let by, or was wrong, since the last right one.
     let_by: bool = false
+    /// Each diver's notes that were wrong or let by since it last sang or was finished.
+    slips: [u64; 2] = [0, 0]
 }
 
-/// Whether `beat`, which is not the note it wants, is only the last note once more.
-fn Song.runs_on(s: Song, notes: [Note], beat: Beat) -> bool {
-    !s.let_by && s.answered > 0 && notes[s.answered - 1].beat == beat && s.listening > LISTENS - RUNS_ON
+/// Counts one more wrong note by diver `by`. Returns the calm it costs.
+fn Song.slip(mut s: Song, by: u64) -> f64 {
+    s.slips[by] += 1
+    if s.slips[by] > SLIPS { FRAYS } else { WRONG }
+}
+
+/// Whether `beat` from diver `by`, which is not the note it wants, is only the last note once more.
+fn Song.runs_on(s: Song, notes: [Note], by: u64, beat: Beat) -> bool {
+    !s.let_by && s.slips[by] < SLIPS && s.answered > 0 && notes[s.answered - 1].beat == beat && s.listening > LISTENS - RUNS_ON
 }
 
 fn length(n: Note) -> f64 { if n.beat == Beat.Long { LONG } else { SHORT } }
@@ -74,7 +86,10 @@ fn Song.step(mut s: Song, notes: [Note], quiet: bool, dt: f64) {
     }
     if s.listening > 0.0 {
         s.listening -= dt
-        if s.listening <= 0.0 { s.sung = -0.1 }
+        if s.listening <= 0.0 {
+            s.sung = -0.1
+            s.slips = [0, 0]
+        }
         return
     }
     let round = REST

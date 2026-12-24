@@ -86,6 +86,28 @@ test "one tap too many before a hold costs nothing, a second does, and a late on
     }
 }
 
+/// The calm animal `i` loses as diver `by` holds where its song begins with a tap.
+fn Dive.cost_of_wrong(mut d: Dive, i: u64, by: u64) -> f64 {
+    d.beasts[i].meter = 0.5
+    d.answer(i, by, .Long)
+    0.5 - d.beasts[i].meter
+}
+
+test "wrong notes cost more once a diver keeps making them, until the animal sings again" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let i = d.sealion_at()
+    let odd = d.cost_of_wrong(i, 0)
+    assert odd > 0.0
+    for _more in 0..2 { assert d.cost_of_wrong(i, 0) == odd }
+    assert d.cost_of_wrong(i, 0) > odd * 2.0
+    // A buddy's slips are their own.
+    assert d.cost_of_wrong(i, 1) == odd
+    d.beasts[i].mind = .Sealion(.Rest { left: 60.0 })
+    d.wait_beside(reef, LISTENS + 0.1)
+    assert d.cost_of_wrong(i, 0) == odd
+}
+
 test "a seizure winds a diver right beside the sea lion once, and no one farther off" {
     let reef = Reef.cannery_row()
     let d = evening(reef)

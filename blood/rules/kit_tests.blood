@@ -35,6 +35,7 @@ fn Dive.provoke(mut d: Dive) {
     d.divers[0].body.at = at
     d.beasts[0].prey = .Some(0u64)
     d.beasts[0].mind = .Lingcod(.Coil { left: 0.4, whole: COIL, aim: at })
+    d.beasts[0].roused = EARS
 }
 
 /// Whether diver `i` is bitten within `seconds`, staying where they are.
@@ -262,15 +263,17 @@ test "a ping finds the hidden cabezon before a diver is near enough to be struck
     assert d.cross(reef, 0.0, 3.0) == 0
 }
 
-/// Waits for the cabezon to rear, or to dash if `dashing`, taps diver 0's key, and returns the bites that land.
+/// Waits for the cabezon to rear so far that it hears nothing, or to dash if `dashing`, taps diver 0's key, and returns the bites that land.
 fn Dive.tap_at_strike(mut d: Dive, reef: Reef, dashing: bool) -> u64 {
     for _i in 0..600 {
-        if d.beasts[CAB].mind is .Cabezon(c) { if if dashing { c.doing is .Strike { .. } } else { c.busy() } { break } }
+        if d.beasts[CAB].mind is .Cabezon(c) { if if dashing { c.doing is .Strike { .. } } else { d.beasts[CAB].deaf() } { break } }
         let _ = d.cross(reef, 0.0, DT)
     }
     // The diver's own browser offers the press only when it would work.
     let seen = evening(reef)
     assert seen.read(d.write(0, 0, false)).is_some()
+    // That browser has watched it rear from the start.
+    seen.beasts[CAB].roused = d.beasts[CAB].roused
     assert seen.kit_answers(0) == d.kit_answers(0)
     let bites: u64 = 0
     for e in d.tap_key(reef, 0) { if e is .Bite { .. } { bites += 1 } }
@@ -285,6 +288,21 @@ test "nothing turns the cabezon's burst from hiding, and trying keeps the harpoo
         assert d.tap_at_strike(reef, dashing) == 1
         assert d.divers[0].reload == 0.0
         assert d.tap_at_strike(reef, false) == 0
+        assert d.divers[0].reload > 0.0
+    }
+}
+
+test "a press just as an animal winds up plays a note, and the next one uses the kit" {
+    let reef = Reef.cannery_row()
+    for kit in [Kit.Harpoon, Kit.Sonar] {
+        let d = party(reef, kit, .Medic)
+        d.provoke()
+        d.beasts[0].roused = 0.0
+        d.tap_key(reef, 0)
+        assert d.beasts[0].song.answered == 1
+        assert d.divers[0].reload == 0.0
+        d.beasts[0].roused = EARS
+        d.tap_key(reef, 0)
         assert d.divers[0].reload > 0.0
     }
 }
