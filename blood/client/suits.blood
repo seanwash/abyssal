@@ -1,8 +1,57 @@
-/// What divers wear, painted by the dot: `Skin.stuff` from 20 up.
+/// What divers wear, painted by the dot: `Skin.stuff` from 20 up. All of it is old and has been in salt
+/// water for years: neoprene that creases and fades, scratched steel, rubber gone grey at the edges.
 namespace client
 
+const NEOPRENE: f32 = 20.0
+const CORDURA: f32 = 21.0
+const RUBBER: f32 = 22.0
+const STEEL: f32 = 23.0
+const GLASS: f32 = 24.0
+const BLADE: f32 = 25.0
+const WOOD: f32 = 26.0
+
 /// Fills in `m` for stuff number `stuff` at `q` on the body, in metres to the side, up and along, where a
-/// dot on the screen covers `dots` of it. `how` is `Skin.mottle` and `n` which way it faces.
+/// dot on the screen covers `dots` of it. `how` is `Skin.mottle` and `n` which way it faces. Here `how`
+/// only tells one part from another, so that they are not worn alike.
 pub const CLOTHES: str = r#"
-void suit(float stuff, vec3 q, float dots, float how, vec3 n, inout Matter m) {}
+void suit(float stuff, vec3 q, float dots, float how, vec3 n, inout Matter m) {
+  q += how * vec3(7.0, 3.0, 11.0);
+  float broad = noise(q * 9.0), grit = noise(q * 46.0), close = smoothstep(0.012, 0.003, dots);
+  float up = n.y * 0.5 + 0.5;
+  if (stuff < 20.5) {
+    // Neoprene lies smooth in places and in soft slanting rolls in others, dark in the folds and rubbed pale on top.
+    vec3 w = q + (noise(q * 7.0 + 3.0) - 0.5) * vec3(0.0, 0.0, 0.11);
+    float creased = smoothstep(0.34, 0.66, noise(q * vec3(5.0, 5.0, 7.5) + 9.0));
+    float roll = mix(0.55, noise(vec3(w.xy * 9.0, w.z * 21.0)) * 0.7 + noise(vec3(w.xy * 19.0, w.z * 47.0)) * 0.3, 0.25 + 0.75 * creased);
+    float worn = smoothstep(0.52, 0.80, broad * 0.6 + roll * 0.4);
+    m.paint *= mix(0.62, 1.22, smoothstep(0.25, 0.80, roll)) * mix(0.88, 1.08, grit) * mix(0.80, 1.05, up);
+    m.paint = mix(m.paint, vec3(dot(m.paint, vec3(0.35, 0.5, 0.15))) * vec3(1.25, 1.35, 1.30) + 0.010, worn * 0.38);
+    m.high = roll * 0.011; m.gloss = 0.04; m.sheen = 0.05 + 0.08 * roll; m.rim = 0.9;
+  } else if (stuff < 21.5) {
+    float pucker = noise(vec3(q.x * 13.0, q.y * 13.0, q.z * 17.0)), weave = noise(q * 150.0);
+    m.paint *= mix(0.6, 1.3, pucker) * mix(1.0, 0.7 + 0.6 * weave, close);
+    m.high = pucker * 0.010; m.gloss = 0.03; m.sheen = 0.05; m.rim = 0.7;
+  } else if (stuff < 22.5) {
+    m.paint = mix(m.paint * mix(0.75, 1.2, grit), vec3(0.075, 0.085, 0.080), smoothstep(0.62, 0.80, broad * 0.5 + grit * 0.5) * 0.5);
+    m.high = grit * 0.0012; m.gloss = 0.22; m.sheen = 0.16; m.rim = 0.7;
+  } else if (stuff < 23.5) {
+    // Galvanised or painted steel: long scratches, dull patches, and grime where it never gets wiped.
+    float scratch = noise(vec3(q.xy * 70.0, q.z * 6.0)), dull = smoothstep(0.30, 0.72, broad * 0.75 + grit * 0.25);
+    m.paint *= mix(0.66, 1.0, dull) * mix(0.84, 1.12, scratch);
+    m.paint = mix(m.paint, vec3(0.10, 0.075, 0.035), smoothstep(0.66, 0.80, grit * 0.6 + broad * 0.4) * 0.6);
+    m.paint *= mix(0.55, 1.0, smoothstep(0.1, 0.7, up));
+    m.high = dull * 0.0015 + scratch * 0.0010; m.gloss = 0.35 + 0.5 * dull; m.sheen = 0.30 + 0.35 * dull * scratch; m.rim = 0.35;
+  } else if (stuff < 24.5) {
+    m.gloss = 1.4; m.sheen = 1.1; m.rim = 1.6;
+  } else if (stuff < 25.5) {
+    // A fin's blade: ribs along it, scuffed pale, and dark with use toward the edges.
+    float ribs = abs(fract(q.x * 26.0) - 0.5) * 2.0;
+    m.paint *= mix(0.62, 1.12, smoothstep(0.10, 0.45, ribs)) * mix(0.70, 1.15, broad);
+    m.paint = mix(m.paint, vec3(0.05, 0.055, 0.05), smoothstep(0.55, 0.75, grit * 0.5 + broad * 0.5) * 0.45);
+    m.high = ribs * 0.004; m.gloss = 0.14; m.sheen = 0.10; m.rim = 0.8;
+  } else {
+    float grain = noise(vec3(q.xy * 110.0, q.z * 7.0));
+    m.paint *= mix(0.5, 1.3, grain); m.high = grain * 0.001; m.gloss = 0.3; m.sheen = 0.18; m.rim = 0.6;
+  }
+}
 "#
