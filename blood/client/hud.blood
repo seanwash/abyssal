@@ -47,8 +47,9 @@ pub struct Hud {
     /// How much a note just struck, and a press it was too worked up to hear, still show, 1 to 0.
     pub struck: f32
     pub hushed: f32
-    /// How much each diver's last find still shows as it goes in the bag, and a press on one with no room for it.
+    /// How much each diver's last find still shows as it goes in the bag, which it was, and a press on one with no room for it.
     pub pops: [f32; 2]
+    pub popped: [u64; 2]
     pub balked: f32
     /// Whose song is written, whether under its animal, and how far below the animal's middle.
     sung: Option<u64>
@@ -80,6 +81,7 @@ pub fn Hud.open(roman: [u8], italic: [u8], d: rules.Dive) -> Hud needs { Gpu } {
         struck: 0.0
         hushed: 0.0
         pops: [0.0, 0.0]
+        popped: [0, 0]
         balked: 0.0
         sung: .None
         under: false
@@ -178,8 +180,10 @@ fn Hud.plate(mut h: Hud) {
 /// Where the ledger ends, with room to spare.
 const LEDGER: f32 = 326.0
 
-/// One diver's line in the ledger: their number, name and air, with their bag over the air.
-fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, bag: [rules.Thing], y: f32, clock: f32) {
+/// One diver's line in the ledger: their number, name and air, with their bag over the air. What animals and
+/// machines left them follows the bag's own room.
+fn Hud.ledger(mut h: Hud, dive: rules.Dive, i: u64, name: str, y: f32, clock: f32) {
+    let d = dive.divers[i]
     h.left(if i == 0 { "I" } else { "II" }, 30.0, y, Set { size: 16.0, ink: GOLD })
     h.shape(51.0, y - 10.0, 10.0, 10.0, Shape.Diamond, suit_ink(i))
     h.left(name, 68.0, y, Set { size: 16.0, ink: SOFT })
@@ -192,14 +196,22 @@ fn Hud.ledger(mut h: Hud, d: rules.Diver, i: u64, name: str, bag: [rules.Thing],
         h.left("at the station", 134.0, y, Set { size: 16.0, face: Face.Italic, ink: SOFT })
         return
     }
-    for k in 0..d.build.room() {
-        let x = 134.0 + k.to_f32() * 15.0
-        if k < bag.len() {
-            let grow = if k + 1 == bag.len() { h.pops[i] * 9.0 } else { 0.0 }
-            h.shape(x - grow, y - 26.0 - grow, 12.0 + grow * 2.0, 12.0 + grow * 2.0, Shape.Diamond, tag_of(bag[k]).ink)
-        }
-        else { h.shape(x + 2.0, y - 24.0, 8.0, 8.0, Shape.Diamond, PAPER.fade(0.22)) }
+    let room = d.build.room()
+    let won: u64 = 0
+    for l in dive.haul { if l.lot == (rules.Lot.Bagged { by: i }) && l.from.is_some() { won += 1 } }
+    // A great many sit closer, to keep clear of the caption.
+    let apart = std.f32.min(15.0, 172.0 / (room + won).to_f32())
+    let gathered: u64 = 0
+    let next = room
+    for k in 0..dive.haul.len() {
+        let l = dive.haul[k]
+        if l.lot != (rules.Lot.Bagged { by: i }) { continue }
+        let x = 134.0 + (if l.from.is_some() { next.to_f32() * apart + 6.0 } else { gathered.to_f32() * apart })
+        if l.from.is_some() { next += 1 } else { gathered += 1 }
+        let grow = if k == h.popped[i] { h.pops[i] * 9.0 } else { 0.0 }
+        h.shape(x - grow, y - 26.0 - grow, 12.0 + grow * 2.0, 12.0 + grow * 2.0, Shape.Diamond, tag_of(l.thing).ink)
     }
+    for k in gathered..room { h.shape(136.0 + k.to_f32() * apart, y - 24.0, 8.0, 8.0, Shape.Diamond, PAPER.fade(0.22)) }
     let share = std.f64.clamp(d.air / rules.AIR_MAX, 0.0, 1.0).to_f32()
     let low = share < 0.25
     let ink = if low { ALARM.fade(0.68 + 0.32 * std.f32.sin(clock * 7.0)) } else { AIR }
@@ -265,8 +277,7 @@ fn bag_caption(d: rules.Dive, me: u64, find: u64) -> Caption {
     let thing = d.haul[find].thing
     let tag = tag_of(thing)
     let both = d.takes_both(thing)
-    // Either bag will do for what both work loose.
-    let full = d.bag_full(me) && !(both && !d.bag_full(1 - me))
+    let full = !d.fits(me, find)
     let (waits, stuck) = if both { both_act(d, me, find) } else { ("", false) }
     let act = if full { "Your bag is full. Climb out at a station’s line to log it." }
         else if !thing.pry() { "Press [Space] to take it" }
@@ -660,10 +671,10 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     let row = h.h - 32.0
     let other = 1 - r.me
     if d.divers[other].here {
-        h.ledger(d.divers[other], other, "Buddy", d.bag(other), row, clock)
+        h.ledger(d, other, "Buddy", row, clock)
         row -= 38.0
     }
-    h.ledger(me, r.me, "You", d.bag(r.me), row, clock)
+    h.ledger(d, r.me, "You", row, clock)
 
     let placed: Vec<Bounds> = []
     for i in 0..d.beasts.len() {
