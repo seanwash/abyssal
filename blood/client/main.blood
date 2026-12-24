@@ -600,6 +600,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         // Rock is cut away before the drone as it is before an animal.
         beast: if hull.at.dist(me.at) < SPOKEN { drone } else { match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) } }
         ashore: match near { .Some(i) => g.dive.beasts[i].nature().ashore, .None => false }
+        parts: match near { .Some(i) => g.creatures[i].parts_haze(), .None => 0.0 }
         buddy: if g.dive.divers[other].here && !g.dive.divers[other].aboard { .Some(to_v3(bodies[other].at)) } else { .None }
         buddy_lamp: lamps[other]
         mood: g.mood
