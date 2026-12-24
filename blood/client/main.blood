@@ -693,6 +693,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         .Some(i) => .Some(i)
         .None => g.dive.nearest(g.me)
     }
+    g.stage.scenery.meadow.step(movers, g.dive, clock, dt)
     g.stage.forest.step(me.at, movers, g.dive, clock, dt)
     g.stage.forest.lay_out(me.at, camera, movers)
     g.plankton.ring(g.gadgets)

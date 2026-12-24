@@ -1,5 +1,6 @@
 /// Eelgrass. Every blade goes to the graphics card once, when the zone is built, with which way the ebb runs
-/// where it grows and how hard. The card then lays it over with the tide, so a frame sends nothing.
+/// where it grows and how hard. The card then lays it over with the tide. All a frame sends is a short row
+/// of numbers saying who swims through it and what they stirred up behind them.
 namespace client
 
 /// Lengths along a blade, and metres from one place grass may root to the next.
@@ -7,11 +8,33 @@ const LENGTHS: u32 = 5
 const SPACING: f64 = 0.5
 /// How far from a pit's rim the grass grows thick.
 const RING: f64 = 1.3
+/// Seconds the grass takes to stand up again behind a swimmer, the seconds from one stir they leave to the
+/// next, and the most the card is told of. The shader has these three too.
+const SETTLES: f32 = 2.6
+const STIRS_EVERY: f32 = 0.2
+const STIRS: u64 = 30
+/// Cells in the row: how many stirs there are, two swimmers' noses and tails, then two for each stir.
+const CELLS: u64 = 65
 
 pub const GRASS_VS: str = r#"
 layout(location = 0) in vec2 uv;
 layout(location = 8) in vec3 root; layout(location = 9) in vec3 ebb; layout(location = 10) in vec4 leaf;
 out vec3 p, n; out vec2 skin; out float tone;
+uniform highp sampler2D t3;
+vec4 cell(int i) { return texelFetch(t3, ivec2(i, 0), 0); }
+/// How far whoever swims by carries the grass at `at` along with them, `u` of the way up a blade.
+vec2 swept(vec3 at, float u) {
+  vec2 push = vec2(0.0); int count = int(cell(0).x);
+  for (int i = 0; i < count; i++) {
+    vec4 stir = cell(5 + i * 2);
+    // The tips go last, and come back last.
+    float age = stir.w - 0.22 * u, near = 1.0 - smoothstep(0.25, 1.15, length(at - stir.xyz));
+    if (age <= 0.0 || near <= 0.0) continue;
+    float left = max(1.0 - age / 2.6, 0.0);
+    push += cell(6 + i * 2).xz * near * smoothstep(0.0, 0.18, age) * left * left;
+  }
+  return push / (1.0 + length(push));
+}
 void main() {
   float u = uv.x, run = G[15].w * ebb.z, pull = abs(run) / (abs(run) + 0.16);
   // It stands in slack water and lies over in a current, and shivers along its length the faster it runs.
@@ -19,11 +42,20 @@ void main() {
   float bend = sign(run) * pull * (1.35 + 0.25 * sin(leaf.z * 5.0)) + shiver + (fract(leaf.z * 1.7) - 0.5) * 0.30;
   bend = abs(bend) < 0.02 ? 0.02 : bend;
   vec3 way = vec3(ebb.x, 0.0, ebb.y), across = vec3(-ebb.y, 0.0, ebb.x);
-  // A diver among it parts it.
-  vec3 mid = root + vec3(0.0, leaf.x * 0.5, 0.0), a = mid - DIVER, b = mid - G[11].xyz;
-  vec3 parted = vec3(a.x, 0.0, a.z) * smoothstep(1.3, 0.2, length(a)) + vec3(b.x, 0.0, b.z) * smoothstep(1.3, 0.2, length(b)) * G[11].w;
+  // A diver's body parts it from head to fins, and only close by.
+  vec3 mid = root + vec3(0.0, leaf.x * 0.5, 0.0), parted = vec3(0.0);
+  for (int i = 0; i < 2; i++) {
+    vec4 nose = cell(1 + i * 2); vec3 tail = cell(2 + i * 2).xyz, along = nose.xyz - tail;
+    vec3 off = mid - tail - along * clamp(dot(mid - tail, along) / max(dot(along, along), 1e-4), 0.0, 1.0);
+    float d = max(length(off), 1e-3);
+    parted += vec3(off.x, 0.0, off.z) / d * smoothstep(0.75, 0.25, d) * nose.w * 0.5;
+  }
+  vec2 sweep = swept(mid, u);
+  parted += vec3(sweep.x, 0.0, sweep.y) * u;
   float t = bend * u, lean = sin(TIME * 0.8 + leaf.z * 3.0) * 0.10 + (fract(leaf.z * 2.9) - 0.5) * 0.35;
-  p = root + leaf.x * (way * (1.0 - cos(t)) / bend + vec3(0.0, 1.0, 0.0) * sin(t) / bend + across * lean * u * u * 0.6 + parted * u * 0.7);
+  p = root + leaf.x * (way * (1.0 - cos(t)) / bend + vec3(0.0, 1.0, 0.0) * sin(t) / bend + across * lean * u * u * 0.6 + parted * u * 0.8);
+  // What leans farther stands lower.
+  p.y -= leaf.x * u * u * dot(sweep, sweep) * 0.35;
   float turn = leaf.z * 7.0 + u * 1.1;
   vec3 tangent = way * sin(t) + vec3(0.0, cos(t), 0.0);
   vec3 side = normalize(across * cos(turn) + cross(tangent, across) * sin(turn));
@@ -46,7 +78,10 @@ void main() {
 }"#
 
 /// A zone's grass, in patches, with the shader that draws it. A zone without any has no patches.
-pub struct Meadow { program: u32, patches: Vec<Patch> }
+pub struct Meadow { program: u32, patches: Vec<Patch>, row: u32 = 0, stirs: Vec<Stir> = [], owed: f32 = 0.0, data: Vec<f32> = [] }
+
+/// Water a swimmer set going, `age` seconds ago.
+@derive(Copy) struct Stir { at: math.Vec3, vel: math.Vec3, age: f32 }
 
 /// How thick the grass is at a map point where the floor lies at `y`, 0 to 1.
 fn thick_at(p: rules.Uv, y: f64) -> f64 {
@@ -93,7 +128,39 @@ pub fn Meadow.plant(reef: rules.Reef) -> Meadow needs { Gpu } {
     let strap = Mesh.new()
     for i in 0..=LENGTHS { for side in [-1.0f32, 1.0] { for x in [i.to_f32() / LENGTHS.to_f32(), side] { strap.verts.push(x) } } }
     strap.grid(0, LENGTHS + 1, 2)
-    Meadow { program: Gpu.program("${HEAD}${GRASS_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${GRASS_FS}"), patches: keep_beds(beds, [3u8, 3, 4], strap) }
+    Meadow { program: Gpu.program("${HEAD}${GRASS_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${GRASS_FS}"), patches: keep_beds(beds, [3u8, 3, 4], strap), row: Gpu.numbers(CELLS.to_u32(), 1) }
+}
+
+/// Notes where everything that swims is and what it stirs up. Divers come first in `movers`.
+pub fn Meadow.step(mut m: Meadow, movers: [Mover], d: rules.Dive, clock: f64, dt: f32) {
+    if m.patches.len() == 0 { return }
+    for s in mut m.stirs { s.age += dt }
+    m.owed += dt
+    if m.owed >= STIRS_EVERY {
+        m.owed = std.f32.min(m.owed - STIRS_EVERY, STIRS_EVERY)
+        m.stirs = [s for s in m.stirs if s.age < SETTLES]
+        for w in movers {
+            // Drifting with the tide stirs nothing.
+            let vel = w.vel.sub(water_at(d, w.at, clock))
+            if vel.length() > 0.5 && m.stirs.len() < STIRS { m.stirs.push(Stir { at: w.nose.lerp(w.tail, 0.5), vel, age: 0.0 }) }
+        }
+    }
+    m.data.clear()
+    for x in [m.stirs.len().to_f32(), 0.0, 0.0, 0.0] { m.data.push(x) }
+    for i in 0u64..2 {
+        let here = i < movers.len()
+        let w = if here { movers[i] } else { Mover.ball(math.Vec3.ZERO, math.Vec3.ZERO, 0.0) }
+        for x in [w.nose.x, w.nose.y, w.nose.z, if here { 1.0f32 } else { 0.0 }, w.tail.x, w.tail.y, w.tail.z, 0.0] { m.data.push(x) }
+    }
+    for s in m.stirs { for x in [s.at.x, s.at.y, s.at.z, s.age, s.vel.x, s.vel.y, s.vel.z, 0.0] { m.data.push(x) } }
+    for _i in m.data.len()..CELLS * 4 { m.data.push(0.0) }
+}
+
+/// Hands the row to the card. It has to go before the other pictures are laid out for the shaders.
+pub fn Meadow.load(m: Meadow) needs { Gpu } {
+    if m.data.len() == 0 { return }
+    Gpu.write(m.row, m.data)
+    Gpu.texture(3, m.row, false)
 }
 
 pub fn Meadow.draw(m: Meadow, globals: [f32], cam: Camera) needs { Gpu } {
