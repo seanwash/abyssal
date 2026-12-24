@@ -85,6 +85,25 @@ test "a pair calms the otter sooner than one diver, and two songs are enough" {
     }
 }
 
+test "the otter stays by her pup while it is kept still, in her own water, however close another diver swims behind her" {
+    let reef = Zone.ElkhornSlough.reef()
+    for since in [0.0f64, 32.0, 120.0] {
+        let d = at_the_bend(reef, .Harpoon, since)
+        d.put_at_bend(1, .Sonar, uv(-50.0, 52.0))
+        let t: f64 = 0.0
+        let near: f64 = 0.0
+        while t < 40.0 {
+            let her = to_map(d.mother().0.body.at.x, d.mother().0.body.at.z)
+            d.tick(reef, [d.plays(0, .Holder, false), d.steers_for(1, uv(her.u + 1.0, her.v + 0.9), -1.9)])
+            let (b, o) = d.mother()
+            assert across(b.body.at, RAFT.at_height(0.0)) < 11.0
+            if t > 20.0 && o.settled() && across(o.at, b.body.at) < SEES_IT { near += DT }
+            t += DT
+        }
+        assert near > 15.0
+    }
+}
+
 test "however far a diver tries to take the otter’s pup, it stays in the bend, and her finished song stays won" {
     let reef = Zone.ElkhornSlough.reef()
     for since in [0.0f64, 45.0, 120.0] {
