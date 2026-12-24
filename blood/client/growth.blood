@@ -23,8 +23,8 @@ fn Gardener.tuft(mut g: Gardener, at: math.Vec3, out: math.Vec3, n: u32, size: f
     let i = std.f64.clamp(at.x.to_f64() / PATCH + half, 0.0, PATCHES.to_f64() - 1.0).to_u64()
     let j = std.f64.clamp(at.z.to_f64() / PATCH + half, 0.0, PATCHES.to_f64() - 1.0).to_u64()
     let k = j * PATCHES + i
-    // A tuft is all one weed, anywhere from red to brown. The blade shader reads that from below 0.
-    let hue = -0.05 - g.some() * 0.95
+    // A tuft is all one weed, anywhere from red to brown.
+    let hue = 0.05 + g.some() * 0.95
     for _i in 0..n {
         let (s, c) = std.f32.sin_cos(g.some() * 6.28)
         let dir = out.scale(0.9).add(v3(c * 0.7, 0.35, s * 0.7)).normalize_or_zero()
