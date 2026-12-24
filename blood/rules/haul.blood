@@ -11,6 +11,10 @@ const PRY_TIME: f64 = 2.4
 /// How many times as long a lone diver takes to pry a find loose.
 const PRY_ALONE: f64 = 3.0
 const FIND_REACH: f64 = 1.9
+/// How much farther a find already in hand may be.
+const SLACK: f64 = 0.3
+/// Seconds a prompt may be out of date when the key goes down, for the time messages take each way.
+const STALE: f64 = 0.25
 /// Within this the key reaches a find whichever way the diver faces.
 const FIND_AROUND: f64 = 1.2
 /// How high a find's middle rests over the ground.
@@ -111,6 +115,27 @@ fn Dive.find_near(d: Dive, me: u64) -> Option<(u64, f64)> {
     best
 }
 
+/// The find that was diver `me`'s when they pressed the key, and stays theirs until they let go or swim off, though
+/// they glide past it or nearer to another. One that has to be pried holds them itself, by `grip`.
+fn Dive.in_hand(d: Dive, me: u64) -> Option<u64> {
+    let v = d.divers[me]
+    if !v.stroke.act { return .None }
+    let find = v.hand?
+    let l = d.haul[find]
+    if l.lot == Lot.Lying && !l.thing.pry() && l.at.dist(v.body.at) < v.reach(FIND_REACH) + SLACK { .Some(find) } else { .None }
+}
+
+/// Notes the find diver `i`'s key would take. With the key up it is remembered for `STALE` after it is out of reach.
+fn Dive.keep_hand(mut d: Dive, i: u64, dt: f64) {
+    if d.target(i) is .Bag { find } {
+        d.divers[i].hand = .Some(find)
+        d.divers[i].hand_age = 0.0
+        return
+    }
+    d.divers[i].hand_age += dt
+    if d.divers[i].stroke.act || d.divers[i].hand_age > STALE { d.divers[i].hand = .None }
+}
+
 /// The nearest find above or below diver `me` but out of the key's reach, to tell them which way to go.
 pub fn Dive.find_past_reach(d: Dive, me: u64) -> Option<u64> {
     let at = d.divers[me].body.at
@@ -130,8 +155,9 @@ fn Dive.gather(mut d: Dive, reef: Reef, on: [Option<u64>; 2], dt: f64) {
     for i in 0..d.haul.len() {
         if d.haul[i].lot != Lot.Lying { continue }
         if d.haul[i].held_off is .Some(who) && !d.divers[who].stroke.act { d.haul[i].held_off = .None }
-        d.haul[i].settle(reef, dt)
         d.work_loose(i, [on[0] == .Some(i), on[1] == .Some(i)], dt)
+        // It hangs still while someone is picking it up, or it would sink out of their reach.
+        if d.haul[i].work <= 0.0 { d.haul[i].settle(reef, dt) }
     }
 }
 

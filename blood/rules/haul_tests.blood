@@ -330,3 +330,109 @@ test "a diver at the station can dive again at once after their buddy runs out o
     assert d.divers[0].swimming() && d.divers[1].swimming()
     assert d.divers[1].air > 90.0
 }
+
+/// The housing a wreck left, sinking through open water, with diver 0 `to` from it and offered it. Returns its place.
+fn Dive.sinking(mut d: Dive, reef: Reef, to: P3) -> u64 {
+    d.wreck_drone(reef)
+    d.hold_key(reef, [false, false], 0.6)
+    let k = d.beside(0, .DroneHousing)
+    for i in 0..d.haul.len() { if i != k { d.haul[i].lot = .Away } }
+    d.divers[0].body = Body { at: d.haul[k].at.plus(to), vel: P3.ZERO, yaw: std.f64.atan2(-to.x, -to.z) }
+    d.step_alone(reef, 0, Stroke {})
+    assert d.haul[k].fall < 0.0 && d.target(0) is .Bag { find } && find == k
+    k
+}
+
+/// Holds diver 0's key until a find is in the bag, for a second at most, and says which.
+fn Dive.first_bagged(mut d: Dive, reef: Reef) -> Option<u64> {
+    for _i in 0..30 {
+        d.step_alone(reef, 0, Stroke { act: true })
+        for e in d.events { if e is .Bagged { by: 0, find } { return .Some(find) } }
+    }
+    .None
+}
+
+test "a find still sinking is bagged by one hold, from anywhere it is offered" {
+    let reef = Reef.cannery_row()
+    for to in [P3 { x: 0.0, y: 1.7, z: 0.3 }, P3 { x: 1.4, y: 1.0, z: 0.0 }, P3 { x: 0.0, y: 0.2, z: -1.7 }, P3 { x: 0.5, y: -1.5, z: 0.0 }] {
+        let d = alone_by_the_drone(reef, .Medic)
+        let k = d.sinking(reef, to)
+        // The prompt they press at is a little old by the time the server hears of it.
+        for _i in 0..4 { d.step_alone(reef, 0, Stroke {}) }
+        assert d.first_bagged(reef) == .Some(k)
+    }
+}
+
+test "a diver with a full bag cannot hang a sinking find in the water" {
+    let reef = Reef.cannery_row()
+    let d = alone_by_the_drone(reef, .Medic)
+    let k = d.sinking(reef, P3 { x: 0.0, y: 0.5, z: 0.5 })
+    let n: u64 = 0
+    for i in 0..d.haul.len() { if i != k && n < d.divers[0].build.room() {
+        d.haul[i].lot = .Bagged { by: 0 }
+        n += 1
+    } }
+    let from = d.haul[k].at.y
+    for _i in 0..10 { d.step_alone(reef, 0, Stroke { act: true }) }
+    assert d.haul[k].at.y < from - 0.2
+}
+
+test "a diver gliding past a find still bags it, and not one they glide nearer to" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.divers[1].here = false
+    let k = d.beside(0, .UrchinTest)
+    let l = d.haul[k].at
+    let other: u64 = 999
+    for i in 0..d.haul.len() { if i != k && d.haul[i].lot == Lot.Lying { other = i } }
+    d.haul[other].at = l.plus(P3 { x: 0.0, y: 0.0, z: 1.4 })
+    d.divers[0].body = Body { at: l.plus(P3 { x: 0.0, y: 0.8, z: -4.0 }), vel: P3.ZERO, yaw: 0.0 }
+    while d.divers[0].body.at.z < l.z + 0.5 { d.step_alone(reef, 0, Stroke { z: 1.0 }) }
+    assert d.target(0) is .Bag { find } && find == k
+    // A browser goes on showing it as theirs too.
+    let seen = d.clone()
+    let shown = d.clone()
+    shown.step_alone(reef, 0, Stroke { act: true })
+    while shown.haul[k].lot == Lot.Lying {
+        assert seen.read(shown.write(0, 0, false)).is_some()
+        assert seen.target(0) is .Bag { find } && find == k
+        shown.step_alone(reef, 0, Stroke { act: true })
+    }
+    assert d.first_bagged(reef) == .Some(k)
+}
+
+test "letting go partway bags nothing, and the find sinks on" {
+    let reef = Reef.cannery_row()
+    let d = alone_by_the_drone(reef, .Medic)
+    let k = d.sinking(reef, P3 { x: 0.0, y: 0.5, z: 0.5 })
+    for _i in 0..5 { d.step_alone(reef, 0, Stroke { act: true }) }
+    let hung = d.haul[k].at
+    assert d.haul[k].work > 0.3
+    d.hold_key(reef, [false, false], 1.0)
+    assert d.haul[k].lot == Lot.Lying && d.haul[k].work == 0.0
+    assert d.haul[k].at.y < hung.y - 0.5
+    // Swimming off with the key down lets go of it too.
+    d.divers[0].body.at = d.haul[k].at.plus(P3 { x: 0.0, y: 0.5, z: 0.5 })
+    d.step_alone(reef, 0, Stroke {})
+    for _i in 0..5 { d.step_alone(reef, 0, Stroke { act: true }) }
+    d.divers[0].body.at = d.haul[k].at.plus(P3 { x: 0.0, y: 0.5, z: 3.0 })
+    assert !(d.target(0) is .Bag { find } && find == k)
+}
+
+test "two divers holding the key on one find get it once, and whoever began it has it" {
+    let reef = Reef.cannery_row()
+    for first in [0u64, 1] {
+        let d = evening(reef)
+        let k = d.beside(first, .UrchinTest)
+        d.divers[1 - first].body.at = d.haul[k].at.plus(P3 { x: -0.4, y: 0.4, z: 0.0 })
+        d.hold_key(reef, [first == 0, first == 1], 0.1)
+        let times: u64 = 0
+        for _i in 0..30 {
+            for i in 0u64..2 { d.divers[i].stroke = Stroke { act: true } }
+            d.fight(reef, DT)
+            for e in d.events { if e is .Bagged { find, .. } { if find == k { times += 1 } } }
+        }
+        assert times == 1
+        assert d.haul[k].lot == Lot.Bagged { by: first }
+    }
+}
