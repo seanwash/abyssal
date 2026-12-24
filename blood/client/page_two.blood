@@ -92,48 +92,100 @@ fn Hud.sick_fish(mut h: Hud, f: Fig, g: Drawing) {
     h.engrave(f.within(0.0, 0.0, 5.0 / 6.0, 0.0), "M 8 14 L 50 14 L 54 4 L 60 22 L 65 14 L 107 14 L 111 4 L 117 22 L 122 14 L 164 14 L 168 4 L 174 22 L 179 14 L 221 14 L 225 4 L 231 22 L 236 14 L 278 14 L 282 4 L 288 22 L 293 14 L 322 14", 1.8, GOLD, g.inked)
 }
 
-const KIRBY_AT: f32 = 270.0
+/// Where water sample `i` stands.
+fn sample_at(i: u64) -> f32 { 74.0 + i.to_f32() * 48.0 }
 
-/// The way from the slough's inland end to the bay: Kirby Park's nitrate at one end, and at the other what
-/// page one found where the bloom is. The stretch between has yet to be sampled.
+/// Each sample's nitrate as a stem, and its salt under that. The farm's water, the docks' and the bay's
+/// stand in the order they mix, and the pipe's last.
 fn Hud.water(mut h: Hud, f: Fig, g: Drawing) {
-    let (cx, cy) = f.out(6.0, 14.0)
-    h.left("μmol/L", cx, cy, Set { size: SMALL, face: Face.Italic, ink: SOFT })
-    h.engrave(f, "M 10 100 L 92 100 M 218 100 L 320 100", 1.2, LINE_INK, 1.0)
-    for i in 0u64..10 { h.rule(f.out(99.0 + i.to_f32() * 12.0, 100.0), f.out(104.0 + i.to_f32() * 12.0, 100.0), 1.0, RULE) }
-    h.caption_at(f, "the bloom", 56.0, 115.0, SOFT)
-    h.caption_at(f, "Kirby Park", KIRBY_AT, 115.0, SOFT)
-    h.caption_at(f, "not sampled yet", 155.0, 90.0, SOFT)
-    h.stem(f, 56.0, rules.NITRATE[3], FINE)
-    if g.c.pins.contains(.NitrateKirby) { h.stem(f, KIRBY_AT, rules.KIRBY, rank_ink(.Sample)) } else { h.unknown(f, KIRBY_AT, 84.0, 10.0) }
-}
-
-/// One sample's nitrate, as page one draws it.
-fn Hud.stem(mut h: Hud, f: Fig, x: f32, nitrate: u64, ink: Ink) {
-    let top = 100.0 - nitrate.to_f32() * 2.1
-    for off in [-3.0f32, 0.0, 3.0] { h.rule(f.out(x + off, 100.0), f.out(x + off, top), 0.8, FINE) }
-    h.disc(f, x, top, 5.5, ink)
-    let (cx, cy) = f.out(x, top - 10.0)
-    let _ = h.middle("$nitrate", cx, cy, Set { size: 21.0 })
-}
-
-/// The housing off the drone, a banded drum with its lens dead, and the sensor the octopus had, a squat one
-/// with its cable torn off. Each has the same half of a maker's mark left on it, and the hammer's plate has
-/// the other. The board leaves the two halves apart, for the divers to notice.
-fn Hud.machines(mut h: Hud, f: Fig, g: Drawing) {
-    let brass = rank_ink(.Evidence)
-    if g.c.pins.contains(.BrokenSensor) {
-        let s = f.within(112.0, 0.0, 1.0, 0.0)
-        h.engrave(s, "M 6 44 Q 6 34 52 34 Q 98 34 98 44 L 98 82 Q 98 92 52 92 Q 6 92 6 82 L 6 44 Q 6 54 24 54 M 80 54 Q 98 54 98 44 M 98 74 Q 112 74 110 90 L 116 100", 3.0, brass, 1.0)
-        h.makers_mark(s)
-    } else { h.unknown(f, 167.0, 60.0, 42.0) }
-    if g.c.pins.contains(.HammerPlate) { h.hammer_plate(f.within(224.0, 0.0, 1.0, 0.0)) } else { h.unknown(f, 279.0, 60.0, 42.0) }
-    if !g.c.pins.contains(.DroneHousing) {
-        h.unknown(f, 55.0, 60.0, 42.0)
-        return
+    let needs = rules.Question.Water.puzzle().needs
+    let names = ["Kirby", "farm", "docks", "near", "far", "jetty"]
+    let readings: [rules.Reading; 5] = [rules.FARM_WATER, rules.DOCK_WATER, rules.LINE_NEAR, rules.LINE_FAR, rules.PIPE_WATER]
+    for (words, y) in [("nitrate", 70.0f32), ("salt", 95.0)] {
+        let (x, down) = f.out(4.0, y)
+        h.left(words, x, down, Set { size: SMALL, face: Face.Italic, ink: SOFT })
     }
-    h.engrave(f, "M 14 28 L 84 28 Q 100 60 84 92 L 14 92 Q -2 60 14 28 M 26 28 L 26 92 M 33 28 L 33 92 M 68 28 L 68 92 M 75 28 L 75 92", 3.0, brass, 1.0)
-    h.ring(f, 90.0, 60.0, 13.0, 2.4, brass, false)
+    h.engrave(f, "M 52 74 L 328 74", 1.2, LINE_INK, 1.0)
+    h.caption_at(f, "Anchovy Line", (sample_at(3) + sample_at(4)) * 0.5, 22.0, SOFT)
+    for i in 0u64..6 {
+        let x = sample_at(i)
+        h.caption_at(f, names[i], x, 115.0, SOFT)
+        if !g.c.pins.contains(needs[i]) {
+            h.unknown(f, x, 58.0, 10.0)
+            continue
+        }
+        // Kirby Park's was not tested for salt.
+        let nitrate = if i == 0 { rules.KIRBY } else { readings[i - 1].nitrate }
+        // Ten times the nitrate stands as much higher each time, or the farm's would leave the page.
+        let top = 74.0 - 15.0 * std.f32.log10(nitrate.to_f32())
+        for off in [-3.0f32, 0.0, 3.0] { h.rule(f.out(x + off, 74.0), f.out(x + off, top), 0.8, FINE) }
+        h.disc(f, x, top, 4.5, rank_ink(.Sample))
+        let (cx, cy) = f.out(x, top - 8.0)
+        let _ = h.middle(if i == 0 { "$nitrate" } else { readings[i - 1].nitrate_words() }, cx, cy, Set { size: 20.0 })
+        let (sx, sy) = f.out(x, 95.0)
+        let _ = h.middle(if i == 0 { "–" } else { readings[i - 1].salt_words() }, sx, sy, Set { size: 20.0, ink: CALM })
+    }
+    // The salt that never moves.
+    h.engrave(f, "M 200 100 L 332 100", 2.0, GOLD, g.inked)
+    h.engrave(f, "M 302 60 Q 290 66 277 60 M 284 57 L 277 60 L 282 66", 2.0, GOLD.fade(g.late), 1.0)
+}
+
+/// The three machines' pieces, the mark's two halves on their way together, and the companies' signs.
+fn Hud.machines(mut h: Hud, f: Fig, g: Drawing) {
+    let needs = rules.Question.Machine.puzzle().needs
+    let brass = rank_ink(.Evidence)
+    let companies: [Company] = [.Scarrowby, .Thole, .Venmarrick]
+    for i in 0u64..3 {
+        let x = 31.0 + i.to_f32() * 62.0
+        if !g.c.pins.contains(needs[i]) {
+            h.unknown(f, x, 30.0, 24.0)
+            continue
+        }
+        let s = f.within(x - 30.0, 0.0, 0.54, 0.0)
+        if i == 0 { h.housing(s, brass) } else if i == 1 { h.sensor(s, brass) } else { h.hammer_plate(s) }
+    }
+    for i in 0u64..3 {
+        let x = 55.0 + i.to_f32() * 110.0
+        let (cx, cy) = f.out(x, 117.0)
+        if !g.c.pins.contains(needs[i + 3]) {
+            h.unknown(f, x, 86.0, 16.0)
+            continue
+        }
+        let on = g.inked > 0.0 && companies[i] == Company.Thole
+        h.engrave(f.within(x, 84.0, 1.0, 0.0), "M -34 -17 L 34 -17 L 34 19 L -34 19 L -34 -17", if on { 2.2 } else { 1.3 }, if on { GOLD.fade(g.inked) } else { LINE_INK }, 1.0)
+        h.strokes(f, left_half(companies[i]), x, 83.0, 26.0, 15.0, PAPER)
+        h.strokes(f, right_half(companies[i]), x, 83.0, 26.0, 15.0, PAPER)
+        // Always the whole name, set smaller if it has to be.
+        let words = rules.Question.Machine.puzzle().answers[i].text
+        let set = Set { size: SMALL, face: Face.Italic, ink: SOFT }
+        let long = h.run(words, 0.0, 0.0, set, false)
+        let _ = h.middle(words, cx, cy, Set { size: std.f32.min(SMALL, SMALL * 106.0 * f.k / std.f32.max(long, 1.0)), ..set })
+    }
+    if g.c.missing(.Machine) > 0 { return }
+    // The halves, large, the plate as far off as it still stands.
+    let off = g.apart * 5.0
+    let ink = if g.apart < 0.05 { GOLD } else { PAPER }
+    h.engrave(f, "M 256 8 L 218 8 L 218 52 L 256 52", 1.6, LINE_INK, 1.0)
+    h.engrave(f.within(257.0 + off, 0.0, 1.0, 0.0), "M 0 8 L 40 8 L 40 52 L 0 52 L 3 44 L -2 36 L 3 28 L -2 18 L 0 8", 1.6, brass, 1.0)
+    h.strokes(f, left_half(.Thole), 257.0, 30.0, 33.0, 19.0, ink)
+    h.strokes(f, right_half(.Thole), 257.0 + off, 30.0, 33.0, 26.0, ink)
+}
+
+/// Half a mark drawn `wide` and `high` about its middle at `x`, `y`.
+fn Hud.strokes(mut h: Hud, f: Fig, half: [((f32, f32), (f32, f32))], x: f32, y: f32, wide: f32, high: f32, ink: Ink) {
+    for (a, b) in half { h.rule(f.out(x + a.0 * wide, y - a.1 * high), f.out(x + b.0 * wide, y - b.1 * high), 2.0, ink) }
+}
+
+/// The housing off the drone, a banded drum with its lens dead.
+fn Hud.housing(mut h: Hud, f: Fig, brass: Ink) {
+    h.engrave(f, "M 14 28 L 84 28 Q 100 60 84 92 L 14 92 Q -2 60 14 28 M 26 28 L 26 92 M 33 28 L 33 92 M 68 28 L 68 92 M 75 28 L 75 92", 1.8, brass, 1.0)
+    h.ring(f, 90.0, 60.0, 13.0, 1.6, brass, false)
+    h.makers_mark(f)
+}
+
+/// The sensor the octopus had, a squat one with its cable torn off.
+fn Hud.sensor(mut h: Hud, f: Fig, brass: Ink) {
+    h.engrave(f, "M 6 44 Q 6 34 52 34 Q 98 34 98 44 L 98 82 Q 98 92 52 92 Q 6 92 6 82 L 6 44 Q 6 54 24 54 M 80 54 Q 98 54 98 44 M 98 74 Q 112 74 110 90 L 116 100", 1.8, brass, 1.0)
     h.makers_mark(f)
 }
 

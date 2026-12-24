@@ -62,7 +62,7 @@ const REST_HEIGHT: f64 = 0.08
     fresh: f64 = 0.0
 }
 
-/// Lays an evening's finds out on the reef, without those the party has found for good. Gear the
+/// Lays an evening's finds out on the reef, without those the party has found for good or has no use for yet. Gear the
 /// tide has uncovered stays where it is.
 fn Dive.lay_out(mut d: Dive, reef: Reef) {
     let left: Vec<Loot> = []
@@ -70,7 +70,7 @@ fn Dive.lay_out(mut d: Dive, reef: Reef) {
     d.haul.clear()
     for s in d.place.spots {
         let at = reef.floor_at(s.at).plus(P3 { x: 0.0, y: REST_HEIGHT, z: 0.0 })
-        d.haul.push(Loot { thing: .Find { item: s.item }, lot: if d.log.done_with(s.item) { .Away } else { .Lying }, at, home: at })
+        d.haul.push(Loot { thing: .Find { item: s.item }, lot: if d.log.lies(s.item) { .Lying } else { .Away }, at, home: at })
     }
     for i in 0..d.beasts.len() {
         for item in d.beasts[i].leaves() { d.haul.push(Loot { thing: .Find { item }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(i) }) }

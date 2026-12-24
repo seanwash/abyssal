@@ -11,7 +11,7 @@ fn well_read() -> Log {
             l.finds.push(Find { item, by: [A.clone(), B.clone()], trip: 1 })
             l.board.pins.push(item)
         }
-        if q.answerable() { l.board.verdicts.push(Verdict { question: q, answer: right_answer(q), by: [A.clone(), B.clone()] }) }
+        l.board.verdicts.push(Verdict { question: q, answer: right_answer(q), by: [A.clone(), B.clone()] })
     }
     l
 }
