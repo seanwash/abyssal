@@ -223,14 +223,14 @@ pub fn Mother.step(mut w: Mother, b: rules.Beast, o: rules.Otter, at: math.Vec3,
     let head = v3(std.f32.sin(w.yaw), 0.0, std.f32.cos(w.yaw))
     let left = v3(head.z, 0.0, -head.x)
     // Groomed, the pup is licked from end to end in slow strokes, with rests between.
-    let licks = if has { w.well * rise(0.1, 0.6, std.f32.sin(l.clock * 0.55)) } else { 0.0 }
+    let licks = if has && o.way.is_none() { w.well * rise(0.1, 0.6, std.f32.sin(l.clock * 0.55)) } else { 0.0 }
     let level = std.f32.sqrt(to.x * to.x + to.z * to.z)
     let aside = if has || level < 0.3 { 0.0 } else { std.f32.clamp(to.dot(left) / level * 0.9, -0.9, 0.9) }
     l.turn = near_to(l.turn, std.f32.clamp(aside * 0.7 + to_camera(w.body), -1.0, 1.0) * (1.0 - w.prone) + std.f32.sin(l.clock * 2.6) * 0.22 * licks, 4.0, dt)
     let lies = if has { mix(-0.62, -1.02 + std.f32.sin(l.clock * 5.2) * 0.12, licks) } else { mix(-0.25, 0.20, sings) }
     l.gaze = near_to(l.gaze, mix(lies, 1.75, w.prone), 5.0, dt)
     l.curl = near_to(l.curl, mix(0.55 + licks * 0.25, -0.62, w.prone), 3.0, dt)
-    l.eyes = near_to(l.eyes, if has && b.calm { mix(0.55, 0.14, rise(0.2, 0.9, std.f32.sin(l.clock * 0.23))) } else { 0.85 }, 2.5, dt)
+    l.eyes = near_to(l.eyes, if o.way.is_some() { 0.85 } else if has && b.calm { mix(0.55, 0.14, rise(0.2, 0.9, std.f32.sin(l.clock * 0.23))) } else { 0.85 }, 2.5, dt)
     l.fluff = 0.0
     let (up, pitch, roll) = bob(at, l.clock)
     let tremble = v3(jerk(l.clock * 24.0), jerk(l.clock * 29.0 + 1.0) * 0.5, jerk(l.clock * 19.0 + 2.0)).scale(0.010 * l.shake)
