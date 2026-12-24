@@ -125,7 +125,7 @@ pub fn View.open() -> View needs { Gpu } {
         stipe: look("${ROPE}${STIPE_VS}", STIPE_FS)
         kelp: look("${ROPE}${KELP_VS}", BLADE_FS)
         weed: look(BLADE_VS, BLADE_FS)
-        flesh_look: look(FLESH_VS, FLESH_FS)
+        flesh_look: look(FLESH_VS, "${MATTER}${HIDES}${CLOTHES}${FLESH_FS}")
         built: look(BUILT_VS, BUILT_FS)
         speck: Gpu.program("${HEAD}${NOISE}${TORCH}${SPECK_VS}", "${HEAD}${SPECK_FS}")
         bubble: Gpu.program("${HEAD}${BUBBLE_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${BUBBLE_FS}")
@@ -139,7 +139,7 @@ pub fn View.open() -> View needs { Gpu } {
         dots: noise_dots()
         targets: Targets { w: 0, h: 0, scene: 0, haze: 0, air: 0, small: 0, glow: 0, blur: 0 }
         screen
-        flesh: Gpu.mesh([3u8, 3, 3, 3, 1])
+        flesh: Gpu.mesh(FLESH)
         globals: []
         quality: 1.0
     }

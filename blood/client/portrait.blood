@@ -72,7 +72,7 @@ pub fn Portrait.open(d: rules.Dive) -> Portrait needs { Gpu } {
     Gpu.fill(sheet, corners, index)
     let p = Portrait {
         etch: Gpu.program("${HEAD}${ETCH_VS}", "${HEAD}${ETCH_FS}"), lay: Gpu.program("${HEAD}${PORTRAIT_VS}", "${HEAD}${PORTRAIT_FS}")
-        mesh: Gpu.mesh([3u8, 3, 3, 3, 1]), sheet, target: 0, wanted: .None, drawn: .None, lingcod: .None, cabezon: .None, sealion: .None
+        mesh: Gpu.mesh(FLESH), sheet, target: 0, wanted: .None, drawn: .None, lingcod: .None, cabezon: .None, sealion: .None
     }
     for b in d.beasts {
         let well = rules.Beast { calm: true, ..b }
@@ -117,7 +117,7 @@ fn Mesh.reach(m: Mesh, way: math.Vec3) -> (f32, f32) {
     let least: f32 = 1.0e9
     let most: f32 = -1.0e9
     for i in 0..m.count.to_u64() {
-        let at = v3(m.verts[i * 13], m.verts[i * 13 + 1], m.verts[i * 13 + 2]).dot(way)
+        let at = v3(m.verts[i * CORNER], m.verts[i * CORNER + 1], m.verts[i * CORNER + 2]).dot(way)
         least = std.f32.min(least, at)
         most = std.f32.max(most, at)
     }

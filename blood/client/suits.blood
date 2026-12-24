@@ -1,0 +1,8 @@
+/// What divers wear, painted by the dot: `Skin.stuff` from 20 up.
+namespace client
+
+/// Fills in `m` for stuff number `stuff` at `q` on the body, in metres to the side, up and along, where a
+/// dot on the screen covers `dots` of it. `how` is `Skin.mottle` and `n` which way it faces.
+pub const CLOTHES: str = r#"
+void suit(float stuff, vec3 q, float dots, float how, vec3 n, inout Matter m) {}
+"#
