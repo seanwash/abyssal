@@ -33,6 +33,8 @@ const FALLS: f64 = 1.0
 const PASSABLE: f64 = 0.35
 const WHEEL_REACH: f64 = 2.2
 const RUNG_REACH: f64 = 1.8
+/// How fast a diver rising by the shut flap slips out from under the wall, in metres a second.
+const SLIPS_OUT: f64 = 1.0
 /// How near the shut flap the flood dies away.
 const BACKWATER: f64 = 9.0
 
@@ -83,6 +85,8 @@ fn Tide.wall_off(t: Tide, mut s: Body, from: P3, clock: f64) {
             at.u = TUNNEL_U + std.f64.clamp(off, -side, side)
             if off.abs() > side { vel = uv(0.0, vel.v * 0.94) }
             if s.at.y > top {
+                // The shut flap hangs just under the wall's edge, so a diver rising beside it slips out to the open.
+                if s.vel.y > 0.0 && was.v <= FLAP && t.flap(clock) < PASSABLE { vel.v = std.f64.min(vel.v, -SLIPS_OUT) }
                 s.at.y = top
                 s.vel.y = std.f64.min(0.0, s.vel.y)
             }

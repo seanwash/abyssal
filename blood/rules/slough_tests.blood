@@ -115,6 +115,17 @@ test "the shut flap stops a diver on either side, and the ebb lets them through"
     assert swim_out(reef, 40.0, uv(-21.0, 26.0), [uv(-21.0, 44.0)], -4.0, 15.0) == 15.0
 }
 
+test "a diver up against the shut flap comes out from under the wall when they rise for air" {
+    let reef = Zone.ElkhornSlough.reef()
+    for u in [-26.0f64, -27.0] {
+        let d = in_slough(reef, 105.0, uv(u, 28.0), -4.3)
+        for _i in 0..90 { d.tick(reef, [d.steers_for(0, uv(u, 44.0), -4.3), Stroke {}]) }
+        assert d.map_of(0).v > DIKE[0]
+        for _i in 0..240 { d.tick(reef, [Stroke { y: 1.0 }, Stroke {}]) }
+        assert d.divers[0].body.at.y > -1.6
+    }
+}
+
 test "a diver who holds the wheel lifts the flap for their buddy on the flood, and letting go drops it" {
     let reef = Zone.ElkhornSlough.reef()
     let d = in_slough(reef, 105.0, uv(-26.0, 26.0), -4.0)
