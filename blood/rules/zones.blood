@@ -24,6 +24,8 @@ pub struct Place {
     patrol: Vec<(Uv, f64)>
     /// How far from the first of them it follows anyone.
     leash: f64 = 1.0e9
+    /// How high it goes. One that works beside a hammer keeps down where the blows reach it.
+    keeps_under: f64 = SURFACE_Y
     /// Where hammers stand, if any do.
     hammers: Vec<Footing> = []
     /// Where harbor seals live, if any do.

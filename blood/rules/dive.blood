@@ -113,6 +113,9 @@ pub fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
     BoltsFound { hammer: u64, by: u64 },
     /// A hammer's blow broke an animal's song.
     SongBroken { beast: u64 },
+    /// A hammer's blow shook the drone's plating open, and the drone's shock jarred a hammer's bolts looser.
+    Shaken { hammer: u64 },
+    Jarred { hammer: u64 },
 }
 
 pub struct Dive {
