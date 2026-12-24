@@ -214,6 +214,7 @@ fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
     if own_act(d, me, b) is .Some(act) { return act }
     if d.target(me) is rules.Target.Calm {
         if b.busy() { return (kit_act(d, me) ?? near.words.busy.clone(), true) }
+        if b.song.replying() { return ("Listen: it is singing back to you", false) }
         if near.learned { return ("Play its song back with [Space]", false) }
         return (if b.notes()[b.song.answered].beat == rules.Beat.Long { "Hold [Space] until the bar fills" } else { "Tap [Space] for the dot" }, false)
     }
@@ -438,6 +439,9 @@ fn Hud.song(mut h: Hud, animal: Bounds, divers: [Bounds], notes: [rules.Note], s
     let seen: f32 = if s.busy { 0.35 } else { 1.0 }
     h.shape(x - 60.0, y - 60.0, wide + 120.0, 102.0, Shape.Shade, Ink { a: 0.85 * seen, ..NIGHT })
     if meter > 0.0 { h.gauge(x + wide / 2.0, y + 26.0, meter, if s.tended { AID } else { CALM }) }
+    if s.replying {
+        let _ = h.middle(if h.hushed > 0.0 { "let it finish" } else { "it sings back" }, x + wide / 2.0, y - 26.0, Set { size: 22.0, face: Face.Italic, ink: if h.hushed > 0.0 { PAPER } else { SUNG } })
+    }
     for i in 0..notes.len() {
         // A note its skin keeps to itself is a blank, no longer or shorter than any other.
         let blank = s.kept_back(i)
@@ -550,7 +554,7 @@ fn note_width(n: rules.Note) -> f32 { if n.beat == rules.Beat.Long { 72.0 } else
 
 /// Where a song stands: notes given back, the one being sung, and how much of the next your press has filled. `touched` is the note you struck last, and `tended` is whether a medic keeps its calm.
 /// `written` is whether the plate shows the notes still to play, and whether it shows the next one if not.
-@derive(Copy) pub struct Singing { pub beast: u64, pub answered: u64, pub pulse: Option<(u64, f64)>, pub growing: f32, pub touched: u64, pub busy: bool, pub learned: bool, pub tended: bool, pub written: (bool, bool) }
+@derive(Copy) pub struct Singing { pub beast: u64, pub answered: u64, pub pulse: Option<(u64, f64)>, pub growing: f32, pub touched: u64, pub busy: bool, pub replying: bool, pub learned: bool, pub tended: bool, pub written: (bool, bool) }
 
 /// Whether the plate leaves out what note `i` is, for the diver to read off the animal.
 fn Singing.kept_back(s: Singing, i: u64) -> bool { !s.written.0 && i >= s.answered && !(i == s.answered && s.written.1) }

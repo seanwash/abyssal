@@ -205,14 +205,14 @@ fn Dive.teach(mut d: Dive, i: u64, players: [bool; 2]) {
 
 /// Diver `by` plays the next note of animal `i`'s song. A wrong one costs a little calm but not
 /// their place, one that only ran on costs nothing, and one played while it is busy is lost on it,
-/// unless it is right and the wind-up has only begun. Finishing the song settles it: it
-/// breaks off for a while, and three songs calm it for good.
+/// unless it is right and the wind-up has only begun. Finishing the song settles it: it breaks off
+/// for a while and sings the song back, hearing nothing until it has, and three songs calm it for good.
 fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     let b = d.beasts[i]
     let notes = b.notes()
     let at = b.song.answered
     let right = beat == notes[at].beat
-    if b.busy() && !(right && b.roused < EARS + LATE) { return }
+    if b.song.replying() || b.busy() && !(right && b.roused < EARS + LATE) { return }
     if !right && b.song.runs_on(notes, by, beat) {
         d.beasts[i].song.let_by = true
         d.beasts[i].song.slips[by] += 1
@@ -238,7 +238,8 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     let players = b.song.players
     if at + 1 == notes.len() {
         calm += (SONG - RIGHT * notes.len().to_f64()) * share
-        b.song = Song { listening: 1.6 }
+        // An octopus pours itself away as its verse ends, and stays for no reply.
+        b.song = Song { listening: if b.verse_ends().is_some() { SETTLED } else { LISTENS + REPLIES } }
         b.back_off(2.6)
         d.events.push(Event.Sung { beast: i, by })
     }

@@ -285,6 +285,7 @@ test "it hears nothing from the moment it pours itself to its next seat" {
     }
     let poured: u64 = 0
     while d.octo().pouring() {
+        assert !d.beasts[OCTO].song.replying()
         d.stay_by(reef, 0, if poured % 4 == 0 { .Short } else { .Rest })
         poured += 1
         assert d.beasts[OCTO].song.answered == 0

@@ -130,3 +130,25 @@ test "a finished song holds the sea lion's next seizure off" {
     d.wait_beside(reef, HELD_OFF - 0.1)
     assert !d.beasts[i].busy()
 }
+
+test "a finished song is sung back whole, and notes played over it neither count nor cost" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let i = d.sealion_at()
+    for n in sealion_song() { d.answer(i, 0, n.beat) }
+    let calm = d.beasts[i].meter
+    let sung: Vec<u64> = []
+    for _step in 0..((REPLIES - EARS) / DT).to_u64() - 1 {
+        d.wait_beside(reef, DT)
+        for by in 0u64..2 { for beat in [Beat.Short, Beat.Long] { d.answer(i, by, beat) } }
+        if d.beasts[i].song.pulse(sealion_song()) is .Some(p) { if sung.len() == 0 || sung[sung.len() - 1] != p.0 { sung.push(p.0) } }
+        assert d.beasts[i].song.answered == 0
+        assert d.beasts[i].meter == calm
+    }
+    assert sung.len() == sealion_song().len()
+    for n in 0..sung.len() { assert sung[n] == n }
+    // A diver who comes in on its last note is heard.
+    d.wait_beside(reef, DT * 3.0)
+    d.answer(i, 0, .Short)
+    assert d.beasts[i].song.answered == 1
+}

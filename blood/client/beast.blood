@@ -99,7 +99,9 @@ pub fn Creature.sing(mut c: Creature, b: rules.Beast, loud: f32, side: f32) need
         .None => .None
     }
     if !b.calm && now != c.humming {
-        if now is .Some(i) { Speaker.play(if notes[i].beat == rules.Beat.Long { c.voice.hum_long } else { c.voice.hum_short }, loud, lift(notes[i].pitch), side) }
+        // It sings a finished song back an octave up, which also plays its voice as fast as the notes come.
+        let up: f64 = if b.song.listening > 0.0 { 12.0 } else { 0.0 }
+        if now is .Some(i) { Speaker.play(if notes[i].beat == rules.Beat.Long { c.voice.hum_long } else { c.voice.hum_short }, loud, lift(notes[i].pitch + up), side) }
     }
     c.humming = now
     let winding = winding_up(b)
