@@ -303,6 +303,9 @@ fn Drone.glide(mut m: Drone, reef: Reef, goal: P3, speed: f64, response: f64, dt
     m.body.vel = m.body.vel.toward(steer(reef, m.body, goal, speed, DRONE_HULL, 0.5), ease(response, dt))
 }
 
+/// `p`, or the point `top` high below it.
+fn P3.under(p: P3, top: f64) -> P3 { P3 { y: std.f64.min(p.y, top), ..p } }
+
 /// Turns its plating toward the direction `to`.
 fn Drone.turn(mut m: Drone, to: P3, most: f64, dt: f64) {
     let level = hyp2(to.x, to.z)
@@ -338,6 +341,7 @@ fn Dive.live_drone(mut d: Dive, reef: Reef, dt: f64) {
     let prey: Option<P3> = match goes_for { .Some(i) => .Some(d.divers[i].body.at), .None => .None }
     if prey is .Some(at) { m.seen = at }
     let to = m.seen.less(m.body.at)
+    let top = d.place.keeps_under
     let quick = if m.hull.ceil() < 3.0 { 3.0 } else { 2.6 }
     match m.doing {
         .Patrol => {
@@ -352,7 +356,7 @@ fn Dive.live_drone(mut d: Dive, reef: Reef, dt: f64) {
         .Hunt { lost } => {
             // It comes to just short of its prey and a little over them.
             let off = P3 { x: -to.x, y: 0.0, z: -to.z }.unit().times(1.8)
-            m.glide(reef, m.seen.plus(P3 { x: off.x, y: 0.5, z: off.z }), quick, 2.5, dt)
+            m.glide(reef, m.seen.plus(P3 { x: off.x, y: 0.5, z: off.z }).under(top), quick, 2.5, dt)
             m.turn(to, COMES_ROUND, dt)
             if prey.is_none() { m.doing = if lost + dt > SEARCH { .Patrol } else { .Hunt { lost: lost + dt } } }
             else if to.length() < NEAR && m.cooldown <= 0.0 { m.doing = m.wind_up() }
@@ -361,7 +365,7 @@ fn Dive.live_drone(mut d: Dive, reef: Reef, dt: f64) {
         .Charge { ready, rate, again } => {
             // At first it still follows them. Then it stops where it is, and the shock can be slipped.
             let follow = ready < ROOTED && m.hull.ceil() < 3.0
-            m.glide(reef, if follow { m.seen } else { m.body.at }, 1.6, 4.0, dt)
+            m.glide(reef, if follow { m.seen.under(top) } else { m.body.at }, 1.6, 4.0, dt)
             m.turn(to, COMES_ROUND, dt)
             let wound = ready + dt * rate
             if wound < 1.0 { m.doing = .Charge { ready: wound, rate, again } } else {
@@ -382,7 +386,7 @@ fn Dive.live_drone(mut d: Dive, reef: Reef, dt: f64) {
             }
         }
         .Reel { left } => {
-            m.body.vel = m.body.vel.toward(steer(reef, m.body, m.body.at.plus(P3 { x: 0.0, y: 0.6, z: 0.0 }), 0.6, DRONE_HULL, 0.8), ease(1.6, dt))
+            m.body.vel = m.body.vel.toward(steer(reef, m.body, m.body.at.plus(P3 { x: 0.0, y: 0.6, z: 0.0 }).under(top), 0.6, DRONE_HULL, 0.8), ease(1.6, dt))
             m.body.yaw = wrap_angle(m.body.yaw + 7.0 * std.f64.max(0.0, left - REELS * 0.5) * dt)
             if left > dt { m.doing = .Reel { left: left - dt } } else {
                 m.doing = .Hunt { lost: 0.0 }
@@ -401,6 +405,7 @@ fn Dive.live_drone(mut d: Dive, reef: Reef, dt: f64) {
 /// Lets the charge go: everyone in reach loses air and is thrown clear.
 fn Dive.shock(mut d: Dive) {
     d.events.push(Event.Shocked)
+    d.jar_bolts(d.drone.prey ?? (if d.divers[0].swimming() { 0u64 } else { 1 }))
     let from = d.drone.body.at
     for i in 0u64..2 {
         let to = d.divers[i].body.at.less(from)

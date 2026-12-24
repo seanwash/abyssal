@@ -399,6 +399,7 @@ fn drone_caption(d: rules.Dive, me: u64) -> Option<Caption> {
             else { "Your bolts go through its plating: swim in and fire" }
         }
         else if d.would_open(me) && v.reload <= 0.0 { "Press [Space] to ping its plating open" }
+        else if d.hammers.any({ h => !h.wrecked() && h.foot.dist(m.body.at) < SPOKEN }) { "Its plating is in the way. It rattles at each of the hammer’s blows" }
         else if mine { "Its plating faces you: draw out its shock, then hit it as it cools" }
         else { "Its plating is in the way: come at it from the side" }
     .Some(Caption { kick: "MACHINE", title: "Survey drone", act: act.clone(), alarm: charging && far < rules.SHOCK_REACH + 0.5 })

@@ -13,6 +13,9 @@
 /// - A sonar ping finds two bolts that are half loose already.
 /// - The field medic's shears take a bolt out in half the time.
 ///
+/// Where a drone hunts beside it, each undoes the other. A blow's ring shakes the drone's plating open, and
+/// a shock let go beside the hammer jars its nearest bolts looser.
+///
 /// Its din breaks any song near it, so a sick animal within earshot cannot be calmed until it is wrecked.
 namespace rules
 
@@ -48,6 +51,12 @@ const BOLT_SHOT: f64 = 7.0
 const KNOCKS: f64 = 0.5
 /// How loose the two bolts are that a ping finds.
 const HALF_LOOSE: f64 = 0.5
+/// How high over its foot a blow still shakes a drone, and seconds the drone then hangs open.
+const SHAKES_HIGH: f64 = 3.4
+pub const SHAKEN: f64 = 4.2
+/// How far from a drone its shock jars a bolt, with height counting half, and how much looser that leaves it.
+const JARS_REACH: f64 = 2.6
+const JARRED: f64 = 0.34
 
 /// How far off along the floor its blows break a song. In the slough that takes in the whole of the nearest pit.
 pub const DIN: f64 = 22.0
@@ -59,9 +68,9 @@ const STANCE: f64 = 1.7
 pub const HAMMER_YAW: f64 = 0.35
 const LEVER_HIGH: f64 = 2.75
 
-/// Where a hammer stands in a zone, and what is found in its wreck. The floor for `RING_REACH` about it
+/// Where a hammer stands in a zone, what is found in its wreck and how many metres off its blows are heard. The floor for `RING_REACH` about it
 /// should be bare, nearly level and at least four metres deep.
-pub struct Footing { pub at: Uv, leaves: Vec<Item> }
+pub struct Footing { pub at: Uv, leaves: Vec<Item>, pub carries: f64 = 75.0 }
 
 /// What its weight is doing.
 @derive(Copy) pub enum Weight {
@@ -83,6 +92,8 @@ pub struct Footing { pub at: Uv, leaves: Vec<Item> }
     pub since: f64 = 60.0
     /// Whether that blow's ring has reached each diver.
     ringed: [bool; 2] = [true, true]
+    /// Whether it has reached the drone.
+    shook: bool = true
     /// Whether a ping has found its loose bolts.
     pub sounded: bool = false
     /// Whoever just wrecked it, until what it leaves has fallen from it.
@@ -294,6 +305,7 @@ fn Dive.blow_falls(mut d: Dive, h: u64) {
     d.hammers[h].weight = .Rest { left: d.hammers[h].lull() }
     d.hammers[h].since = 0.0
     d.hammers[h].ringed = [false, false]
+    d.hammers[h].shook = false
     d.events.push(Event.Hammered { hammer: h })
     for i in 0..d.beasts.len() {
         let b = d.beasts[i]
@@ -307,9 +319,36 @@ fn Dive.blow_falls(mut d: Dive, h: u64) {
     }
 }
 
+/// The ring reaches the drone, and shakes its plating open if it hangs low enough.
+fn Dive.shake_drone(mut d: Dive, h: u64, r: f64) {
+    let m = d.hammers[h]
+    let to = d.drone.body.at.less(m.foot)
+    if m.shook || !d.drone.here || hyp2(to.x, to.z) > r { return }
+    d.hammers[h].shook = true
+    if to.y > SHAKES_HIGH || d.drone.wrecked() || d.drone.doing is .Reel { .. } { return }
+    d.drone.doing = .Cool { left: SHAKEN }
+    d.events.push(Event.Shaken { hammer: h })
+}
+
+/// The drone lets its shock go, and every bolt near it jars looser. What comes out counts as diver `by`'s work.
+fn Dive.jar_bolts(mut d: Dive, by: u64) {
+    for h in 0..d.hammers.len() {
+        let jarred = false
+        for b in 0..BOLTS {
+            let m = d.hammers[h]
+            let to = m.bolt_at(b).less(d.drone.body.at)
+            if m.wrecked() || m.out(b) || hyp3(to.x, to.y * 0.5, to.z) > JARS_REACH { continue }
+            jarred = true
+            d.turn_bolt(h, b, by, JARRED)
+        }
+        if jarred { d.events.push(Event.Jarred { hammer: h }) }
+    }
+}
+
 /// The ring reaches each diver once, and throws back whoever is low enough.
 fn Dive.run_ring(mut d: Dive, h: u64) {
     let .Some(r) = d.hammers[h].ring() else { return }
+    d.shake_drone(h, r)
     for i in 0u64..2 {
         let to = d.divers[i].body.at.less(d.hammers[h].foot)
         let far = hyp2(to.x, to.z)

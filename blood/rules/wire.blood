@@ -118,6 +118,8 @@ fn Pen.event(mut p: Pen, e: Event) {
         .Toppled { hammer, by } => [44, by, hammer, 0]
         .BoltsFound { hammer, by } => [45, by, hammer, 0]
         .SongBroken { beast } => [46, 0, beast, 0]
+        .Shaken { hammer } => [47, 0, hammer, 0]
+        .Jarred { hammer } => [48, 0, hammer, 0]
         .Shooed { beast, by } => [50, by, beast, 0]
     }
     for x in row { p.byte(x.to_u8()) }
@@ -334,6 +336,8 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 44 { Event.Toppled { hammer: beast, by: who } }
             else if kind == 45 { Event.BoltsFound { hammer: beast, by: who } }
             else if kind == 46 { Event.SongBroken { beast } }
+            else if kind == 47 { Event.Shaken { hammer: beast } }
+            else if kind == 48 { Event.Jarred { hammer: beast } }
             else if kind == 50 { Event.Shooed { beast, by: who } }
             else { Event.Again })
     }

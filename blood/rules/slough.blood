@@ -73,7 +73,8 @@ fn slough_place() -> Place {
         ]
         patrol: bridge_patrol()
         leash: 24.0
-        hammers: [Footing { at: HAMMER, leaves: [.HammerPlate, .RidgeCore] }, Footing { at: BRIDGE_HAMMER, leaves: [] }]
+        keeps_under: -3.5
+        hammers: [Footing { at: HAMMER, leaves: [.HammerPlate, .RidgeCore] }, Footing { at: BRIDGE_HAMMER, leaves: [], carries: 46.0 }]
         // One by the channel's second bend and two at Seal Bend. None near the flats, where the bat ray is.
         seals: [
             Haunt { bank: uv(131.0, 18.2), waters: [(uv(134.0, 10.0), -2.6), (uv(120.0, 7.0), -3.4), (uv(107.0, -2.0), -2.8), (uv(122.0, 6.0), -1.8)] },
