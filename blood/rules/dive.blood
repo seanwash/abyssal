@@ -437,7 +437,9 @@ pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f
         return
     }
     let from = d.divers[i].body.at
-    if d.clings_to(reef, i, stroke) is .Some(hold) {
+    // A buddy reviving them has hold of them, or they would sink out of reach before they came round.
+    let kept = if d.divers[i].down && d.reviving(1 - i) { Option.Some(d.divers[1 - i].body.at) } else { d.clings_to(reef, i, stroke) }
+    if kept is .Some(hold) {
         cling(reef, mut d.divers[i].body, hold, clock, DT)
         d.tide.wall_off(mut d.divers[i].body, from, clock)
         return
