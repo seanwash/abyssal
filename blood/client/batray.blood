@@ -175,9 +175,10 @@ fn Mesh.sheet(mut m: Mesh, f: Flier, face: f32, health: Health, hide: Skin) {
             let along = points[i * cols + std.num.min(c + 1, chord)].sub(points[i * cols + (if c == 0 { 0 } else { c - 1 })])
             let v = 0.5 - 0.5 * std.f32.cos(c.to_f32() / chord.to_f32() * 3.1415927)
             // What she is given lies along the rim of her wings, so that her skin shows. With each note light runs along the front.
+            // As she rears it lights up, for a warning that shows over dark mud.
             let edge = (1.0 - v) * (1.0 - v) * (1.0 - v)
             let rim = std.f32.max(std.f32.max(edge, v * v * v * v), s * s * s)
-            let lit = glow.scale((if face > 0.0 { 0.10 } else { 0.06 }) + rim * 0.42).add(v3(0.95, 0.70, 0.38).scale(f.calm * (0.012 + rim * 0.10))).add(v3(0.62, 0.90, 1.0).scale(edge * health.singing * (0.35 + 0.65 * s)))
+            let lit = glow.scale((if face > 0.0 { 0.10 } else { 0.06 }) + rim * 0.42).add(v3(0.95, 0.70, 0.38).scale(f.calm * (0.012 + rim * 0.10))).add(v3(0.62, 0.90, 1.0).scale(edge * health.singing * (0.35 + 0.65 * s))).add(v3(0.62, 0.34, 1.0).scale(rim * f.reared * health.sick * 0.38))
             // Its place on her is measured as on her trunk: back from her snout.
             let x = s * WING
             m.corner(points[i * cols + c], across.cross(along).scale(face).normalize_or_zero(), Skin { glow: lit, ..hide }, v3(if left { x } else { -x }, face * 0.05, TRUNK[0][0] - front - (rear - front) * v))
