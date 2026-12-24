@@ -36,7 +36,13 @@ pub fn rgb(c: u32) -> math.Vec3 {
 }
 
 /// Triangles being built, all vertices of one layout.
-pub struct Mesh { pub verts: Vec<f32>, pub index: Vec<u32>, pub count: u32 }
+pub struct Mesh {
+    pub verts: Vec<f32>
+    pub index: Vec<u32>
+    pub count: u32
+    /// Tubes are rounded off for a close look.
+    pub fine: bool = false
+}
 
 pub fn Mesh.new() -> Mesh { Mesh { verts: [], index: [], count: 0 } }
 pub fn Mesh.clear(mut m: Mesh) {

@@ -1,25 +1,27 @@
-/// The field station's screen, shown while your diver is out of the water: what the last trip logged,
-/// the shelf of everything the party has brought back, with an empty place for each find still down
-/// there, and what the chosen find is.
+/// The field station's screen, shown while your diver is out of the water. Every page is the same
+/// spread: what there is on the left, what you have chosen on the right with what F does to it, the
+/// four tabs over both, and under them how your buddy is doing and the way back into the water.
 namespace client
 
 /// A page of the station's screen. To add one, give it a line here; the compiler then asks for its
-/// key in `Page.tab`, what its keys do in `Desk.press`, and its picture in `Hud.draw_station`. Keep
+/// tab in `Page.tab`, what its keys do in `Desk.press`, and its two halves in `Hud.draw_station`. Keep
 /// what it remembers in a field of `Desk`.
 @derive(Copy, Eq, std.Enum) pub enum Page { Shelf, Kit, Locker, Board }
 
-/// The key that opens a page and closes it again, and what the screen calls it.
-pub struct Tab { pub code: str, pub words: str }
+/// The key that opens a page, that key as its cap shows it, and what the page is called.
+pub struct Tab { pub code: str, pub cap: str, pub name: str }
 
-/// The page's tab. The shelf has none: it is what the others close to.
-pub fn Page.tab(p: Page) -> Option<Tab> {
+pub fn Page.tab(p: Page) -> Tab {
     match p {
-        .Shelf => .None
-        .Kit => .Some(Tab { code: "KeyE", words: "[E] Your kit" })
-        .Locker => .Some(Tab { code: "KeyG", words: "[G] Gear locker" })
-        .Board => .Some(Tab { code: "KeyC", words: "[C] Case board" })
+        .Shelf => Tab { code: "Escape", cap: "Esc", name: "Shelf" }
+        .Kit => Tab { code: "KeyE", cap: "E", name: "Kit" }
+        .Locker => Tab { code: "KeyG", cap: "G", name: "Gear" }
+        .Board => Tab { code: "KeyC", cap: "C", name: "Case board" }
     }
 }
+
+/// The key that does what the open page offers. Space always dives.
+pub const USE: str = "KeyF"
 
 /// What became of a key pressed at the station.
 @derive(Copy) pub enum Press { Unused, Taken, Chose { choice: rules.Choice } }
@@ -30,40 +32,54 @@ pub fn Page.tab(p: Page) -> Option<Tab> {
     pub open: f32 = 0.0
     /// The finds of the last trip chimed in so far.
     chimed: u64 = 0
-    /// The shelf place the note is about, among those filled.
-    pick: u64 = 0
+    /// The find the shelf's card is about, or none for the first the last trip brought.
+    pick: Option<rules.Item> = Option<rules.Item>.None
     /// Whether you climbed out to it, or only joined here.
     climbed: bool = false
+    /// The kit you are reading about, or none for your own.
+    kit: Option<rules.Kit> = Option<rules.Kit>.None
     gear: Browse = Browse {}
     board: Pinboard = Pinboard {}
 }
 
-/// Someone climbed out: the last trip's finds are shown again from the first, the note on that one.
-pub fn Desk.climbed_out(mut k: Desk, s: rules.Shelf, you: bool) {
-    k = Desk { open: 0.0, chimed: 0, climbed: you, ..k }
-    k.gear.show_new(s)
-    if s.fresh.len() == 0 { return }
-    for i in 0..s.entries.len() { if s.entries[i].item == s.fresh[0] { k.pick = i } }
+/// Someone climbed out. The finds and gear they brought are shown from the first, on the shelf if it was
+/// you. With nothing brought you are back where you were, so a dive by mistake costs you no clue in hand
+/// and no choice half made.
+pub fn Desk.climbed_out(mut k: Desk, s: rules.Shelf, you: bool, brought: u64) {
+    if you {
+        if brought > 0 { k = Desk {} }
+        k.climbed = true
+    }
+    if brought == 0 { return }
+    k.open = 0.0
+    k.chimed = 0
+    // What your buddy brings must not move the piece you are looking at.
+    if k.page != Page.Locker { k.gear.show_new(s) }
+    if s.fresh.len() > 0 { k.pick = .Some(s.fresh[0]) }
 }
 
 /// Seconds before find `i` of the trip is written in.
 fn written(i: u64) -> f32 { 0.45 + i.to_f32() * 0.35 }
 
-/// Whether the action key belongs to the open page instead of diving. The kit page lets it dive.
-pub fn Desk.keeps_act(k: Desk) -> bool { k.page != Page.Shelf && k.page != Page.Kit }
+/// Which way a swim key points, right and down.
+fn way(code: str) -> Option<(f32, f32)> {
+    if code == "KeyA" || code == "ArrowLeft" { return .Some((-1.0, 0.0)) }
+    if code == "KeyD" || code == "ArrowRight" { return .Some((1.0, 0.0)) }
+    if code == "KeyW" || code == "ArrowUp" { return .Some((0.0, -1.0)) }
+    if code == "KeyS" || code == "ArrowDown" { return .Some((0.0, 1.0)) }
+    .None
+}
 
-/// A key went down. A page's key opens and closes it, and every other key goes to the open page.
+/// A key went down. A page's key opens it, and closes it again to the shelf. Every other key goes to
+/// the open page.
 pub fn Desk.press(mut k: Desk, d: rules.Dive, me: u64, s: rules.Shelf, code: str) -> Press {
     for p in Page.values() {
-        if p.tab() is .Some(t) && t.code == code {
-            k.page = if k.page == p { Page.Shelf } else { p }
-            return .Taken
-        }
-    }
-    if code == "Escape" {
+        if p.tab().code != code { continue }
         // A clue being carried goes back first.
-        if k.page == Page.Board && k.board.put_back() { return .Taken }
-        k.page = Page.Shelf
+        if p == Page.Shelf && k.page == Page.Board && k.board.put_back() { return .Taken }
+        k.page = if k.page == p { Page.Shelf } else { p }
+        k.kit = .None
+        if !k.gear.chosen() { k.gear.show_new(s) }
         return .Taken
     }
     match k.page {
@@ -74,13 +90,39 @@ pub fn Desk.press(mut k: Desk, d: rules.Dive, me: u64, s: rules.Shelf, code: str
     }
 }
 
-/// The shelf's keys: A and D read along it, and R begins a new evening.
+/// The find the shelf's card is about.
+fn Desk.picked(k: Desk, s: rules.Shelf) -> Option<rules.Entry> {
+    let newest = if s.fresh.len() > 0 { Option.Some(s.fresh[0]) } else { Option<rules.Item>.None }
+    for pick in [k.pick, newest] { for e in s.entries { if pick == .Some(e.item) { return .Some(e) } } }
+    for side in sides() { for e in shelved(s, side) { return .Some(e) } }
+    .None
+}
+
+/// The ranks each of the shelf's two columns holds.
+fn sides() -> [Vec<rules.Rank>; 2] { [[.Specimen, .Fossil, .Evidence], [.Sample]] }
+
+/// What is on the shelf of these ranks, in the order it stands.
+fn shelved(s: rules.Shelf, ranks: [rules.Rank]) -> Vec<rules.Entry> {
+    let out: Vec<rules.Entry> = []
+    for rank in ranks { for e in s.entries { if e.item.facts().rank == rank { out.push(e) } } }
+    out
+}
+
+/// The shelf's keys: the swim keys look along it, and R begins a new evening.
 fn Desk.press_shelf(mut k: Desk, s: rules.Shelf, code: str) -> Press {
-    let n = s.entries.len()
     if code == "KeyR" { return .Chose { choice: .Evening } }
-    let right = code == "KeyD" || code == "ArrowRight"
-    if !right && code != "KeyA" && code != "ArrowLeft" { return .Unused }
-    if n > 0 { k.pick = (k.pick + (if right { 1 } else { n - 1 })) % n }
+    let .Some((right, down)) = way(code) else { return .Unused }
+    let .Some(from) = k.picked(s) else { return .Taken }
+    let columns = [shelved(s, sides()[0]), shelved(s, sides()[1])]
+    for c in 0u64..2 {
+        for i in 0..columns[c].len() {
+            if columns[c][i].item != from.item { continue }
+            let to = if down > 0.0 { i + 1 } else if down < 0.0 && i > 0 { i - 1 } else { i }
+            let across: u64 = if right > 0.0 { 1 } else if right < 0.0 { 0 } else { c }
+            if columns[across].len() > 0 { k.pick = .Some(columns[across][std.num.min(to, columns[across].len() - 1)].item) }
+            return .Taken
+        }
+    }
     .Taken
 }
 
@@ -97,13 +139,37 @@ pub fn Desk.step(mut k: Desk, s: rules.Shelf, dt: f32) -> bool {
     true
 }
 
+/// The station's sizes of type. Nothing on it is set smaller than `SMALL` but words all in capitals,
+/// which stand as tall as the small letters of `BODY`, and a name that would not otherwise fit.
+const BODY: f32 = 22.0
+const SMALL: f32 = 19.0
+const CAPS: f32 = 15.0
+
+/// Where a page's two halves are: the list from `x`, and the card from `side`.
+@derive(Copy) struct Spread { x: f32, wide: f32, side: f32, broad: f32, top: f32, foot: f32 }
+
+/// The plate at the size the station is read at: larger in a large window, and in a small one no
+/// smaller than still leaves room for a spread.
+fn Hud.stand(mut h: Hud, w: u32, tall: u32, dot: f32) -> Spread {
+    let across = w.to_f32() / dot
+    let high = tall.to_f32() / dot
+    let k = std.f32.min(std.f32.max(std.f32.min(across / 1240.0, high / 700.0), 0.8), std.f32.min(across / 1000.0, high / 620.0))
+    h.dot = dot * k
+    h.w = across / k
+    h.h = high / k
+    let all = std.f32.min(h.w - 56.0, 1184.0)
+    let x = (h.w - all) / 2.0
+    let wide = (all - 24.0) * 0.57
+    Spread { x, wide, side: x + wide + 24.0, broad: all - 24.0 - wide, top: 116.0, foot: h.h - 82.0 }
+}
+
 /// Sets `words` in lines no longer than `width`, `down` apart. Returns where the last one is.
 fn Hud.wrapped(mut h: Hud, words: str, x: f32, y: f32, width: f32, down: f32, set: Set) -> f32 {
     let line = ""
     let at = y
     for word in words.split(" ") {
         let longer = if line.len() == 0 { word.clone() } else { "$line $word" }
-        if h.run(longer, 0.0, 0.0, set, false) > width {
+        if line.len() > 0 && h.run(longer, 0.0, 0.0, set, false) > width {
             h.left(line, x, at, set)
             at += down
             line = word.clone()
@@ -115,112 +181,326 @@ fn Hud.wrapped(mut h: Hud, words: str, x: f32, y: f32, width: f32, down: f32, se
     at
 }
 
+/// Sets `words` on one line, smaller if they would run past `width`.
+fn Hud.fitted(mut h: Hud, words: str, x: f32, y: f32, width: f32, set: Set) -> f32 {
+    let long = h.run(words, 0.0, 0.0, set, false)
+    h.left(words, x, y, Set { size: std.f32.min(set.size, set.size * width / std.f32.max(long, 1.0)), ..set })
+}
+
+/// A small heading. Returns the line under it.
+fn Hud.head(mut h: Hud, words: str, x: f32, y: f32) -> f32 {
+    h.left(words, x, y, Set { size: CAPS, ink: GOLD, track: 1.8 })
+    y + 26.0
+}
+
+const MARK: Set = Set { size: 14.0, ink: Ink { a: 1.0, ..NIGHT }, track: 0.8, flat: true }
+fn Hud.mark_width(mut h: Hud, words: str) -> f32 { h.run(words, 0.0, 0.0, MARK, false) + 12.0 }
+
+/// A gold tag that marks what is new, `x` its left edge and `y` the baseline beside it.
+fn Hud.mark(mut h: Hud, words: str, x: f32, y: f32, seen: f32) {
+    let wide = h.mark_width(words)
+    h.fill(x, y - 14.5, wide, 19.0, GOLD.fade(seen))
+    let _ = h.left(words, x + 6.0, y, Set { ink: MARK.ink.fade(seen), ..MARK })
+}
+
+/// The ground behind what is chosen in a list.
+fn Hud.chosen(mut h: Hud, x: f32, y: f32, wide: f32, high: f32) {
+    h.fill(x, y, wide, high, GOLD.fade(0.17))
+    h.frame(x, y, wide, high, GOLD)
+}
+
+/// What F does here, at the foot of the card. Returns where its words end.
+fn Hud.offer(mut h: Hud, words: str, p: Spread) -> f32 {
+    if words.len() == 0 { return p.side }
+    h.fill(p.side + 20.0, p.foot - 46.0, p.broad - 40.0, h.hair(), RULE)
+    h.fitted(words, p.side + 20.0, p.foot - 17.0, p.broad - 40.0, Set { size: 22.0 })
+}
+
+/// How much smaller a card's words are set so that they end above `foot`, as `draw` would set them.
+fn Hud.fit(mut h: Hud, foot: f32, draw: (mut Hud, f32) -> f32) -> f32 {
+    h.dry = true
+    let k: f32 = 1.0
+    while k > 0.86 && draw(mut h, k) > foot { k -= 0.035 }
+    h.dry = false
+    k
+}
+
 /// Who brought a find back.
 fn whose(e: rules.Entry) -> str { if e.yours && e.theirs { "both of you" } else if e.yours { "you" } else { "your buddy" } }
 
-fn Hud.shelf(mut h: Hud, d: rules.Dive, s: rules.Shelf, pick: u64, x: f32, y: f32, width: f32, tall: f32) {
+/// The shelf: every find by rank, what the last trip brought marked, and how many are still down there.
+fn Hud.shelf(mut h: Hud, d: rules.Dive, s: rules.Shelf, k: Desk, p: Spread) {
+    let picked = k.picked(s)
     let all = rules.Item.values()
-    let across: u64 = if all.len() > 24 { 4 } else { 3 }
-    let rows = (all.len() + across - 1) / across
-    let wide = width / across.to_f32()
-    let high = std.f32.min(tall / rows.to_f32(), 60.0)
-    for i in 0..all.len() {
-        let left = x + (i % across).to_f32() * wide
-        let top = y + (i / across).to_f32() * high
-        let facts = all[i].facts()
-        let ink = rank_ink(facts.rank)
-        let at = s.entries.len()
-        for k in 0..s.entries.len() { if s.entries[k].item == all[i] { at = k } }
-        if at == s.entries.len() {
-            h.frame(left, top, wide - 8.0, high - 8.0, RULE.fade(0.55))
-            h.left("Not yet found", left + 12.0, top + high * 0.36, Set { size: 15.0, face: Face.Italic, ink: SOFT.fade(0.55) })
-            h.left(if d.takes_both(.Find { item: all[i] }) { "${rank_name(facts.rank)} · BOTH DIVERS" } else { rank_name(facts.rank) }, left + 12.0, top + high * 0.66, Set { size: 9.5, ink: ink.fade(0.55), track: 1.8 })
-            continue
+    let most: u64 = 0
+    for side in sides() {
+        let n: u64 = 0
+        for rank in side {
+            let kinds: u64 = 0
+            let have: u64 = 0
+            for i in all { if i.facts().rank == rank { kinds += 1 } }
+            for e in s.entries { if e.item.facts().rank == rank { have += 1 } }
+            if kinds > 0 { n += 1 + have + (if have < kinds { 1u64 } else { 0 }) }
         }
-        let e = s.entries[at]
-        let chosen = at == pick
-        h.fill(left, top, wide - 8.0, high - 8.0, if chosen { ink.fade(0.16) } else { PAPER.fade(0.05) })
-        h.frame(left, top, wide - 8.0, high - 8.0, if chosen { ink } else { ink.fade(0.45) })
-        h.left(facts.latin, left + 12.0, top + high * 0.36, Set { size: 15.0, face: Face.Italic, ink })
-        h.left(facts.name, left + 12.0, top + high * 0.66, Set { size: 13.0, ink: SOFT })
-        if e.count > 1 { h.right("×${e.count}", left + wide - 18.0, top + high * 0.66, Set { size: 13.0, ink: SOFT }) }
+        most = std.num.max(most, n)
+    }
+    let high = std.f32.min((p.foot - p.top) / most.to_f32(), 34.0)
+    let size = std.f32.min(20.0, high * 0.68)
+    for c in 0u64..2 {
+        let x = if c == 0 { p.x } else { p.x + p.wide * 0.45 }
+        let wide = p.wide * (if c == 0 { 0.45f32 } else { 0.55 }) - (if c == 0 { 14.0f32 } else { 0.0 })
+        let y = p.top
+        for rank in sides()[c] {
+            let missing: u64 = 0
+            let both: u64 = 0
+            let have: u64 = 0
+            for i in all {
+                if i.facts().rank != rank { continue }
+                if s.entries.any({ e => e.item == i }) { have += 1 } else {
+                    missing += 1
+                    if d.takes_both(.Find { item: i }) { both += 1 }
+                }
+            }
+            if have + missing == 0 { continue }
+            let _ = h.head("${rank_name(rank)}${if rank == rules.Rank.Evidence { "" } else { "S" }} · $have OF ${have + missing}", x, y + high * 0.72)
+            y += high
+            for e in s.entries {
+                let facts = e.item.facts()
+                if facts.rank != rank { continue }
+                let new = Option<u64>.None
+                for i in 0..s.fresh.len() { if s.fresh[i] == e.item && new.is_none() { new = .Some(i) } }
+                // A find of the last trip is written in when its turn comes.
+                let seen: f32 = match new { .Some(i) => std.f32.clamp((k.open - written(i)) * 4.0, 0.0, 1.0), .None => 1.0 }
+                if picked is .Some(it) { if it.item == e.item { h.chosen(x, y, wide, high) } }
+                let base = y + high * 0.5 + size * 0.3
+                let ink = rank_ink(rank)
+                h.shape(x + 10.0, y + high * 0.5 - 5.0, 10.0, 10.0, Shape.Diamond, ink.fade(seen))
+                let right = x + wide - 8.0
+                if new.is_some() {
+                    right -= h.mark_width("NEW")
+                    h.mark("NEW", right, base, seen)
+                    right -= 8.0
+                }
+                let name = if e.count > 1 { "${facts.name} ×${e.count}" } else { facts.name.clone() }
+                let _ = h.fitted(name, x + 28.0, base, right - x - 28.0, Set { size, ink: ink.fade(seen) })
+                y += high
+            }
+            if missing > 0 {
+                let at = x + 10.0
+                if both == 0 {
+                    for _i in 0..missing {
+                        h.shape(at + 1.0, y + high * 0.5 - 4.0, 8.0, 8.0, Shape.Diamond, rank_ink(rank).fade(0.4))
+                        at += 11.0
+                    }
+                    at += 7.0
+                }
+                let words = if both > 0 { "$missing not yet found, $both for two divers" } else { "$missing not yet found" }
+                let _ = h.fitted(words, at, y + high * 0.5 + size * 0.3, x + wide - at, Set { size: std.f32.min(size, 19.0), face: Face.Italic, ink: SOFT })
+                y += high
+            }
+        }
     }
 }
 
-/// What the last trip brought, written in one find at a time.
-fn Hud.trip(mut h: Hud, s: rules.Shelf, k: Desk, x: f32, y: f32) {
-    let fresh = [tag_of(.Find { item: i }) for i in s.fresh]
-    for p in new_gear(s) { fresh.push(tag_of(.Gear { piece: p })) }
-    let head = if fresh.len() > 0 { if s.yours { "YOU LOGGED" } else { "YOUR BUDDY LOGGED" } } else if k.climbed { "YOU CLIMBED OUT" } else { "WELCOME BACK" }
-    h.left(head, x, y, Set { size: 11.0, ink: GOLD, track: 2.6 })
-    if fresh.len() == 0 {
-        h.wrapped(if k.climbed { "Your bag was empty this trip. Hold [Space] on a find to bag it, then climb out to log it." } else { "The shelf is as you left it. Dive when you are ready." }, x, y + 30.0, 270.0, 23.0, Set { size: 18.0, face: Face.Italic, ink: SOFT })
+/// The least room the shelf's card tries to leave for a find's drawing.
+const DRAWING: f32 = 110.0
+
+/// What the last trip came to, in a line.
+fn trip_words(s: rules.Shelf, k: Desk) -> str {
+    let who = if s.yours { "You" } else { "Your buddy" }
+    let finds = s.fresh.len()
+    let gear = s.gear.fresh
+    if finds > 0 && gear > 0 { "$who logged ${counted(finds, "find")} and ${counted(gear, "piece")} of gear" }
+    else if finds > 0 { "$who logged ${counted(finds, "find")}" }
+    else if gear > 0 { "$who logged ${counted(gear, "piece")} of gear" }
+    else if k.climbed { "You climbed out" }
+    else { "Welcome back" }
+}
+
+/// The shelf's card: what the last trip came to and what waits on the other pages, then the chosen
+/// find. Returns where it ends.
+fn Hud.shelf_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, x: f32, top: f32, width: f32, size: f32) -> f32 {
+    let line = 26.0 * size
+    let y = h.fitted_line(trip_words(s, k), x, top, width, Set { size: 23.0 * size, ink: GOLD }) + line + 2.0
+    let news: Vec<str> = []
+    let (_, board) = board_news(d, me, s)
+    if board.len() > 0 { news.push("[C] $board") }
+    if s.gear.fresh > 0 { news.push("[G] ${counted(s.gear.fresh, "new piece")} in the locker") }
+    if d.evening_waits().is_none() { news.push("[R] Begin a new evening") }
+    for words in news { y = h.fitted_line(words, x, y, width, Set { size: 20.0 * size }) + line + 1.0 }
+    if news.len() == 0 {
+        let words = if s.fresh.len() > 0 { "Dive when you are ready." } else if k.climbed { "Your bag was empty this trip. Hold [Space] on a find to bag it, then climb out to log it." } else { "The shelf is as you left it. Dive when you are ready." }
+        y = h.wrapped(words, x, y, width, line, Set { size: 20.0 * size, ink: SOFT }) + line
+    }
+    let .Some(e) = k.picked(s) else { return y }
+    h.fill(x, y - 14.0, width, h.hair(), RULE)
+    let facts = e.item.facts()
+    y = h.fitted_line(facts.name, x, y + 19.0, width, Set { size: 28.0 * size, ink: rank_ink(facts.rank) }) + 23.0 * size
+    y = h.fitted_line(facts.latin, x, y, width, Set { size: 20.0 * size, face: Face.Italic, ink: SOFT }) + 28.0 * size
+    y = h.wrapped(facts.note, x, y, width, 25.0 * size, Set { size: BODY * size }) + 29.0 * size
+    let _ = h.left("First logged on trip ${e.trip}, by ${whose(e)}", x, y, Set { size: SMALL * size, ink: SOFT })
+    if s.loose().contains(e.item) {
+        y += line
+        let _ = h.left("[C] Pin it on the board", x, y, Set { size: 20.0 * size, ink: GOLD })
+    }
+    y
+}
+
+/// `fitted`, returning the line it was set on.
+fn Hud.fitted_line(mut h: Hud, words: str, x: f32, y: f32, width: f32, set: Set) -> f32 {
+    let _ = h.fitted(words, x, y, width, set)
+    y
+}
+
+/// Atlas families, how much of each the party has logged, and the boon it gives both divers.
+fn Hud.families(mut h: Hud, s: rules.Shelf, all: [rules.Family], x: f32, top: f32, width: f32) {
+    let y = h.head(if all.len() == 1 { "ATLAS FAMILY, FOR BOTH OF YOU" } else { "ATLAS FAMILIES, FOR BOTH OF YOU" }, x, top)
+    let logged = [e.item for e in s.entries]
+    for f in all {
+        let n = f.found(logged)
+        let full = n == f.items.len()
+        h.left(f.name, x, y, Set { size: SMALL, ink: if full { PAPER } else { SOFT } })
+        h.left("$n of ${f.items.len()}", x + width * 0.36, y, Set { size: SMALL, ink: SOFT })
+        let _ = h.fitted(f.boon.words(), x + width * 0.51, y, width * 0.49, Set { size: SMALL, ink: if full { GAIN } else { SOFT } })
+        y += 23.0
+    }
+}
+
+/// The station's name, and beside it the news, or else the place and whether the log is kept.
+fn Hud.masthead(mut h: Hud, d: rules.Dive, s: rules.Shelf, party: bool, p: Spread) {
+    let right = p.side + p.broad
+    let x = h.left("Field Station", p.x, 48.0, Set { size: 30.0 }) + 18.0
+    if h.news_left > 0.0 {
+        let _ = h.fitted(h.news.clone(), x, 48.0, right - x, Set { size: 22.0, ink: h.news_ink.fade(std.f32.min(1.0, h.news_left * 2.0)) })
         return
     }
-    // A big bag's list closes up to stay above the foot of the page.
-    let apart = std.f32.min(46.0, (h.h - 150.0 - y) / fresh.len().to_f32())
-    for i in 0..fresh.len() {
-        let seen = std.f32.clamp((k.open - written(i)) * 4.0, 0.0, 1.0)
-        if seen <= 0.0 { break }
-        let top = y + 32.0 + i.to_f32() * apart + (1.0 - seen) * 8.0
-        h.left(fresh[i].title, x, top, Set { size: 19.0, face: Face.Italic, ink: fresh[i].ink.fade(seen) })
-        h.left(if i < s.fresh.len() { fresh[i].sub.clone() } else { "${fresh[i].kick}, to the locker" }, x, top + 17.0, Set { size: 14.0, ink: SOFT.fade(seen) })
-    }
-}
-
-/// The shelf's page: the last trip, the shelf, the chosen find's note, and the way back into the water.
-fn Hud.shelf_page(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, x: f32) {
-    let foot = h.h - 38.0
-    let note = foot - 62.0
-    h.trip(s, k, x, 172.0)
-    h.shelf(d, s, k.pick, x + 310.0, 158.0, 708.0, note - 30.0 - 158.0)
-    if k.pick < s.entries.len() {
-        let e = s.entries[k.pick]
-        let facts = e.item.facts()
-        h.wrapped(facts.note, x + 310.0, note, 690.0, 21.0, Set { size: 17.0, face: Face.Italic })
-        if s.entries.len() > 1 { h.left("[A] [D] read the shelf", x, note, Set { size: 15.0, face: Face.Italic, ink: SOFT }) }
-        h.left("First logged on trip ${e.trip}, by ${whose(e)}", x, note + 21.0, Set { size: 15.0, face: Face.Italic, ink: SOFT })
-    }
-    let _ = h.middle(if d.evening_waits().is_none() { "[Space] Dive again    [R] Begin a new evening" } else { "[Space] Dive · ${kit_name(d.divers[me])}" }, h.w / 2.0, foot, Set { size: 20.0 })
-}
-
-/// Draws the station in place of the dive's own plate. `party` says whether there is a server to keep the log.
-pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, party: bool, dt: f32, w: u32, tall: u32, dot: f32, mut globals: Vec<f32>) needs { Gpu } {
-    h.begin(dt, w, tall, dot)
-    h.fill(0.0, 0.0, h.w, h.h, Ink { r: 0.012, g: 0.040, b: 0.055, a: 0.90 * std.f32.min(1.0, 0.4 + k.open * 2.0) })
-    h.plate()
-    let mid = h.w / 2.0
-    let x = mid - 505.0
-    let _ = h.middle("PLATE II", mid, 66.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
-    let _ = h.middle("Field Station", mid, 103.0, Set { size: 38.0 })
-    let _ = h.middle("${rules.STATIONS[d.line].name} · ${s.trips} ${if s.trips == 1 { "trip" } else { "trips" }} logged", mid, 125.0, Set { size: 16.0, face: Face.Italic, ink: SOFT })
-    h.fill(mid - 60.0, 138.0, 120.0, 1.0, RULE)
-    let tabs = ""
-    for p in Page.values() {
-        if p.tab() is .Some(t) { tabs.push(if k.page == p { if k.board.carrying() { "    [C] Back to the shelf" } else { "    [Esc] Back to the shelf" } } else { "    ${t.words}" }) }
-    }
-    h.right(tabs, x + 1010.0, 125.0, Set { size: 16.0, face: Face.Italic })
-    match k.page {
-        .Shelf => {
-            h.right(board_news(d, me, s), x + 1010.0, 145.0, Set { size: 15.0, face: Face.Italic, ink: GOLD })
-            h.shelf_page(d, me, s, k, x)
-        }
-        .Kit => h.kit_page(d, me, k.open, x)
-        .Locker => h.locker_page(s, k.gear, x)
-        .Board => h.board_page(d, me, s, k.board, x)
-    }
-
-    let foot = h.h - 38.0
-    h.fill(x, foot - 24.0, 1010.0, 1.0, RULE)
-    let other = d.divers[1 - me]
-    let buddy = if d.waits { "Calling the surface…" } else if !other.here { "Diving alone" } else if other.aboard { "Your buddy is here too" } else if other.down { "Your buddy is out of air!" } else { "Your buddy is in the water" }
-    h.left(buddy, x, foot, Set { size: 16.0, face: Face.Italic, ink: if other.here && other.down { ALARM } else { SOFT } })
+    h.left("${rules.STATIONS[d.line].name} · ${counted(s.trips.to_u64(), "trip")} logged", x, 48.0, Set { size: 20.0, ink: SOFT })
     let (kept, ink) = match s.kept {
         .Saved => ("Everything on the shelf is saved", SOFT)
         .Failed => ("The log could not be saved. The next one tries again.", ALARM)
         .Nowhere => (if party { "No line to the surface: this log will not be kept" } else { "Diving on your own: this log is not kept" }, ALARM)
     }
-    h.right(kept, x + 1010.0, foot, Set { size: 16.0, face: Face.Italic, ink })
-    h.flash()
+    h.right(kept, right, 48.0, Set { size: SMALL, ink })
+}
+
+/// The four tabs, always in the same places. Each says what waits on its page.
+fn Hud.tabs(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, page: Page, p: Spread) {
+    let foot: f32 = 102.0
+    let fine = h.hair()
+    let set = Set { size: 22.0 }
+    let x = p.x
+    let end = p.side + p.broad
+    for t in Page.values() {
+        let tab = t.tab()
+        let words = "[${tab.cap}] ${tab.name}"
+        let news = match t {
+            .Shelf => if s.fresh.len() > 0 { "${s.fresh.len()} NEW" } else { "" }
+            .Kit => ""
+            .Locker => if s.gear.fresh > 0 { "${s.gear.fresh} NEW" } else { "" }
+            .Board => board_news(d, me, s).0
+        }
+        let kit = if t == Page.Kit { kit_name(d.divers[me]) } else { "" }
+        let wide = h.run(words, 0.0, 0.0, set, false) + 30.0
+        let more = if news.len() > 0 { h.mark_width(news) + 9.0 } else if kit.len() > 0 { h.run(kit, 0.0, 0.0, Set { size: 20.0, face: Face.Italic }, false) + 8.0 } else { 0.0 }
+        let on = t == page
+        if on {
+            h.fill(x, 63.0, wide + more, foot - 62.0, CARD)
+            h.fill(x, 63.0, wide + more, 2.0, GOLD)
+            h.fill(x, 63.0, fine, foot - 63.0, GOLD)
+            h.fill(x + wide + more - fine, 63.0, fine, foot - 63.0, GOLD)
+            h.fill(p.x, foot, x - p.x, fine, GOLD)
+            h.fill(x + wide + more, foot, end - x - wide - more, fine, GOLD)
+        }
+        let after = h.left(words, x + 15.0, 90.0, Set { ink: if on { PAPER } else { SOFT }, ..set })
+        if news.len() > 0 { h.mark(news, after + 9.0, 89.0, 1.0) }
+        if kit.len() > 0 { if d.divers[me].kit is .Some(mine) { let _ = h.left(kit, after + 8.0, 90.0, Set { size: 20.0, face: Face.Italic, ink: kit_ink(mine) }) } }
+        x += wide + more + 6.0
+    }
+}
+
+/// The ground of a card, and of the open tab.
+const CARD: Ink = Ink { r: 0.030, g: 0.088, b: 0.094, a: 1.0 }
+
+/// How your buddy is doing, and more of it on a line below.
+fn buddy_words(d: rules.Dive, me: u64, party: bool) -> (str, str) {
+    if d.waits { return ("Calling the surface…", "") }
+    let other = d.divers[1 - me]
+    if !other.here { return ("Diving alone", if party { "Invite a buddy · [I] copies the address" } else { "" }) }
+    if other.aboard { return ("Your buddy is here too", "Carrying the ${kit_name(other)} kit") }
+    let all = rules.areas()
+    let place = all[rules.area_at(all, other.body.at.x, other.body.at.z)].name.clone()
+    if other.down { return ("Your buddy is out of air!", place) }
+    let bag = d.bag(1 - me).len()
+    ("Your buddy is in the water", "$place · ${other.air.ceil().to_u32()} air${if bag > 0 { " · ${counted(bag, "find")}" } else { "" }}")
+}
+
+/// Under every page: your buddy, what the swim keys do here, and the way back into the water.
+fn Hud.footing(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, keys: str, p: Spread) {
+    let other = d.divers[1 - me]
+    let (words, more) = buddy_words(d, me, s.kept != rules.Kept.Nowhere)
+    let top = h.h - 70.0
+    let x = p.x
+    if other.here {
+        h.shape(x, top + 6.0, 13.0, 13.0, Shape.Diamond, suit_ink(1 - me))
+        x += 21.0
+    }
+    h.left(words, x, top + 18.0, Set { size: BODY, ink: if other.here && other.down { ALARM } else { PAPER } })
+    h.left(more, x, top + 40.0, Set { size: SMALL, ink: SOFT })
+    let wide: f32 = 216.0
+    let left = p.side + p.broad - wide
+    h.fill(left, top, wide, 43.0, GOLD)
+    h.frame(left + 3.0, top + 3.0, wide - 6.0, 37.0, Ink { a: 0.45, ..NIGHT })
+    let _ = h.middle("[Space] Dive", left + wide / 2.0, top + 30.0, Set { size: 28.0, ink: Ink { a: 1.0, ..NIGHT }, flat: true })
+    h.right(keys, left - 26.0, top + 29.0, Set { size: 20.0, ink: SOFT })
+}
+
+/// Draws the station in place of the dive's own plate. `party` says whether there is a server to keep the log.
+pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, party: bool, dt: f32, w: u32, tall: u32, dot: f32, mut globals: Vec<f32>) needs { Gpu } {
+    h.begin(dt, w, tall, dot)
+    let p = h.stand(w, tall, dot)
+    h.fill(0.0, 0.0, h.w, h.h, Ink { r: 0.012, g: 0.047, b: 0.058, a: 0.965 * std.f32.min(1.0, 0.4 + k.open * 2.0) })
+    h.plate()
+    h.masthead(d, s, party, p)
+    h.tabs(d, me, s, k.page, p)
+    h.fill(p.side, p.top, p.broad, p.foot - p.top, CARD)
+    h.frame(p.side, p.top, p.broad, p.foot - p.top, RULE)
+    let (x, width) = (p.side + 20.0, p.broad - 40.0)
+    let top = p.top + 32.0
+    let drawing = Option<(rules.Item, f32, f32)>.None
+    match k.page {
+        .Shelf => {
+            h.shelf(d, s, k, p)
+            let picked = k.picked(s)
+            // A low window has room for only the chosen find's own family beside its drawing.
+            let low = p.foot - p.top < 470.0
+            let all: Vec<rules.Family> = []
+            for f in move rules.families() { if !low || (picked is .Some(e) && f.items.contains(e.item)) { all.push(move f) } }
+            let foot = if all.len() > 0 { p.foot - 38.0 - 23.0 * all.len().to_f32() } else { p.foot }
+            let size = h.fit(foot - 24.0 - DRAWING, { mut g, size => g.shelf_card(d, me, s, k, x, top, width, size) })
+            let end = h.shelf_card(d, me, s, k, x, top, width, size) + 14.0
+            if all.len() > 0 { h.families(s, all, x, foot + 8.0, width) }
+            if picked is .Some(e) { drawing = .Some((e.item, end, std.f32.min(foot - 14.0 - end, 230.0))) }
+        }
+        .Kit => {
+            h.kits(d, me, k, p)
+            let size = h.fit(p.foot - 56.0, { mut g, size => g.kit_card(d, me, k, x, p.top, width, size) })
+            let _ = h.kit_card(d, me, k, x, p.top, width, size)
+        }
+        .Locker => {
+            h.locker(s, k.gear, p)
+            h.locker_card(s, k.gear, p)
+        }
+        .Board => {
+            h.board_list(d, me, s, k.board, p)
+            h.board_card(d, me, s, k.board, p)
+        }
+    }
+    h.footing(d, me, s, match k.page {
+        .Shelf => if s.entries.len() > 1 { "[W A S D] Look over the shelf" } else { "" }
+        .Kit => "[W] [S] Look over the kits"
+        .Locker => if s.gear.hung.len() > 0 { "[A] [D] Slot   [W] [S] Piece" } else { "" }
+        .Board => if k.board.carrying() { "[W] [S] Choose a question" } else { "[W A S D] Look over the board" }
+    }, p)
     h.finish(mut globals)
+    if drawing is .Some((item, y, room)) { if room > 40.0 { h.portrait.show(item, x, y, width, room, h.w, h.h, h.dot) } }
 }

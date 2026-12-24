@@ -498,10 +498,10 @@ in vec2 q, uv; flat in vec4 c; flat in vec2 size; flat in int shape;
 uniform sampler2D t1; out vec4 color;
 void main() {
   float a = 1.0, shade = 0.0, dot1 = G[19].z;
-  if (shape == 1) {
+  if (shape == 1 || shape == 7) {
     float d = texture(t1, uv).r - 0.5, w = max(fwidth(d), 1e-4);
     a = clamp(d / w + 0.62, 0.0, 1.0);
-    shade = smoothstep(-0.5, 0.0, d) * 0.62;
+    shade = shape == 1 ? smoothstep(-0.5, 0.0, d) * 0.62 : 0.0;
   } else if (shape == 2) {
     vec2 d = abs(q - size * 0.5); float e = (size.x * 0.5 - d.x - d.y) * 0.707 * dot1;
     a = clamp(e + 0.5, 0.0, 1.0);
@@ -510,7 +510,7 @@ void main() {
   } else if (shape == 4) {
     vec2 d = abs(q - size * 0.5) - size * 0.5 + 2.5;
     float e = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 2.5;
-    a = clamp(1.0 - (abs(e + 0.6) - 0.5) * dot1, 0.0, 1.0); shade = e < 0.0 ? 0.35 : 0.0;
+    a = clamp(1.0 - (abs(e + 0.6) - 0.5) * dot1, 0.0, 1.0); shade = e < 0.0 && c.g > 0.3 ? 0.35 : 0.0;
   } else if (shape == 5) {
     float r = min(size.x, size.y) * 0.5; vec2 d = abs(q - size * 0.5) - size * 0.5 + r;
     a = clamp((r - length(max(d, 0.0))) * dot1, 0.0, 1.0);
