@@ -1,5 +1,5 @@
-/// What stands still along the slough: the boat ramp at Kirby Park and the crabs on its foot, seals and
-/// shorebirds on the banks, and the Tide Gate's wall, tunnel and rungs.
+/// What stands still along the slough: the boat ramp at Kirby Park, and the Tide Gate's wall, tunnel and
+/// rungs. What lives on them is in wildlife.blood.
 namespace client
 
 const OLD_TIMBER: u32 = 0x6a5740
@@ -25,58 +25,22 @@ fn bank_at(reef: rules.Reef, u: f64, y: f64) -> math.Vec3 {
     to_v3(reef.floor_at(rules.uv(u, v)))
 }
 
-fn Built.ramp(mut b: Built, reef: rules.Reef) needs { Gpu } {
-    let m = Mesh.new()
+/// How the boat ramp lies, from the middle of it, with its foot ahead, and how long it is.
+fn ramp_frame(reef: rules.Reef) -> (Frame, f32) {
     let top = bank_at(reef, 163.0, 0.9)
     let foot = bank_at(reef, 163.0, -6.3)
-    let f = laid(top, foot)
-    let long = top.sub(foot).length()
+    (laid(top, foot), top.sub(foot).length())
+}
+
+fn Built.ramp(mut b: Built, reef: rules.Reef) needs { Gpu } {
+    let m = Mesh.new()
+    let (f, long) = ramp_frame(reef)
     for i in 0..5 {
         let z = (i.to_f32() - 2.0) * long / 5.0
         m.block(Frame { at: f.out(v3(0.0, 0.10, z)), ..f }, v3(2.1, 0.14, long / 10.0 - 0.03), made_of(CONCRETE, TIMBER))
     }
     for x in [-2.2f32, 2.2] { m.bar(f.out(v3(x, 0.25, -long * 0.5)), f.out(v3(x, 0.25, long * 0.5)), 0.09, made_of(OLD_TIMBER, TIMBER)) }
-    let shell = Skin { color: rgb(0x9a5a34), glow: rgb(0xc87840).scale(0.02), mottle: SOFT_THING }
-    for (x, z, yaw) in [(-1.2f32, 0.36f32, 0.4f32), (0.3, 0.43, 2.2), (1.5, 0.30, 4.0), (-0.4, 0.22, 5.1), (1.0, 0.12, 1.1)] { m.crab(Frame.new(f.out(v3(x, 0.31, z * long)), yaw, 0.0, 0.0), shell) }
     b.keep(m, f.at, long * 0.5 + 2.5)
-}
-
-/// A shore crab about as wide as a hand.
-fn Mesh.crab(mut m: Mesh, f: Frame, skin: Skin) {
-    m.lump(f, v3(0.0, 0.05, 0.0), v3(0.13, 0.05, 0.095), skin)
-    for x in [-1.0f32, 1.0] {
-        for k in 0..4 {
-            let z = -0.08 + k.to_f32() * 0.05
-            m.tube([rib(f.out(v3(x * 0.10, 0.05, z)), 0.014, 0.014), rib(f.out(v3(x * 0.19, 0.09, z * 1.7)), 0.012, 0.012), rib(f.out(v3(x * 0.25, 0.0, z * 2.1)), 0.005, 0.005)], f.up, skin)
-        }
-        m.lump(f, v3(x * 0.12, 0.06, 0.13), v3(0.035, 0.028, 0.06), skin)
-    }
-}
-
-/// Seals hauled out where the bank meets the water, heads and tails up, and godwits wading beside them.
-fn Built.shore(mut b: Built, reef: rules.Reef, u: f64, seals: u64, mut rng: rules.Rng) needs { Gpu } {
-    let m = Mesh.new()
-    let furs = [0x8a8a84u32, 0x6a665c, 0xa8a294, 0x54524c]
-    for i in 0..seals {
-        let at = bank_at(reef, u + i.to_f64() * 2.3 - seals.to_f64(), 0.12)
-        let f = Frame.new(at.add(v3(0.0, 0.17, 0.0)), 2.2 + rng.next().to_f32() * 1.3, 0.0, 0.25)
-        let fur = Skin { color: rgb(furs[(rng.next() * 3.99).to_u64()]), glow: math.Vec3.ZERO, mottle: SOFT_THING }
-        m.tube([
-            rib(f.out(v3(0.0, 0.34, -0.96)), 0.02, 0.02), rib(f.out(v3(0.0, 0.20, -0.74)), 0.08, 0.07), rib(f.out(v3(0.0, 0.02, -0.38)), 0.22, 0.20),
-            rib(f.out(v3(0.0, 0.0, 0.05)), 0.29, 0.26), rib(f.out(v3(0.0, 0.05, 0.42)), 0.22, 0.20), rib(f.out(v3(0.0, 0.24, 0.68)), 0.14, 0.14),
-            rib(f.out(v3(0.0, 0.33, 0.84)), 0.11, 0.10), rib(f.out(v3(0.0, 0.32, 0.96)), 0.03, 0.03),
-        ], f.up, fur)
-        for x in [-1.0f32, 1.0] { m.lump(f, v3(x * 0.075, 0.38, 0.85), v3(0.022, 0.022, 0.022), Skin { color: rgb(0x080808), glow: math.Vec3.ZERO, mottle: SOFT_THING }) }
-    }
-    for i in 0u64..4 {
-        let at = bank_at(reef, u + 4.5 + i.to_f64() * 1.4 + rng.next(), -0.16)
-        let f = Frame.new(at, rng.next().to_f32() * 6.28, 0.0, 0.0)
-        let leg = Skin { color: rgb(0x3a4448), glow: math.Vec3.ZERO, mottle: SOFT_THING }
-        let plume = Skin { color: rgb(0xb0885a), glow: math.Vec3.ZERO, mottle: SOFT_THING }
-        for x in [-0.045f32, 0.045] { m.bar(f.out(v3(x, 0.0, x)), f.out(v3(x, 0.46, 0.0)), 0.012, leg) }
-        m.tube([rib(f.out(v3(0.0, 0.58, -0.24)), 0.01, 0.01), rib(f.out(v3(0.0, 0.55, -0.08)), 0.085, 0.09), rib(f.out(v3(0.0, 0.57, 0.08)), 0.085, 0.09), rib(f.out(v3(0.0, 0.70, 0.17)), 0.035, 0.035), rib(f.out(v3(0.0, 0.80, 0.21)), 0.042, 0.042), rib(f.out(v3(0.0, 0.79, 0.27)), 0.018, 0.018), rib(f.out(v3(0.0, 0.70, 0.46)), 0.005, 0.005)], f.side, plume)
-    }
-    b.keep(m, bank_at(reef, u, 0.0), 9.0)
 }
 
 /// The wall's timber face on one side, standing `out` of the earth, with the tunnel's mouth in it.
@@ -144,9 +108,6 @@ fn slough_built(reef: rules.Reef) -> Built needs { Gpu } {
     let b = Built { pieces: [] }
     let rng = rules.Rng.new(47)
     b.ramp(reef)
-    b.shore(reef, 133.0, 4, mut rng)
-    b.shore(reef, 90.0, 3, mut rng)
-    b.shore(reef, -52.0, 5, mut rng)
     b.tide_gate(reef, mut rng)
     b.keep(flap_shape(0.0, 0.0), to_v3(rules.uv(rules.TUNNEL_U, rules.FLAP).at_height(-4.3)), 5.0)
     b.flap = .Some(b.pieces[b.pieces.len() - 1].mesh)

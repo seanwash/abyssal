@@ -241,6 +241,7 @@ pub fn View.draw(
     let t = v.targets
     scenery.meadow.load()
     forest.load()
+    scenery.wild.load()
 
     Gpu.state(false, true, true)
     Gpu.pass(v.shadow, 0.0, 0.0, 0.0)
@@ -256,6 +257,7 @@ pub fn View.draw(
     for c in creatures { c.draw_home() }
     Gpu.use_program(v.built.cast, v.globals)
     scenery.draw_built(m.camera)
+    scenery.wild.draw(v.globals, true)
 
     v.set_extra(0.0, 0.0, 0.0, 0.0)
     let deep = m.mood.color.scale(0.32)
@@ -268,6 +270,7 @@ pub fn View.draw(
     for c in creatures { c.draw_home() }
     Gpu.use_program(v.built.seen, v.globals)
     scenery.draw_built(m.camera)
+    scenery.wild.draw(v.globals, false)
     Gpu.use_program(v.kelp.seen, v.globals)
     forest.draw_blades()
     Gpu.use_program(v.weed.seen, v.globals)

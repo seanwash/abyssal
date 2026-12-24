@@ -125,6 +125,8 @@ pub struct Dive {
     pub drone: Drone
     /// Every hammer here, in the order the zone lists them.
     pub hammers: Vec<Hammer>
+    /// Every harbor seal here, in the order the zone lists them.
+    pub seals: Vec<Seal>
     /// Every find, always in the same order: the reef's, what each animal and machine leaves, then lost gear.
     pub haul: Vec<Loot>
     /// The station everyone goes back in at.
@@ -164,6 +166,7 @@ pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
         beasts: reef.animals()
         drone: place.drone(0)
         hammers: place.hammers_at(reef)
+        seals: place.seals_at(reef)
         haul: []
         line: place.first
         gate: place.gate()
@@ -286,13 +289,14 @@ fn Dive.restart(mut d: Dive, reef: Reef) {
     d.events.push(Event.Again)
 }
 
-/// Every body in the dive: both divers, then the animals in order, then the drone.
+/// Every body in the dive: both divers, then the animals in order, then the drone, then the seals.
 pub fn Dive.bodies(d: Dive) -> Vec<Body> {
     let all = [d.divers[0].body, d.divers[1].body]
     let out: Vec<Body> = []
     for b in all { out.push(b) }
     for b in d.beasts { out.push(b.body) }
     out.push(d.drone.body)
+    for s in d.seals { out.push(s.body) }
     out
 }
 
@@ -481,6 +485,7 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
     for i in 0..d.beasts.len() { d.live(i, reef, dt) }
     d.live_drone(reef, dt)
     d.live_hammers(reef, dt)
+    d.live_seals(reef, dt)
     d.pass_lines()
     let out = d.divers[0].here && d.divers[0].down || d.divers[1].here && d.divers[1].down
     if out && !d.divers[0].swimming() && !d.divers[1].swimming() {

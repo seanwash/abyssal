@@ -361,7 +361,7 @@ fn Mesh.tool(mut m: Mesh, f: Frame, p: Pose, v: rules.Diver) {
     let .Some(kit) = v.kit else { return }
     let ready = v.reload <= 0.0
     let hand = p.hand_below(-1.0, kit != rules.Kit.Medic)
-    let s = Stance.of(Frame { at: f.out(hand), ..f })
+    let s = Spine.of(Frame { at: f.out(hand), ..f })
     let steel = Skin { stuff: STEEL, ..Skin.plain(0x9a9a90) }
     let brass = Skin { stuff: STEEL, ..Skin.plain(0xb08a48) }
     let black = Skin { stuff: RUBBER, ..Skin.plain(0x1d2224) }
@@ -398,7 +398,7 @@ fn Mesh.tool(mut m: Mesh, f: Frame, p: Pose, v: rules.Diver) {
             // A soft bag on the right hip with a pale cross, and shears in a sheath on the thigh strap.
             let bag = Skin { stuff: CORDURA, ..Skin.plain(0x33573f) }
             let white = Skin { color: rgb(0xc4bda9), glow: v3(0.03, 0.03, 0.026), stuff: CORDURA }
-            let s = p.stance(f)
+            let s = p.spine(f)
             m.loft(s, [ring(v3(-0.232, 0.028, -0.375), 0.022, 0.030, 0.030), ring(v3(-0.232, 0.028, -0.355), 0.054, 0.076, 0.078), ring(v3(-0.236, 0.028, -0.24), 0.062, 0.088, 0.090), ring(v3(-0.232, 0.028, -0.125), 0.054, 0.076, 0.078), ring(v3(-0.232, 0.028, -0.105), 0.022, 0.030, 0.030)], Cut { up: math.Vec3.Y, square: 3.6, sides: 22 }, bag)
             for (high, long) in [(0.021f32, 0.058f32), (0.055, 0.021)] {
                 m.loft(s, [ring(v3(-0.297, 0.030, -0.24 - long), 0.006, high, high), ring(v3(-0.299, 0.030, -0.24 + long), 0.006, high, high)], Cut { up: math.Vec3.Y, square: 5.0, sides: 10, steps: 1 }, white)
