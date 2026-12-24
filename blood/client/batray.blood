@@ -343,7 +343,7 @@ void main() {
   // What a hammer's blow sends rolling lies flatter, how.z 1, and passes under a diver instead of before them.
   q = corner; h = how; p = where.xyz + (G[16].xyz * corner.x + G[17].xyz * corner.y * mix(1.0, 0.62, how.z)) * where.w;
   // It is drawn this side of the floor it hangs over, which would cut it off sharp.
-  gl_Position = project(p + BACK * where.w * mix(1.6, 0.6, how.z));
+  gl_Position = project(p + BACK * where.w * mix(1.6, 0.4, how.z));
 }"#
 
 const MUD_FS: str = r#"
@@ -354,8 +354,14 @@ void main() {
   float a = h.x * smoothstep(1.0, 0.15, r + (torn - 0.5) * 0.9) * (1.0 - r * r);
   vec3 to, c = mix(vec3(0.075, 0.058, 0.034), vec3(0.20, 0.160, 0.100), smoothstep(0.25, 0.75, torn));
   c *= daylight(p.y) * (0.62 + 0.5 * (q.y * 0.5 + 0.5)) + 0.03 + landed(beam(p, G[8], G[9], to)) * 0.22 + landed(beam(p, G[14], G[15], to)) * 0.22;
-  // That silt is paler, and its crest catches the light.
-  c += h.z * vec3(0.25, 0.178, 0.095) * smoothstep(-0.5, 0.7, q.y + (torn - 0.5) * 1.4);
+  if (h.z > 0.5) {
+    // Rolling silt is one soft bank. Its folds lie in the water, not in each cloud, so no cloud shows its own
+    // edge, and only daylight and lamps light it, so it takes the colour of the water it rolls through.
+    float fold = noise(vec3(p.xz * 0.9, p.y - TIME * 0.5)) * 0.6 + noise(vec3(p.xz * 2.3, p.y * 2.0 - TIME * 0.8)) * 0.4;
+    a = h.x * pow(1.0 - r * r, 1.5) * mix(0.30, 1.0, smoothstep(0.25, 0.65, fold));
+    c = vec3(0.33, 0.245, 0.125) * daylight(p.y) * mix(0.35, 1.35, smoothstep(-0.8, 0.8, q.y * 0.6 + (fold - 0.5) * 3.0));
+    c += vec3(0.33, 0.245, 0.125) * (landed(beam(p, G[8], G[9], to)) + landed(beam(p, G[14], G[15], to))) * 0.22;
+  }
   color = vec4(murk(c, p) * a, a);
 }"#
 

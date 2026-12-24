@@ -403,19 +403,19 @@ fn Mud.roll(mut m: Mud, h: Hammers, d: rules.Dive, ground: rules.Ground, cam: Ca
         if d.hammers[i].wrecked() || since > ROLLS || far < rules.RING_REACH.to_f32() + 5.0 || far > rules.DIN.to_f32() + 2.0 { continue }
         let mid = std.f32.atan2(cam.at.x - foot.x, cam.at.z - foot.z)
         let live = rise(0.0, 0.15, since) * (1.0 - rise(ROLLS * 0.55, ROLLS, since))
-        for n in 0..64 {
-            let odd = ((n * 37) % 64).to_f32() / 64.0
-            let across = (n.to_f32() + 0.5) / 32.0 - 1.0
+        for n in 0..48 {
+            let odd = ((n * 29) % 48).to_f32() / 48.0
+            let across = (n.to_f32() + 0.5) / 24.0 - 1.0
             // Its middle runs ahead of its ends. Most of it is in the front, and the rest thins out behind.
             let back = across * across * 2.4 + odd * odd * odd * 4.5
             let r = far - 6.0 + since * 9.0 - back
             let (s, c) = std.f32.sin_cos(mid + across * 4.6 / far)
             let p = v3(foot.x + s * r, 0.0, foot.z + c * r)
-            let size = (0.80 - 0.34 * odd) * (1.0 - 0.45 * across * across)
+            let size = (0.95 + 0.30 * odd) * (1.0 - 0.40 * across * across)
             // Each clot heaves up and over as it goes.
             let heave = std.f32.sin(since * 11.0 + odd * 40.0) * 0.07
             p.y = ground.height_at(p.x.to_f64(), p.z.to_f64()).to_f32() + size * 0.30 + heave
-            let dense = 0.88 * live * (1.0 - 0.7 * odd) * (1.0 - 0.6 * across * across)
+            let dense = 0.62 * live * (1.0 - 0.8 * odd) * (1.0 - 0.75 * across * across)
             for x in [p.x, p.y, p.z, size, dense, odd * 40.0, 1.0] { m.data.push(x) }
         }
     }
