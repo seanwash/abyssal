@@ -45,8 +45,8 @@ void suit(float stuff, vec3 q, float dots, float how, vec3 n, inout Matter m) {
     m.gloss = 1.4; m.sheen = 1.1; m.rim = 1.6;
   } else if (stuff < 25.5) {
     // A fin's blade: ribs along it, scuffed pale, and dark with use toward the edges.
-    float ribs = abs(fract(q.x * 26.0) - 0.5) * 2.0;
-    m.paint *= mix(0.62, 1.12, smoothstep(0.10, 0.45, ribs)) * mix(0.70, 1.15, broad);
+    float ribs = mix(0.6, abs(fract(q.x * 26.0) - 0.5) * 2.0, smoothstep(0.011, 0.005, dots));
+    m.paint *= mix(0.62, 1.15, smoothstep(0.10, 0.45, ribs)) * mix(0.85, 1.25, broad);
     m.paint = mix(m.paint, vec3(0.05, 0.055, 0.05), smoothstep(0.55, 0.75, grit * 0.5 + broad * 0.5) * 0.45);
     m.high = ribs * 0.004; m.gloss = 0.14; m.sheen = 0.10; m.rim = 0.8;
   } else {
