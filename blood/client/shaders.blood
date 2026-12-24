@@ -147,6 +147,7 @@ float cover(vec3 d, float inner, float outer) {
   return front < 0.05 ? 0.0 : 1.0 - smoothstep(inner, outer, length(d - BACK * front));
 }
 void cutaway(vec3 p) {
+  if (G[21].w > 0.5) return;
   vec3 d = p - BEAST;
   // The rock under an animal ashore stays, unless the diver is right behind it.
   bool under = G[20].w > 0.5 && d.y < 0.0 && length(d.xz) < 2.2;
@@ -216,11 +217,13 @@ void main() {
   // The earth under a cut-away bank is ground the water never reaches, so only a trace of murk covers it.
   if (m.w > 0.5 && p.y < -8.9) { color = vec4(mix(vec3(0.010, 0.009, 0.006), veil(p), thick(p) * 0.10), 1.0); return; }
   // A steep slope between the camera and the diver dissolves as rock does, and a crest right in front of
-  // them. Floor that only rises toward the camera stays.
+  // them. Floor that only rises toward the camera stays, and so does a crest lower on the plate than they
+  // are: it hides nobody, and there is only water behind it.
   float high = p.y - DIVER.y;
   if (high > -0.6) {
     float wall = cover(p - DIVER, 1.7, 4.2) * smoothstep(0.86, 0.72, normalize(n).y) * smoothstep(-0.6, 0.2, high);
-    if (max(wall, cover(p - DIVER, 0.8, 1.7) * smoothstep(0.1, 0.6, high)) > dither()) discard;
+    float crest = cover(p - DIVER, 0.8, 1.7) * smoothstep(0.1, 0.6, high) * smoothstep(-0.7, -0.3, dot(p - DIVER, G[17].xyz));
+    if (max(wall, crest) > dither()) discard;
     // A mud bank between the camera and the channel would hide half the plate, so all of it above the diver goes.
     if (m.w > 0.5 && smoothstep(3.0, 6.0, dot(p - DIVER, BACK)) * smoothstep(-0.6, 0.5, high) > dither()) discard;
   }

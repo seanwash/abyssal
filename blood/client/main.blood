@@ -798,8 +798,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         lamp: lamps[g.me]
         clock: clock.to_f32()
         diver: at
-        // Rock is cut away before a machine as it is before an animal. The opening's plates keep most of it.
-        beast: machine ?? (match near { .Some(i) => if g.opening.on { beasts[i].add(camera.back.scale(2.0)) } else { beasts[i] }, .None => v3(0.0, 900.0, 0.0) })
+        // Rock is cut away before a machine as it is before an animal.
+        beast: machine ?? (match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) })
         ashore: match near { .Some(i) => g.dive.beasts[i].nature().ashore, .None => false }
         parts: match near { .Some(i) => g.stage.creatures[i].parts_haze(), .None => 0.0 }
         buddy: if g.dive.divers[other].here && !g.dive.divers[other].aboard { .Some(to_v3(bodies[other].at)) } else { .None }
@@ -810,6 +810,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         // The shadow falls under `beast`, so a machine there must not wear an animal's.
         shade: match near { .Some(i) if machine.is_none() => g.stage.creatures[i].shade(g.stage.reef), _ => (0.0, 0.0) }
         sight: sight(g.dive.divers[g.me])
+        whole: g.opening.on && g.opening.scene == .Sealion
     }, g.stage.reef, mut g.stage.scenery, g.stage.forest, g.plankton, g.bubbles, g.flats.mud, g.shafts, g.stage.creatures, w, h)
     if g.opening.on {
         g.hud.draw_story(g.opening, g.dive.beasts[LION], g.muted, dt, w, h, dot, mut g.view.globals)

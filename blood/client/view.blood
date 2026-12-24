@@ -112,6 +112,8 @@ pub struct Moment {
     pub shade: (f32, f32)
     /// How far your lamp reaches, as a multiple of the usual.
     pub sight: f32
+    /// Whether rock and kelp stay whole, as on a page of the opening where they hide nobody.
+    pub whole: bool
 }
 
 pub fn View.open() -> View needs { Gpu } {
@@ -213,7 +215,7 @@ fn View.set_globals(mut v: View, m: Moment, bed: f32) {
     v.row(c.at, m.mood.settled)
     v.row(math.Vec3.ZERO, 0.0)
     v.row(m.beast, if m.ashore { 1.0 } else { -m.parts })
-    v.row(v3(m.shade.0, m.shade.1, 0.0), 0.0)
+    v.row(v3(m.shade.0, m.shade.1, 0.0), if m.whole { 1.0 } else { 0.0 })
 }
 
 /// Sets `G[19]`, which only some passes read.
