@@ -3,7 +3,7 @@
 namespace rules
 
 /// Raised when messages or rules change, so a page left open reloads instead of playing by the old ones.
-pub const WIRE: u8 = 22
+pub const WIRE: u8 = 23
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
@@ -45,6 +45,7 @@ pub fn Choice.write(c: Choice) -> Vec<u8> {
         .Wear { piece } => [10, (piece / 256).to_u64(), (piece % 256).to_u64()]
         .GiveAway { piece } => [11, (piece / 256).to_u64(), (piece % 256).to_u64()]
         .Kit { kit } => [3, kit.tag(), 0]
+        .Travel { zone } => [4, zone.tag(), 0]
     }
     [WIRE, row[0].to_u8(), row[1].to_u8(), row[2].to_u8()]
 }
@@ -59,6 +60,7 @@ pub fn Choice.read(b: [u8]) -> Option<Choice> {
         10 => .Some(.Wear { piece: b[2].to_u16() * 256 + b[3].to_u16() })
         11 => .Some(.GiveAway { piece: b[2].to_u16() * 256 + b[3].to_u16() })
         3 => .Some(.Kit { kit: Kit.at(b[2].to_u64())? })
+        4 => .Some(.Travel { zone: Zone.at(b[2].to_u64())? })
         _ => .None
     }
 }
@@ -149,13 +151,16 @@ fn Pen.shelf(mut p: Pen, s: Shelf) {
     }
     s.case.write(mut p)
     s.gear.write(mut p)
+    p.byte(s.zones.len().to_u8())
+    for z in s.zones { p.byte(z.tag().to_u8()) }
+    for z in s.heading { p.byte(match z { .Some(it) => it.tag().to_u8(), .None => NO_ONE }) }
 }
 fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     let trips = r.u32_le()?
     let flags = r.u8()?
     let s = Shelf {
         trips, yours: flags & 1 != 0, kept: if flags & 2 != 0 { .Saved } else if flags & 4 != 0 { .Failed } else { .Nowhere }, fresh: [], entries: []
-        case: Case { pins: [], settled: [], marks: [] }, gear: Rack { hung: [], fresh: 0 }
+        case: Case { pins: [], settled: [], marks: [] }, gear: Rack { hung: [], fresh: 0 }, zones: [], heading: [.None, .None]
     }
     for _i in 0..r.u8()? { s.fresh.push(Item.at(r.u8()?.to_u64())?) }
     for _i in 0..r.u8()? {
@@ -167,6 +172,8 @@ fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     }
     s.case = read_case(mut r)?
     s.gear = read_rack(mut r)?
+    for _i in 0..r.u8()? { s.zones.push(Zone.at(r.u8()?.to_u64())?) }
+    for i in 0u64..2 { s.heading[i] = Zone.at(r.u8()?.to_u64()) }
     .Some(s)
 }
 
@@ -175,7 +182,8 @@ fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
 pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
     let p = Pen { out: [] }
     p.byte(WIRE)
-    p.byte(seat.to_u8())
+    // The seat in the lowest bit, and over it the zone the rest is about.
+    p.byte((seat + d.place.zone.tag() * 2).to_u8())
     p.out.push_u32_le(used)
     p.num(d.clock)
     p.num(d.wiped)
@@ -230,12 +238,16 @@ fn read_beast(mut r: std.bytes.Reader, mut b: Beast) -> Option<()> {
     .Some(())
 }
 
-/// Reads what `Dive.write` wrote into `d`, or nothing if the bytes are not that.
+/// The zone a message from `Dive.write` is about. A browser goes there before it reads the rest, since
+/// how many animals and finds to expect depends on it.
+pub fn zone_of(b: [u8]) -> Option<Zone> { if b.len() < 2 || b[0] != WIRE { .None } else { Zone.at((b[1] / 2).to_u64()) } }
+
+/// Reads what `Dive.write` wrote into `d`, or nothing if the bytes are not that or are about another zone.
 pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
     let r = std.bytes.Reader.new(b)
     if r.u8()? != WIRE { return .None }
-    let seat = r.u8()?.to_u64()
-    if seat > 1 { return .None }
+    if zone_of(b) != .Some(d.place.zone) { return .None }
+    let seat = (r.u8()? % 2).to_u64()
     let used = r.u32_le()?
     d.clock = read_num(mut r)?
     d.wiped = read_num(mut r)?

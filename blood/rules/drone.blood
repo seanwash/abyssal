@@ -15,8 +15,6 @@
 namespace rules
 
 const DRONE_HULL: Hull = Hull { r: 0.55, h: 0.45 }
-/// The corners of its patrol, and how deep each is.
-const PATROL: [(Uv, f64); 4] = [(Uv { u: -20.0, v: 16.0 }, -4.5), (Uv { u: -40.0, v: 22.0 }, -5.0), (Uv { u: -46.0, v: 10.0 }, -4.0), (Uv { u: -28.0, v: 6.0 }, -4.5)]
 /// How far off it sees a diver, and the seconds it goes on looking for one it has lost.
 const SIGHT: f64 = 8.0
 const SEARCH: f64 = 2.5
@@ -71,6 +69,8 @@ pub const OPENED: f64 = 8.0
 }
 
 @derive(Copy) pub struct Drone {
+    /// Whether this zone has one.
+    pub here: bool = true
     pub body: Body
     pub pitch: f64 = 0.0
     pub doing: Drive = Drive.Patrol
@@ -95,9 +95,13 @@ pub const OPENED: f64 = 8.0
     pub earlier: u64
 }
 
-fn corner(i: u64) -> P3 { PATROL[i % PATROL.len()].0.at_height(PATROL[i % PATROL.len()].1) }
+fn Place.corner(p: Place, i: u64) -> P3 { p.patrol[i % p.patrol.len()].0.at_height(p.patrol[i % p.patrol.len()].1) }
 
-fn Drone.new(earlier: u64) -> Drone { Drone { body: Body { at: corner(0), vel: P3.ZERO, yaw: 0.0 }, earlier } }
+/// The drone that patrols this zone, or none, after `earlier` others were wrecked this evening.
+fn Place.drone(p: Place, earlier: u64) -> Drone {
+    let here = p.patrol.len() > 0
+    Drone { here, body: Body { at: if here { p.corner(0) } else { P3.ZERO }, vel: P3.ZERO, yaw: 0.0 }, earlier }
+}
 
 pub fn Drone.wrecked(m: Drone) -> bool { m.doing is .Wreck }
 /// How far along its charge is, 0 to 1.
@@ -147,7 +151,7 @@ fn Reef.clear(r: Reef, a: P3, b: P3) -> bool {
 
 /// How far diver `me` is from the drone, if their key reaches it.
 fn Dive.drone_near(d: Dive, me: u64) -> Option<f64> {
-    if d.drone.wrecked() { return .None }
+    if !d.drone.here || d.drone.wrecked() { return .None }
     let to = d.drone.body.at.less(d.divers[me].body.at)
     let far = hyp3(to.x, to.y * 0.5, to.z)
     let reaches = if d.divers[me].carries(.Harpoon) { to.length() < BOLT_REACH && d.drone.sees[me] } else { far < GRASP }
@@ -220,7 +224,7 @@ fn Dive.strike(mut d: Dive, by: u64) {
 /// A ping from diver `by` opens its plating, if it is in reach and not shut tight.
 fn Dive.open_drone(mut d: Dive, by: u64) {
     let more = 1.0 + d.divers[by].build.share(.Ping)
-    if d.drone.wrecked() || d.drone.doing is .Reel { .. } || d.drone.body.at.dist(d.divers[by].body.at) > PING_REACH * more { return }
+    if !d.drone.here || d.drone.wrecked() || d.drone.doing is .Reel { .. } || d.drone.body.at.dist(d.divers[by].body.at) > PING_REACH * more { return }
     d.drone.opened = OPENED * more
     d.events.push(Event.Opened { by })
 }
@@ -264,7 +268,7 @@ fn Dive.leave_salvage(mut d: Dive, reef: Reef, by: u64) {
 /// Another drone takes the place of a wrecked one as diver `i` goes in, unless their buddy is still down there.
 /// One out of air counts, since their bag may hold what the last one left.
 fn Dive.send_drone(mut d: Dive, i: u64) {
-    if d.drone.wrecked() && !(d.divers[1 - i].here && !d.divers[1 - i].aboard) { d.drone = Drone.new(d.drone.earlier + 1) }
+    if d.drone.wrecked() && !(d.divers[1 - i].here && !d.divers[1 - i].aboard) { d.drone = d.place.drone(d.drone.earlier + 1) }
 }
 
 /// Keeps from shocking anyone for at least `seconds`.
@@ -315,6 +319,7 @@ fn Drone.wind_up(m: Drone) -> Drive {
 
 /// One step of the drone's mind, then the water moves its body.
 fn Dive.live_drone(mut d: Dive, reef: Reef, dt: f64) {
+    if !d.drone.here { return }
     for i in 0u64..2 {
         let at = d.divers[i].body.at
         d.drone.sees[i] = d.divers[i].swimming() && at.dist(d.drone.body.at) < SIGHT && reef.clear(d.drone.body.at, at)
@@ -336,8 +341,8 @@ fn Dive.live_drone(mut d: Dive, reef: Reef, dt: f64) {
     let quick = if m.hull.ceil() < 3.0 { 3.0 } else { 2.6 }
     match m.doing {
         .Patrol => {
-            if m.body.at.dist(corner(m.corner)) < 1.5 { m.corner = (m.corner + 1) % PATROL.len() }
-            m.glide(reef, corner(m.corner), 1.7, 2.0, dt)
+            if m.body.at.dist(d.place.corner(m.corner)) < 1.5 { m.corner = (m.corner + 1) % d.place.patrol.len() }
+            m.glide(reef, d.place.corner(m.corner), 1.7, 2.0, dt)
             m.turn(m.body.vel, 1.8, dt)
             if prey.is_some() {
                 m.doing = .Hunt { lost: 0.0 }
@@ -408,6 +413,10 @@ fn Dive.shock(mut d: Dive) {
 }
 
 fn Drone.write(m: Drone, mut p: Pen) {
+    if !m.here {
+        p.byte(NO_ONE)
+        return
+    }
     let rate = if m.doing is .Charge { rate, .. } { rate } else { 0.0 }
     let (doing, x): (u8, f64) = match m.doing {
         .Patrol => (0, 0.0)
@@ -427,6 +436,7 @@ fn Drone.write(m: Drone, mut p: Pen) {
 
 fn read_drone(mut r: std.bytes.Reader) -> Option<Drone> {
     let doing = r.u8()?
+    if doing == NO_ONE { return .Some(Drone { here: false, body: Body { at: P3.ZERO, vel: P3.ZERO, yaw: 0.0 }, earlier: 0 }) }
     let body = read_body(mut r)?
     let x = read_num(mut r)?
     let rate = read_num(mut r)?

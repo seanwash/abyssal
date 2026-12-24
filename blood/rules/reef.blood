@@ -100,7 +100,7 @@ pub fn Boulder.half_height(b: Boulder) -> f64 { b.r * b.sy * 0.92 }
 }
 
 const CELL: f64 = 8.0
-/// Cells per side, centred on the world's origin: 512 m, wider than the zone.
+/// Cells per side, centred on the world's origin: 512 m, wider than any zone may be.
 const SIDE: u64 = 64
 /// How far past a boulder's edge `near` still finds it.
 const NEAR_PAD: f64 = 3.0
@@ -144,7 +144,12 @@ pub fn RockGrid.near(g: RockGrid, x: f64, z: f64) -> [u32] from { g } {
     g.items.view_of()[g.start[c].to_u64()..g.start[c + 1].to_u64()]
 }
 
+/// The part of the map divers can swim in.
+@derive(Copy) pub struct Bounds { pub u0: f64, pub u1: f64, pub v0: f64, pub v1: f64 }
+
 pub struct Reef {
+    pub zone: Zone
+    pub bounds: Bounds
     pub ground: Ground
     pub boulders: Vec<Boulder>
     pub rocks: RockGrid

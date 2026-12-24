@@ -3,7 +3,9 @@
 /// diver marks the answer they believe, and it is settled when everyone marks the same one. An answer
 /// the clues rule out is struck with the reason, and the others stay open.
 ///
-/// Every word and number of the case is here: the clues, then the questions, then the page's end.
+/// The questions stand on pages. A page opens once the one before it is worked out.
+///
+/// Every word and number of the case is here: the clues, then the questions, then the pages.
 /// A clue says what a diver saw. What it means is for the divers to say.
 namespace rules
 
@@ -109,8 +111,8 @@ fn sensor_clue() -> Facts {
     }
 }
 
-/// The page's questions, in the order they stand on it. To add one, give it a line here and its
-/// puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
+/// Every question, in the order they stand on their pages. To add one, give it a line here, its page and
+/// its puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
 @derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite, Machine }
 
 pub struct Answer {
@@ -176,9 +178,30 @@ pub fn Question.puzzle(q: Question) -> Puzzle {
     }
 }
 
-pub const PAGE_TITLE: str = "What is wrong with the bay?"
-/// What the page says once every question on it is answered.
-pub const PAGE_END: str = "Something out toward Moss Landing may be feeding the bloom, and someone is dumping rock in the bay. The next page asks who."
+/// The pages of the case, in order. To add one, give it a line here and its words below, then put
+/// questions on it in `Question.page`.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum CasePage { One }
+
+pub struct PageWords {
+    pub name: str
+    /// The same name as a heading.
+    pub head: str
+    pub title: str
+    /// What the page says once every question on it is answered.
+    pub end: str
+}
+
+pub fn CasePage.words(p: CasePage) -> PageWords {
+    match p {
+        .One => PageWords {
+            name: "Page one", head: "PAGE ONE", title: "What is wrong with the bay?"
+            end: "Something out toward Moss Landing may be feeding the bloom, and someone is dumping rock in the bay. The next page asks who."
+        }
+    }
+}
+
+/// The page a question stands on.
+pub fn Question.page(q: Question) -> CasePage { match q { .Nitrate | .Sickness | .Ammonite | .Machine => .One } }
 
 /// An answer the party settled on, right or wrong, and who agreed on it.
 struct Verdict { question: Question, answer: u64, by: Vec<str> }
@@ -216,6 +239,11 @@ fn Board.read_line(mut b: Board, words: [str]) -> bool {
         return true
     }
     false
+}
+
+/// Whether the party has worked out page `p`.
+fn Board.worked_out(b: Board, p: CasePage) -> bool {
+    Case { pins: [], settled: [Settled { question: v.question, answer: v.answer, yours: false, theirs: false } for v in b.verdicts], marks: [] }.closed(p)
 }
 
 /// A settled answer, and whether you or your buddy had a hand in it.
@@ -272,24 +300,36 @@ pub fn Case.marked(c: Case, q: Question, yours: bool) -> Option<u64> {
 /// Whether this page has answers to a question.
 pub fn Question.answerable(q: Question) -> bool { q.puzzle().answers.len() > 0 }
 
-/// Whether every question on the page is answered, but for those left to a later one.
-pub fn Case.closed(c: Case) -> bool {
-    for q in Question.values() { if q.answerable() && c.solved(q).is_none() { return false } }
+/// Whether every question on page `p` is answered, but for those left to a later one.
+pub fn Case.closed(c: Case, p: CasePage) -> bool {
+    for q in Question.values() { if q.page() == p && q.answerable() && c.solved(q).is_none() { return false } }
     true
 }
 
-/// Whether the page asks this yet.
+/// The pages the party can read: the first, and each after one that is worked out.
+pub fn Case.pages(c: Case) -> Vec<CasePage> {
+    let out: Vec<CasePage> = []
+    for p in CasePage.values() {
+        out.push(p)
+        if !c.closed(p) { break }
+    }
+    out
+}
+
+/// Whether the case asks this yet.
 pub fn Shelf.asks(s: Shelf, q: Question) -> bool {
+    if !s.case.pages().contains(q.page()) { return false }
     if q.answerable() { return true }
     for e in s.entries { if q.puzzle().needs.contains(e.item) { return true } }
     false
 }
 
-/// The logged clues not pinned yet.
+/// The logged clues not pinned yet, but for those to a page still shut.
 pub fn Shelf.loose(s: Shelf) -> Vec<Item> {
     let out: Vec<Item> = []
+    let pages = s.case.pages()
     for e in s.entries {
-        for q in Question.values() { if q.puzzle().needs.contains(e.item) && !s.case.pins.contains(e.item) { out.push(e.item) } }
+        for q in Question.values() { if pages.contains(q.page()) && q.puzzle().needs.contains(e.item) && !s.case.pins.contains(e.item) { out.push(e.item) } }
     }
     out
 }

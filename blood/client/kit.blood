@@ -191,7 +191,7 @@ fn Hud.kit_card(mut h: Hud, d: rules.Dive, me: u64, k: Desk, x: f32, top: f32, w
     y += 33.0 * size
     for line in said.lines { y = h.wrapped(line, x, y, width, 25.0 * size, Set { size: BODY * size }) + 33.0 * size }
     let (who, whose) = carrier(d, me, kit)
-    let words = if v.kept && v.carries(kit) { "You keep it until you climb out at ${rules.STATIONS[rules.STATIONS.len() - 1].name}" } else { who }
+    let words = if v.kept && v.carries(kit) { "You keep it until you climb out at ${d.place.lines[d.place.lines.len() - 1].name}" } else { who }
     h.wrapped(words, x, y, width, 24.0 * size, Set { size: 20.0 * size, ink: whose })
 }
 

@@ -68,13 +68,13 @@ test "alone, one diver can work out the whole page, wrong answers and all" {
     for q in Question.values() {
         d.pin_all(reef, q)
         if !q.answerable() { continue }
-        assert !d.shelf(0).case.closed()
+        assert !d.shelf(0).case.closed(.One)
         d.choose(reef, 0, .Mark { question: q, answer: wrong_answer(q) })
         assert d.shelf(0).case.struck(q, wrong_answer(q))
         assert !d.shelf(0).case.open(q, wrong_answer(q))
         d.choose(reef, 0, .Mark { question: q, answer: right_answer(q) })
     }
-    assert d.shelf(0).case.closed()
+    assert d.shelf(0).case.closed(.One)
 }
 
 test "two divers settle an answer only when both mark the same one" {
@@ -190,10 +190,10 @@ test "the drone's question is asked once its housing is logged, and the page clo
         d.pin_all(reef, q)
         d.choose(reef, 0, .Mark { question: q, answer: right_answer(q) })
     }
-    assert d.shelf(0).case.closed()
+    assert d.shelf(0).case.closed(.One)
     assert d.shelf(0).loose().contains(.DroneHousing)
     d.pin_all(reef, .Machine)
-    assert d.shelf(0).loose().len() == 0 && d.shelf(0).case.closed()
+    assert d.shelf(0).loose().len() == 0 && d.shelf(0).case.closed(.One)
 }
 
 test "either machine's clue asks whose it was, and pinning both leaves the question without an answer" {

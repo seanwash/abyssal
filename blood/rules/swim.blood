@@ -88,10 +88,10 @@ fn resolve_boulders(reef: Reef, mut s: Body, hull: Hull) -> bool {
 }
 
 /// Keeps the body inside the zone and stops its velocity outward.
-fn keep_in_bounds(mut s: Body) {
+fn keep_in_bounds(mut s: Body, b: Bounds) {
     let p = to_map(s.at.x, s.at.z)
-    let u = std.f64.clamp(p.u, U0, U1)
-    let v = std.f64.clamp(p.v, V0, V1)
+    let u = std.f64.clamp(p.u, b.u0, b.u1)
+    let v = std.f64.clamp(p.v, b.v0, b.v1)
     if u == p.u && v == p.v { return }
     s.at = uv(u, v).at_height(s.at.y)
     let m = to_map(s.vel.x, s.vel.z)
@@ -128,7 +128,7 @@ pub fn collide(reef: Reef, mut s: Body, hull: Hull, from: P3) {
             s.at.y = CEILING
             s.vel.y = std.f64.min(0.0, s.vel.y)
         }
-        keep_in_bounds(mut s)
+        keep_in_bounds(mut s, reef.bounds)
         if !moved { break }
     }
 }

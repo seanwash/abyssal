@@ -65,7 +65,7 @@ test "two divers never carry the same kit, and each keeps theirs from diving in 
     assert d.events[d.events.len() - 1] is Event.Refused { who: 0, why: .KitKept }
     assert d.divers[0].carries(.Medic)
     d.key(reef, 0, false, .Short)
-    d.divers[0].body.at = STATIONS[2].at.at_height(-1.0)
+    d.divers[0].body.at = d.place.lines[2].at.at_height(-1.0)
     d.key(reef, 0, false, .Short)
     assert d.divers[0].aboard
     d.choose(reef, 0, .Kit { kit: .Harpoon })

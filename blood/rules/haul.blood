@@ -51,14 +51,14 @@ fn Dive.lay_out(mut d: Dive, reef: Reef) {
     let left: Vec<Loot> = []
     for l in d.haul { if l.of_tide() && l.lot == Lot.Lying { left.push(l) } }
     d.haul.clear()
-    for s in spots() {
+    for s in d.place.spots {
         let at = reef.floor_at(s.at).plus(P3 { x: 0.0, y: REST_HEIGHT, z: 0.0 })
         d.haul.push(Loot { thing: .Find { item: s.item }, lot: if d.log.done_with(s.item) { .Away } else { .Lying }, at, home: at })
     }
     for i in 0..d.beasts.len() {
         for item in d.beasts[i].leaves() { d.haul.push(Loot { thing: .Find { item }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(i) }) }
     }
-    d.haul.push(Loot { thing: .Find { item: .DroneHousing }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(d.beasts.len()) })
+    if d.drone.here { d.haul.push(Loot { thing: .Find { item: .DroneHousing }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(d.beasts.len()) }) }
     d.lay_gear(left)
 }
 

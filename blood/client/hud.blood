@@ -271,11 +271,11 @@ fn bag_caption(d: rules.Dive, me: u64, find: u64) -> Caption {
 /// What to do at a station's line, for a diver beside one.
 fn line_caption(d: rules.Dive, me: u64) -> Option<Caption> {
     let at = d.divers[me].body.at
-    let line = rules.nearest_line(at)
-    if rules.line_away(line, at) > 3.5 { return .None }
+    let line = d.nearest_line(at)
+    if d.line_away(line, at) > 3.5 { return .None }
     let n = d.bag(me).len()
     .Some(Caption {
-        kick: "FIELD STATION", title: rules.STATIONS[line].name.clone()
+        kick: "FIELD STATION", title: d.place.lines[line].name.clone()
         sub: if n == 0 { "Your bag is empty" } else if n == 1 { "One find in your bag" } else { "$n finds in your bag" }
         act: if d.target(me) is rules.Target.Climb { "Press [Space] to climb out and log what you have" } else { "Rise [K] to the top of the line to climb out" }
     })
@@ -530,8 +530,8 @@ fn Hud.label(mut h: Hud, l: rules.Loot, cam: Camera, aimed: bool, mut placed: Ve
 fn Hud.way_out(mut h: Hud, d: rules.Dive, me: u64, cam: Camera) {
     if d.bag(me).len() == 0 { return }
     let at = d.divers[me].body.at
-    let line = rules.nearest_line(at)
-    let (x, y) = h.over(to_v3(rules.STATIONS[line].at.at_height(-0.6)), cam)
+    let line = d.nearest_line(at)
+    let (x, y) = h.over(to_v3(d.place.lines[line].at.at_height(-0.6)), cam)
     let dx = x - h.w / 2.0
     let dy = y - h.h / 2.0
     let over = std.f32.max(dx.abs() / (h.w / 2.0 - 90.0), dy.abs() / (h.h / 2.0 - 130.0))
@@ -540,7 +540,7 @@ fn Hud.way_out(mut h: Hud, d: rules.Dive, me: u64, cam: Camera) {
     let py = h.h / 2.0 + dy / over
     h.shape(px - 60.0, py - 26.0, 120.0, 62.0, Shape.Shade, Ink { a: 0.8, ..NIGHT })
     h.shape(px - 8.0, py - 8.0, 16.0, 16.0, Shape.Diamond, GOLD)
-    let words = "${rules.STATIONS[line].name} · ${rules.line_away(line, at).to_u32()} m"
+    let words = "${d.place.lines[line].name} · ${d.line_away(line, at).to_u32()} m"
     let half = h.run(words, 0.0, 0.0, Set { size: 16.0 }, false) / 2.0
     let _ = h.middle(words, std.f32.clamp(px, half + 30.0, h.w - half - 30.0), py + 26.0, Set { size: 16.0, face: Face.Italic })
 }
@@ -624,7 +624,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     let clock = d.clock.to_f32()
     let me = d.divers[r.me]
     h.plate()
-    h.left("PLATE I · CANNERY ROW", 30.0, 38.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
+    h.left(d.place.plate, 30.0, 38.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
     h.left(r.place, 30.0, 63.0, Set { size: 26.0 })
     h.left(r.sub, 30.0, 82.0, Set { size: 16.0, face: Face.Italic, ink: SOFT })
     h.right("DEPTH", h.w - 28.0, 38.0, Set { size: 11.0, ink: SOFT, track: 2.6 })
@@ -654,7 +654,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     for i in r.named { h.label(d.haul[i], r.camera, r.aimed == .Some(i), mut placed) }
     h.way_out(d, r.me, r.camera)
 
-    if r.camera.sees(r.drone, 1.0) { h.hull(d.drone, r.drone, r.camera) }
+    if d.drone.here && r.camera.sees(r.drone, 1.0) { h.hull(d.drone, r.drone, r.camera) }
     for i in 0..d.beasts.len() {
         let b = d.beasts[i]
         // The song carries its animal's meter with it.
@@ -677,7 +677,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     }
     let turned = d.gate.open.to_f32()
     let valve = to_v3(rules.VALVE.at_height(-7.6))
-    if turned > 0.0 && turned < 1.0 && r.camera.sees(valve, 0.0) { h.meter(valve, r.camera, turned, GOLD) }
+    if d.gate.here && turned > 0.0 && turned < 1.0 && r.camera.sees(valve, 0.0) { h.meter(valve, r.camera, turned, GOLD) }
     let waits = Caption { act: "You can swim. Everything else waits until the line is back.", stuck: true }
     h.caption(if r.waiting { waits } else { caption(d, r.me, h.hints > 0.0, r.near, r.sounded) }, me.stroke.act, h.h + 6.0 - row)
     h.flash()

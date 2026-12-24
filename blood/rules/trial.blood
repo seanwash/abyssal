@@ -1,0 +1,27 @@
+/// The trial reef: a bare floor with one line, one find and one animal, which shows that the game holds
+/// more than one zone. Players cannot reach it. A server started with `ABYSSAL_TRIAL` set opens it to
+/// parties that have worked out page one, for checks.
+namespace rules
+
+const TRIAL_NEST: Uv = Uv { u: 9.0, v: 3.0 }
+const TRIAL_BOUNDS: Bounds = Bounds { u0: -20.0, u1: 20.0, v0: -16.0, v1: 16.0 }
+
+fn trial_place() -> Place {
+    Place {
+        zone: .Trial, name: "Trial Reef", plate: "PLATE 0 · TRIAL REEF"
+        areas: [area("Trial Reef", "Bare sand", uv(0.0, 0.0), 24.0, 0x3a675c, 0.86, 1.45, 1.0)]
+        lines: [Station { name: "Trial Reef line", at: uv(-8.0, 0.0) }]
+        first: 0
+        spots: [Spot { item: .TurbanSnail, at: uv(-2.0, 0.0) }]
+        tide: []
+        patrol: []
+    }
+}
+
+fn trial_animals(reef: Reef) -> Vec<Beast> { [lingcod(reef.floor_at(TRIAL_NEST))] }
+
+fn trial_reef() -> Reef {
+    let pl = Plan { seed: 11, bounds: TRIAL_BOUNDS, mounds: [], ridges: [], crevices: [], groves: [], lanes: [], clearings: [], grazed: [] }
+    let p = Placer.on(pl, { _ => -7.0 })
+    (move p).reef(.Trial, pl)
+}

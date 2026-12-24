@@ -1,6 +1,6 @@
 /// Everything a diver can bring back. To add one, give it a line in `Item`, its facts below, and its
 /// look in `client/finds.blood`; the compiler names whichever is missing. Then put it somewhere: on
-/// the reef in `spots`, or in `Beast.leaves` for what an animal leaves once it is calm.
+/// the reef in a zone's `spots`, or in `Beast.leaves` for what an animal leaves once it is calm.
 namespace rules
 
 /// A find's rank, which colours its name the way Diablo colours an item's quality.
@@ -104,39 +104,8 @@ pub fn Item.once(i: Item) -> bool {
     rank == Rank.Fossil || rank == Rank.Evidence
 }
 
+/// The zone a find is from. Until that zone is open the shelf does not count it as missing.
+pub fn Item.zone(i: Item) -> Zone { match i { _ => .CanneryRow } }
+
 /// Where a find lies on the reef.
 @derive(Copy) pub struct Spot { pub item: Item, pub at: Uv }
-
-/// Every find that lies on the reef as an evening begins.
-pub fn spots() -> Vec<Spot> {
-    [
-        Spot { item: .UrchinTest, at: uv(108.0, -18.0) },
-        Spot { item: .AbaloneShell, at: uv(126.0, -10.0) },
-        Spot { item: .OpalescentNudibranch, at: uv(127.0, -14.0) },
-        Spot { item: .SeaLemon, at: uv(124.5, 2.0) },
-        // At the closed ends of the crevices.
-        Spot { item: .WolfEel, at: uv(121.0, 4.4) },
-        Spot { item: .SunflowerStar, at: uv(98.0, 9.4) },
-        Spot { item: .SunflowerStar, at: uv(20.0, 1.4) },
-        Spot { item: .UrchinTest, at: uv(-30.0, 18.4) },
-        Spot { item: .TurbanSnail, at: uv(92.0, -4.0) },
-        Spot { item: .TurbanSnail, at: uv(26.0, 11.0) },
-        Spot { item: .Ammonite, at: uv(2.0, -20.0) },
-        // Nitrate climbs sample by sample out along the Anchovy Line.
-        Spot { item: .NitrateAnchovy1, at: uv(73.0, 21.0) },
-        Spot { item: .NitrateAnchovy2, at: uv(87.0, 37.0) },
-        Spot { item: .NitrateAnchovy3, at: uv(101.0, 51.0) },
-        Spot { item: .BloomSample, at: uv(99.0, 51.0) },
-        // An anchovy by each, so the line shows what it is named for.
-        Spot { item: .Anchovy, at: uv(75.0, 22.0) },
-        Spot { item: .Anchovy, at: uv(85.0, 38.0) },
-        Spot { item: .Anchovy, at: uv(100.0, 49.0) },
-        Spot { item: .NitrateBarren, at: uv(-29.0, 13.0) },
-        Spot { item: .UrchinTest, at: uv(-36.0, 13.0) },
-        // In the ruins: two by the den, then one under the inner wall and beside the way in.
-        Spot { item: .DrilledClam, at: uv(-100.9, -4.6) },
-        Spot { item: .SardineTin, at: uv(-97.6, -4.4) },
-        Spot { item: .WornBolt, at: uv(-108.6, 3.4) },
-        Spot { item: .SiltCore, at: uv(-92.0, 6.0) },
-    ]
-}

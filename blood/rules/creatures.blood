@@ -1,6 +1,6 @@
 /// Every kind of animal in the game. To add one, write its rules in a file of its own beside
 /// lingcod.blood, then give it a line in each list here. The compiler names every list that lacks one, except
-/// `stock`, which says where it lives, and `read_mind`, which reads what `Mind.write` wrote.
+/// `read_mind`, which reads what `Mind.write` wrote. Which animals live in a zone is in the zone's own file.
 /// `client/creatures.blood` is the same list for how each looks and sounds.
 namespace rules
 
@@ -10,16 +10,6 @@ namespace rules
     Cabezon { is: Cabezon },
     Sealion { doing: Sealion },
     Octopus { is: Octopus },
-}
-
-/// Every animal in the reef, at home.
-fn stock(reef: Reef) -> Vec<Beast> {
-    [
-        lingcod(reef.floor_at(LINGCOD_NEST)),
-        cabezon(reef.floor_at(CABEZON_NEST), true),
-        sealion(LEDGE.at_height(0.35)),
-        octopus(seat_at(reef, 0), true),
-    ]
 }
 
 /// The same animal as it was before anyone came.
@@ -52,7 +42,7 @@ pub fn Beast.notes(b: Beast) -> Vec<Note> {
 }
 
 /// Its kind's name in a party's log, which keeps whose songs each diver knows.
-fn Beast.kind(b: Beast) -> str {
+pub fn Beast.kind(b: Beast) -> str {
     match b.mind {
         .Lingcod(_) => "lingcod"
         .Cabezon(_) => "cabezon"

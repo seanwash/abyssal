@@ -94,9 +94,11 @@ fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
 }
 
 pub struct Dive {
+    /// The zone everyone is in.
+    pub place: Place
     pub clock: f64
     pub divers: [Diver; 2]
-    /// Every animal in the reef, always in the order `stock` lists them.
+    /// Every animal in the reef, always in the order the zone lists them.
     pub beasts: Vec<Beast>
     pub drone: Drone
     /// Every find, always in the same order: the reef's, what each animal and the drone leaves, then lost gear.
@@ -104,7 +106,10 @@ pub struct Dive {
     /// The station everyone goes back in at.
     pub line: u64
     pub gate: Gate
-    /// The area each diver last ran out of air in, as `areas` lists them.
+    /// The evenings of the other zones the party has been to, and where each diver wants to go next.
+    evenings: Vec<Evening>
+    heading: [Option<Zone>; 2]
+    /// The area each diver last ran out of air in, as the zone lists them.
     fell: [u64; 2]
     pub log: Log
     /// Who sits in each seat, as the log names them.
@@ -124,16 +129,20 @@ pub struct Dive {
     pub events: Vec<Event>
 }
 
-/// An evening's dive for the party whose log this is.
+/// An evening's dive in this reef for the party whose log this is.
 pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
+    let place = reef.zone.place()
+    let start = place.lines[place.first].at
     let d = Dive {
         clock: 0.0
-        divers: [Diver { body: entry(reef, FIRST_LINE, 0) }, Diver { body: entry(reef, FIRST_LINE, 1) }]
-        beasts: stock(reef)
-        drone: Drone.new(0)
+        divers: [Diver { body: entry(reef, start, 0) }, Diver { body: entry(reef, start, 1) }]
+        beasts: reef.animals()
+        drone: place.drone(0)
         haul: []
-        line: FIRST_LINE
-        gate: Gate {}
+        line: place.first
+        gate: place.gate()
+        evenings: []
+        heading: [.None, .None]
         fell: [0, 0]
         log: move log
         who: ["", ""]
@@ -143,16 +152,23 @@ pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
         chance: Rng.new(1)
         shelters: []
         events: []
+        place: move place
     }
-    for rock in reef.boulders { if d.beasts.any({ b => b.home.dist(rock.at) < SHELTERS }) { d.shelters.push(rock) } }
+    d.log.zone = reef.zone
+    d.find_shelters(reef)
     d.lay_out(reef)
     d
+}
+
+fn Dive.find_shelters(mut d: Dive, reef: Reef) {
+    d.shelters.clear()
+    for rock in reef.boulders { if d.beasts.any({ b => b.home.dist(rock.at) < SHELTERS }) { d.shelters.push(rock) } }
 }
 
 /// Puts a diver in the water in seat `i`, with the kit they had. A key already down is not a new press.
 pub fn Dive.join(mut d: Dive, reef: Reef, i: u64) {
     let was = d.divers[i]
-    d.divers[i] = Diver { here: true, body: entry(reef, d.line, i), build: d.build_of(i), kit: was.kit, kept: was.kept, held: was.stroke.act }
+    d.divers[i] = Diver { here: true, body: entry(reef, d.place.lines[d.line].at, i), build: d.build_of(i), kit: was.kit, kept: was.kept, held: was.stroke.act }
 }
 
 /// Seats diver `who`, known by that name in the log. A party that has logged something meets at the
@@ -173,8 +189,14 @@ pub fn Dive.seat(mut d: Dive, reef: Reef, i: u64, who: str) {
     d.hand_kit(i, back)
     d.divers[i].aboard = d.log.trips > 0
     if !d.divers[i].aboard { d.uncover(reef, i) }
+    d.want(i, .None)
+    d.recall_songs(i)
+}
+
+/// Tells the animals here whose songs the diver in seat `i` knows.
+fn Dive.recall_songs(mut d: Dive, i: u64) {
     for b in mut d.beasts {
-        b.known[i] = d.log.knows(who, b.kind())
+        b.known[i] = d.log.knows(d.who[i], b.kind())
         b.green[i] = !b.known[i]
     }
 }
@@ -188,6 +210,7 @@ pub fn Dive.leave(mut d: Dive, i: u64) {
     if !d.divers[i].here { return }
     d.divers[i] = Diver { here: false, stroke: Stroke {}, held: false, spent: false, giving: false, ..d.divers[i] }
     d.holds[i] = HOLD
+    d.want(i, .None)
 }
 
 /// Whether diver `i` is in the dive, or may still come back to it.
@@ -218,15 +241,17 @@ fn Dive.let_go(mut d: Dive, i: u64) {
 /// Puts everyone who was in the water back in. Only the areas they ran out of air in are as they were
 /// before anyone came, and a calmed animal stays calm.
 fn Dive.restart(mut d: Dive, reef: Reef) {
-    let all = areas()
+    let all = d.place.areas
     let lost: Vec<u64> = []
     for i in 0u64..2 { if d.divers[i].here && d.divers[i].down { lost.push(d.fell[i]) } }
     for i in 0u64..2 { if d.divers[i].here && !d.divers[i].aboard { d.join(reef, i) } }
     for b in mut d.beasts { if !b.calm && lost.contains(area_at(all, b.home.x, b.home.z)) { b = b.anew() } }
     let gate = GATE.at_height(0.0)
-    if lost.contains(area_at(all, gate.x, gate.z)) { d.gate = Gate {} }
-    let patrol = corner(0)
-    if !d.drone.wrecked() && lost.contains(area_at(all, patrol.x, patrol.z)) { d.drone = Drone.new(d.drone.earlier) }
+    if lost.contains(area_at(all, gate.x, gate.z)) { d.gate = d.place.gate() }
+    if d.drone.here && !d.drone.wrecked() {
+        let patrol = d.place.corner(0)
+        if lost.contains(area_at(all, patrol.x, patrol.z)) { d.drone = d.place.drone(d.drone.earlier) }
+    }
     d.wiped = 0.0
     d.events.push(Event.Again)
 }
@@ -343,7 +368,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
             near = far
         }
     }
-    if at_line(at) && line_away(nearest_line(at), at) < near { best = Target.Climb }
+    if d.at_line(at) && d.line_away(d.nearest_line(at), at) < near { best = Target.Climb }
     if best is .Nothing { best = d.gate.offers(at, d.divers[me].carries(.Harpoon)) }
     if best is .Nothing && d.can_share(me) { best = Target.Share { who: other } }
     best
@@ -430,7 +455,7 @@ fn Dive.go_down(mut d: Dive, i: u64) -> bool {
     d.divers[i].air = 0.0
     d.divers[i].down = true
     d.divers[i].revive = 0.0
-    d.fell[i] = area_at(areas(), d.divers[i].body.at.x, d.divers[i].body.at.z)
+    d.fell[i] = area_at(d.place.areas, d.divers[i].body.at.x, d.divers[i].body.at.z)
     d.events.push(Event.Down { who: i })
     for b in mut d.beasts { b.back_off(RESCUE_WINDOW) }
     d.drone.back_off(RESCUE_WINDOW)

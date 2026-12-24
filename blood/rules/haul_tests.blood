@@ -33,7 +33,7 @@ fn Dive.hold_key(mut d: Dive, reef: Reef, who: [bool; 2], seconds: f64) {
 
 /// Diver `i` presses the key once at the top of the first station's line.
 fn Dive.climb_out(mut d: Dive, reef: Reef, i: u64) {
-    d.divers[i].body.at = STATIONS[0].at.at_height(-1.0)
+    d.divers[i].body.at = d.place.lines[0].at.at_height(-1.0)
     d.divers[i].stroke = Stroke { beat: Beat.Short }
     d.fight(reef, DT)
     d.divers[i].stroke = Stroke {}
@@ -253,7 +253,7 @@ test "with a buddy in the party, wherever they are, the ammonite takes both" {
     d.hold_key(reef, [true, false], 8.0)
     assert d.haul[k].work == 0.0
     d.divers[1].aboard = false
-    d.divers[1].body.at = STATIONS[2].at.at_height(-3.0)
+    d.divers[1].body.at = d.place.lines[2].at.at_height(-3.0)
     d.hold_key(reef, [true, false], 1.0)
     assert d.haul[k].work == 0.0
     d.divers[1].air = 0.0

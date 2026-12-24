@@ -1,0 +1,56 @@
+/// A zone as the browser builds it: its reef as meshes, its kelp, and a body and voice for each animal.
+/// A zone is built when the party first goes there and kept for when they come back. What people
+/// built there, and anything else only one zone has to show, gets a line in each list here.
+namespace client
+
+pub struct Stage {
+    pub reef: rules.Reef
+    scenery: Scenery
+    forest: Forest
+    /// How each animal is drawn and heard, in the dive's order.
+    pub creatures: Vec<Creature>
+}
+
+/// Builds a zone's reef. Its animals come once there is a dive to ask for them.
+fn Stage.build(zone: rules.Zone) -> Stage needs { Gpu } {
+    let reef = zone.reef()
+    let scenery = Scenery.build(reef)
+    let forest = Forest.grow(reef.kelp)
+    Stage { reef, scenery, forest, creatures: [] }
+}
+
+/// What people built and left in this zone.
+fn Built.raise(reef: rules.Reef) -> Built needs { Gpu } { match reef.zone { .CanneryRow => cannery_built(reef.ground), .Trial => Built { pieces: [] } } }
+
+/// Whether the sardines circle here.
+fn has_shoal(zone: rules.Zone) -> bool { match zone { .CanneryRow => true, .Trial => false } }
+
+/// A body and a voice for each animal in the dive, using the voice of the same kind if one of `met` has it.
+fn each_creature(d: rules.Dive, met: [Stage]) -> Vec<Creature> needs { Gpu, Speaker } {
+    let all: Vec<Creature> = []
+    for b in d.beasts {
+        let voice = Option<Voice>.None
+        for s in met { for c in s.creatures { if c.kind == b.kind() { voice = .Some(c.voice) } } }
+        all.push(Creature.new(b, voice))
+    }
+    all
+}
+
+/// Goes to `zone` with the rest of the party, and shows it from now on.
+fn Game.go_to(mut g: Game, zone: rules.Zone) needs { Gpu, Speaker } {
+    let slot = g.stages.len()
+    for i in 0..g.stages.len() { if g.stages[i].reef.zone == zone { slot = i } }
+    if slot == g.stages.len() { g.stages.push(Stage.build(zone)) }
+    // The two change places, so a zone is built once.
+    std.mem.swap(mut g.stage, mut g.stages[slot])
+    g.dive.travel(g.stage.reef)
+    if g.stage.creatures.len() == 0 { g.stage.creatures = each_creature(g.dive, g.stages) }
+    g.line.arrive()
+    g.machine.arrive()
+    g.bubbles.all.clear()
+    g.was = g.dive.bodies()
+    let at = g.dive.divers[g.me].body.at
+    g.focus = to_v3(at)
+    g.mood = Mood.of(g.dive.place.areas[rules.area_at(g.dive.place.areas, at.x, at.z)].water)
+    g.hud.tell("You are at ${g.dive.place.name} now.", PAPER, 5.0)
+}
