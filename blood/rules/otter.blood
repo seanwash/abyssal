@@ -20,6 +20,8 @@ const OTTER: Nature = Nature { hull: Hull { r: 0.6, h: 0.25 }, notice: 0.0, ears
 /// The middle of her water, and how far from it the pup can drift each way before the grass turns it back.
 pub const RAFT: Uv = Uv { u: -56.0, v: 49.0 }
 const BEND: Uv = Uv { u: 7.4, v: 3.6 }
+/// How far past that she goes herself, however divers crowd her.
+const KEEPS_WITHIN: f64 = 1.4
 /// Where eelgrass grows tall enough to lie along the surface: one stand down each tide, and one behind her.
 pub const STANDS: [Uv; 3] = [Uv { u: -62.2, v: 49.4 }, Uv { u: -49.8, v: 49.0 }, Uv { u: -56.2, v: 52.2 }]
 
@@ -243,6 +245,15 @@ fn Beast.paddle(mut b: Beast, goal: P3, speed: f64, dt: f64) {
     b.body.at = P3 { x: b.body.at.x + b.body.vel.x * dt, y: FLOATS, z: b.body.at.z + b.body.vel.z * dt }
 }
 
+/// The place in her own water nearest `p`.
+fn in_bend(p: P3) -> P3 {
+    let mid = RAFT.at_height(FLOATS)
+    let off = to_map(p.x - mid.x, p.z - mid.z)
+    let far = hyp2(off.u / BEND.u, off.v / BEND.v)
+    if far <= KEEPS_WITHIN { return p }
+    uv(RAFT.u + off.u * KEEPS_WITHIN / far, RAFT.v + off.v * KEEPS_WITHIN / far).at_height(FLOATS)
+}
+
 /// Turns to lie across the camera's view, her head to whichever side `at` is on.
 fn Beast.lie_across(mut b: Beast, at: P3, dt: f64) {
     let way = uv(if to_map(at.x - b.body.at.x, at.z - b.body.at.z).u < 0.0 { -1.0 } else { 1.0 }, 0.12).at_height(0.0)
@@ -261,15 +272,17 @@ fn Beast.floats(mut b: Beast, dt: f64) {
 /// The camera looks down 30 degrees, which gives how much nearer to it she is and how far up the screen.
 fn lies_over(off: Uv, over: f64) -> bool { over * 0.5 - off.v * 0.866 > 0.0 && off.u.abs() < OVER.u && (off.v * 0.5 + over * 0.866).abs() < OVER.v }
 
-/// Swims out from between the camera and a diver who is by her pup, round their nearer side to the far one.
-/// Returns whether she had to.
-fn Dive.gives_view(d: Dive, mut b: Beast, pup: P3, dt: f64) -> bool {
-    for v in d.divers {
+/// Swims out from between the camera and the diver who holds her pup, or whoever is by it while nobody does,
+/// round their nearer side to the far one. She never leaves one who only sings to her. Returns whether she had to.
+fn Dive.gives_view(d: Dive, mut b: Beast, pup: P3, holder: Option<u64>, dt: f64) -> bool {
+    for i in 0u64..2 {
+        let v = d.divers[i]
+        if holder.is_some() && holder != .Some(i) { continue }
         if !v.swimming() || across(v.body.at, pup) > MAKES_WAY { continue }
         let off = to_map(b.body.at.x - v.body.at.x, b.body.at.z - v.body.at.z)
         // Where they are now, and where they will be once they have the pup and rise to just under it.
         if !lies_over(off, b.body.at.y - v.body.at.y) && !lies_over(off, FLOATS - HANDS) { continue }
-        b.paddle(b.body.at.plus(uv(if off.u < 0.0 { -1.0 } else { 1.0 }, 0.5).at_height(0.0)), STEPS_ASIDE, dt)
+        b.paddle(in_bend(b.body.at.plus(uv(if off.u < 0.0 { -1.0 } else { 1.0 }, 0.5).at_height(0.0))), STEPS_ASIDE, dt)
         return true
     }
     false
@@ -283,6 +296,7 @@ fn Beast.attend(mut b: Beast, at: P3, off: f64, dt: f64) {
     let side = to_map(away.x, away.z)
     if side.v < BEHIND * far { away = uv(if side.u < 0.0 { -1.0 } else { 1.0 }, BEHIND).at_height(0.0).unit().times(far) }
     let spot = if far > 0.05 { at.plus(away.times(off / far)) } else { at.plus(P3 { x: off, y: 0.0, z: 0.0 }) }
+    spot = in_bend(spot)
     let there = across(spot, b.body.at) < 0.35
     // She hurries out from between them and the camera.
     b.paddle(spot, if there { 0.0 } else if side.v < BEHIND * far { PADDLES * 1.8 } else { PADDLES * 0.7 }, dt)
@@ -417,7 +431,7 @@ fn Dive.otter_step(mut d: Dive, mut b: Beast, was: Otter, dt: f64) {
             // She comes at it from the far side, and hangs back while a diver comes for it.
             let coming = false
             for v in d.divers { if v.swimming() && across(v.body.at, o.at) < MAKES_WAY && v.body.at.y > MAKES_WAY_ABOVE { coming = true } }
-            if d.gives_view(mut b, o.at, dt) {} else if coming && o.dazed <= 0.0 { b.attend(o.at, BY_PUP, dt) } else { b.paddle(o.at.plus(uv(0.0, FAR_SIDE).at_height(0.0)), if o.dazed > 0.0 { 0.0 } else { PADDLES }, dt) }
+            if d.gives_view(mut b, o.at, .None, dt) {} else if coming && o.dazed <= 0.0 { b.attend(o.at, BY_PUP, dt) } else { b.paddle(o.at.plus(uv(0.0, FAR_SIDE).at_height(0.0)), if o.dazed > 0.0 { 0.0 } else { PADDLES }, dt) }
             if o.dazed <= 0.0 && across(o.at, b.body.at) < GATHERS_AT { o.pup = .Home { gone: 0.0 } }
             else if o.snags <= 0.0 { if d.stand_by(o.at) is .Some(stand) { o.pup = .Lodged { stand, left: LODGES } } }
         }
@@ -445,7 +459,7 @@ fn Dive.otter_step(mut d: Dive, mut b: Beast, was: Otter, dt: f64) {
             } else {
                 o.at = in_hands(v.body)
                 o.pup = .Carried { by, gone: gone + dt }
-                if !d.gives_view(mut b, o.at, dt) { b.attend(o.at, STANDS_OFF, dt) }
+                if !d.gives_view(mut b, o.at, .Some(by), dt) { b.attend(o.at, STANDS_OFF, dt) }
                 match d.stand_by(o.at) {
                     .Some(stand) => {
                         o.wound += dt / WINDS * (if v.carries(.Medic) { DEFT } else { 1.0 })
