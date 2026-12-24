@@ -25,6 +25,8 @@ struct Game {
     /// When you last played a note, in milliseconds, and how well your notes run on, 0 to 1.
     played: f64
     flow: f32
+    /// When a press last went to your kit, in milliseconds.
+    used: f64
     /// The playing speed of the note you last struck.
     pitch: f32
     /// Which note of the song that was.
@@ -122,6 +124,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32) -> u64 needs { 
         taps: Taps.new()
         played: 0.0
         flow: 0.0
+        used: -1.0e9
         pitch: 1.0
         touched: 0
         voices: Voices.open()
@@ -321,10 +324,12 @@ fn Game.given(g: Game, i: u64) -> u64 {
 
 /// The action key went down. It sounds and shows at once, before the dive has judged it.
 fn Game.strike(mut g: Game, at: f64) needs { Speaker } {
-    let kit = g.dive.kit_answers(g.me)
+    // Until the server says the kit was used, the next press is a note again.
+    let kit = g.dive.kit_answers(g.me) && at - g.used > 300.0
     let song: Option<u64> = if kit { .None } else { g.singing_to() }
     let .Some(beast) = song else {
         if !g.taps.press(rules.Beat.Rest, at) { return }
+        if kit { g.used = at }
         // The kit's own sound waits for the server. A diver out of earshot reads why on the plate.
         if kit || g.dive.divers[g.me].swimming() && g.dive.target(g.me) is .Nothing && g.spoken_to().is_some() {
             Speaker.play(g.voices.knock, 0.5, 1.0, 0.0)

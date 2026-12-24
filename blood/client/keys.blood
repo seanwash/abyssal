@@ -25,9 +25,11 @@ const LATEST: f32 = 0.60
 /// The longest press a song takes for the tap it wants. In a run of notes, each less than `RUN`
 /// seconds after the last, it is only this many times as long as your own taps: a hold among quick
 /// taps is meant for one, and taking it for a tap would put the diver a note out for the rest of the song.
-const LAZY: f32 = 0.40
+const LAZY: f32 = 0.30
 const PLAIN: f32 = 2.5
 const RUN: f32 = 0.15
+/// The longest a diver's taps are taken to be from their first one alone.
+const OPENING: f32 = 0.12
 
 /// Tells taps of the action key from holds, the moment each is decided.
 pub struct Taps {
@@ -79,8 +81,12 @@ pub fn Taps.lift(mut t: Taps, at: f64) {
     t.ready.push(rules.Beat.Short)
 }
 
-/// Learns how long this diver's taps are from a press that was no hold, or was one where a tap goes.
-fn Taps.learn(mut t: Taps) { t.usual = if t.usual == 0.0 { t.held } else { t.usual + (t.held - t.usual) * 0.3 } }
+/// Learns how long this diver's taps are from a press where the song wants one. A hold that fell short
+/// teaches nothing, so trying again is never harder, and one odd press moves it little.
+fn Taps.learn(mut t: Taps) {
+    if t.wants != rules.Beat.Short { return }
+    t.usual = if t.usual == 0.0 { std.f32.min(t.held, OPENING) } else { t.usual + (std.f32.min(t.held, t.usual * 2.0) - t.usual) * 0.3 }
+}
 
 pub fn Taps.step(mut t: Taps, dt: f32) {
     if !t.open || t.decided { return }
@@ -91,7 +97,7 @@ pub fn Taps.step(mut t: Taps, dt: f32) {
 fn Taps.grow(mut t: Taps) {
     t.decided = true
     // A diver whose taps have grown slower is soon understood.
-    if t.wants == rules.Beat.Short { t.learn() }
+    t.learn()
     t.ready.push(rules.Beat.Long)
     t.grew = .Some(t.wants)
 }

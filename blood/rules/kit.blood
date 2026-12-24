@@ -71,13 +71,14 @@ fn Diver.pressed(mut v: Diver) -> bool {
     fresh
 }
 
-/// Whether diver `me`'s kit would take a press of the key now.
+/// Whether diver `me`'s kit would take a press of the key now. A press a moment into a wind-up was meant
+/// for the song, so the kit leaves it.
 pub fn Dive.kit_answers(d: Dive, me: u64) -> bool {
     let v = d.divers[me]
     if d.target(me) is .Drone { return d.drone_answers(me) }
     if v.reload > 0.0 { return false }
     match d.target(me) {
-        .Calm { beast } => d.beasts[beast].busy() && (v.carries(.Sonar) || v.carries(.Harpoon) && d.beasts[beast].turns())
+        .Calm { beast } => d.beasts[beast].deaf() && (v.carries(.Sonar) || v.carries(.Harpoon) && d.beasts[beast].turns())
         .Nothing => v.swimming() && v.carries(.Sonar)
         _ => false
     }
