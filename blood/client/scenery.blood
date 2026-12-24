@@ -115,6 +115,7 @@ pub fn Scenery.build(reef: rules.Reef) -> Scenery needs { Gpu } {
         }
         cj += CHUNK
     }
+    for h in reef.zone.place().hammers { floor.push(silt_ridges(g, h.at)) }
     // Last, so the card can skip what the floor hides.
     if g.makeup.any({ k => k.mud > 0.5 }) { floor.push(build_under(reef.bounds)) }
     Scenery { floor, rocks: [build_rock(ROCK_SEEDS[0]), build_rock(ROCK_SEEDS[1]), build_rock(ROCK_SEEDS[2]), build_rock(ROCK_SEEDS[3])], growth: Growth.plant(reef), meadow: Meadow.plant(reef), built: Built.raise(reef), data: [] }

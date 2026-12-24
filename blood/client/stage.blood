@@ -49,6 +49,7 @@ fn Game.go_to(mut g: Game, zone: rules.Zone) needs { Gpu, Speaker } {
     if g.stage.creatures.len() == 0 { g.stage.creatures = each_creature(g.dive, g.stages) }
     g.line.arrive()
     g.machine.arrive()
+    g.hammers.arrive(g.dive)
     g.bubbles.all.clear()
     g.was = g.dive.bodies()
     let at = g.dive.divers[g.me].body.at

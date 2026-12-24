@@ -1,0 +1,498 @@
+/// The hammer's body, sounds and words. It is a squat ochre frame on four bolted feet, with a riveted
+/// weight that rides up two rails and drops. Its beat reads without sound: lamps round its crown light one
+/// by one and turn red as the weight climbs, and a ring on the mud shows how far the blow will run. Pale
+/// bands on its legs mark how high. Its rules are in `rules/hammer.blood`.
+namespace client
+
+/// Metres its blows carry, and its other noises.
+const POUNDS: f64 = 75.0
+const WHINES: f64 = 20.0
+const LAMPS: u64 = 12
+/// How high its crown stands, and how far its weight climbs.
+const CROWN: f32 = 2.5
+const TRAVEL: f32 = 1.12
+/// From a heel to the crown along a leg.
+const LEG: f32 = 2.25
+const THROWN: math.Vec3 = math.Vec3 { x: 0.40, y: 0.26, z: 0.12 }
+
+/// One hammer as it is drawn, eased between the steps of the dive.
+@derive(Copy) struct Pounder {
+    /// How high its weight is, how it leans, how hard it was just jarred and how far it has toppled.
+    up: f32
+    pitch: f32
+    roll: f32
+    jar: f32
+    fallen: f32
+    /// Seconds since its last blow.
+    since: f32
+    bolts: [f32; 4]
+    /// How brightly the bolts a ping found still show.
+    found: f32
+    /// Whether it was climbing and groaning when last heard.
+    climbing: bool
+    groaning: bool
+}
+
+pub struct Hammers {
+    all: Vec<Pounder>
+    clock: f32
+    whine: u32
+    thud: u32
+    groan: u32
+    clank: u32
+    jangle: u32
+    ratchet: u32
+    spun: u32
+    crash: u32
+}
+
+pub fn Hammers.open(d: rules.Dive) -> Hammers needs { Speaker } {
+    // It lasts as long as the climb, and stops dead at the top.
+    let whine = Tape.new(rules.CLIMBS)
+    whine.tone(0.0, rules.CLIMBS, 95.0, 410.0, 0.20, 1.1, 0.02, Swell { attack: 0.25, hold: 1.0, fade: 40.0 })
+    whine.tone(0.0, rules.CLIMBS, 97.0, 421.0, 0.13, 1.1, 0.02, Swell { attack: 0.25, hold: 1.0, fade: 40.0 })
+    for i in 0..8 { whine.hiss(i.to_f64() * 0.12, 0.03, 0.2, 0.9, 0.35, 1.0) }
+    let thud = Tape.new(1.5)
+    thud.tone(0.0, 1.3, 74.0, 31.0, 0.75, 0.5, 0.0, Swell { attack: 0.004, hold: 0.05, fade: 4.2 })
+    thud.tone(0.0, 0.25, 160.0, 60.0, 0.35, 0.8, 0.0, Swell { attack: 0.002, fade: 16.0 })
+    thud.hiss(0.0, 0.9, 0.006, 0.12, 1.3, 0.35)
+    let groan = Tape.new(1.0)
+    groan.tone(0.0, 0.9, 176.0, 118.0, 0.20, 1.6, 0.07, Swell { attack: 0.08, hold: 0.7, fade: 12.0 })
+    groan.tone(0.0, 0.9, 251.0, 163.0, 0.12, 1.4, 0.09, Swell { attack: 0.12, hold: 0.7, fade: 12.0 })
+    let clank = Tape.new(0.7)
+    clank.tone(0.0, 0.14, 240.0, 110.0, 0.40, 0.8, 0.0, Swell { attack: 0.002, fade: 20.0 })
+    for (hz, gain) in [(412.0f64, 0.14f64), (977.0, 0.08), (1630.0, 0.04)] { clank.tone(0.0, 0.7, hz, hz * 0.99, gain, 0.0, 0.0, Swell { attack: 0.002, fade: 7.0 }) }
+    // A frame that no longer sits true: two partials a sour quarter-tone apart.
+    let jangle = Tape.new(1.6)
+    for (hz, gain) in [(233.0f64, 0.13f64), (240.5, 0.13), (566.0, 0.07), (879.0, 0.04)] { jangle.tone(0.02, 1.5, hz, hz * 0.985, gain, 0.2, 0.0, Swell { attack: 0.003, fade: 3.4 }) }
+    let ratchet = Tape.new(0.12)
+    ratchet.hiss(0.0, 0.03, 0.3, 0.95, 0.6, 0.6)
+    ratchet.tone(0.0, 0.1, 720.0, 610.0, 0.12, 0.5, 0.0, Swell { attack: 0.002, fade: 45.0 })
+    let spun = Tape.new(1.1)
+    for i in 0..7 { spun.tone(i.to_f64() * 0.045, 0.08, 620.0 + i.to_f64() * 90.0, 700.0 + i.to_f64() * 90.0, 0.13, 0.4, 0.0, Swell { attack: 0.002, fade: 40.0 }) }
+    spun.tone(0.33, 0.75, 1245.0, 1240.0, 0.16, 0.1, 0.0, Swell { attack: 0.002, fade: 5.0 })
+    let crash = Tape.new(3.0)
+    crash.tone(0.0, 1.0, 210.0, 70.0, 0.24, 1.5, 0.08, Swell { attack: 0.05, hold: 0.6, fade: 6.0 })
+    crash.hiss(0.0, 2.6, 0.006, 0.20, 1.2, 0.5)
+    crash.tone(0.75, 1.8, 66.0, 28.0, 0.75, 0.5, 0.0, Swell { attack: 0.004, hold: 0.05, fade: 2.8 })
+    for (at, hz) in [(0.75f64, 233.0f64), (0.95, 377.0), (1.12, 298.0)] { crash.tone(at, 1.2, hz, hz * 0.97, 0.12, 0.8, 0.0, Swell { attack: 0.002, fade: 5.0 }) }
+    let h = Hammers {
+        all: [], clock: 0.0
+        whine: Speaker.load(whine.s, false), thud: Speaker.load(thud.s, false), groan: Speaker.load(groan.s, false), clank: Speaker.load(clank.s, false)
+        jangle: Speaker.load(jangle.s, false), ratchet: Speaker.load(ratchet.s, false), spun: Speaker.load(spun.s, false), crash: Speaker.load(crash.s, false)
+    }
+    h.arrive(d)
+    h
+}
+
+/// Takes up the hammers of the zone the party is in, as they stand.
+fn Hammers.arrive(mut h: Hammers, d: rules.Dive) {
+    h.all.clear()
+    for m in d.hammers {
+        let (pitch, roll) = lean_of(m)
+        h.all.push(Pounder {
+            up: m.raised().to_f32(), pitch, roll, jar: 0.0, fallen: if m.wrecked() { 1.0 } else { 0.0 }, since: 9.0
+            bolts: [m.bolts[0].to_f32(), m.bolts[1].to_f32(), m.bolts[2].to_f32(), m.bolts[3].to_f32()]
+            found: 0.0, climbing: m.weight is .Climb { .. }, groaning: m.groaning()
+        })
+    }
+}
+
+/// Which way bolt `i` stands from its middle, in its own frame.
+fn foot_way(i: u64) -> (f32, f32) { std.f32.sin_cos((i.to_f32() + 0.5) * 1.5707963) }
+
+/// How it leans: each foot without its bolt lifts.
+fn lean_of(m: rules.Hammer) -> (f32, f32) {
+    let pitch: f32 = 0.0
+    let roll: f32 = 0.0
+    if m.wrecked() { return (0.0, 0.0) }
+    for i in 0..rules.BOLTS {
+        if !m.out(i) { continue }
+        let (s, c) = foot_way(i)
+        // A little uneven, so two feet across from each other do not cancel out.
+        let much = 0.075 + 0.02 * i.to_f32()
+        pitch -= c * much
+        roll += s * much
+    }
+    (pitch, roll)
+}
+
+/// Carries each hammer on to now, and sounds what it has begun to do.
+fn Game.pound(mut g: Game, dt: f32) needs { Speaker } {
+    g.hammers.clock += dt
+    let dry = g.dive.divers[g.me].aboard
+    for i in 0..g.hammers.all.len() {
+        let m = g.dive.hammers[i]
+        let (loud, side) = g.heard(m.foot, WHINES)
+        if dry { loud = 0.0 }
+        let k = g.hammers.all[i]
+        k.since += dt
+        k.jar *= std.f32.exp(-6.0 * dt)
+        k.found = std.f32.max(k.found - dt * 0.12, 0.0)
+        let climbing = m.weight is .Climb { .. }
+        let goal = m.raised().to_f32()
+        // Climbing, it runs on by itself between the steps. It falls in a blink.
+        k.up = if climbing { std.f32.clamp(k.up + dt / rules.CLIMBS.to_f32(), goal - 0.06, std.f32.min(goal + 0.06, 1.0)) } else { near_to(k.up, goal, 34.0, dt) }
+        let (pitch, roll) = lean_of(m)
+        k.pitch = near_to(k.pitch, pitch, 6.0, dt)
+        k.roll = near_to(k.roll, roll, 6.0, dt)
+        // It goes over slowly, then all at once.
+        k.fallen = if m.wrecked() { std.f32.min(k.fallen + dt * (0.35 + k.fallen * 3.0), 1.0) } else { 0.0 }
+        if climbing && !k.climbing { Speaker.play(g.hammers.whine, loud * 0.8, 1.0, side) }
+        if m.groaning() && !k.groaning { Speaker.play(g.hammers.groan, loud, 1.0, side) }
+        for b in 0..rules.BOLTS {
+            let now = m.bolts[b].to_f32()
+            if (now * 9.0).floor() > (k.bolts[b] * 9.0).floor() { Speaker.play(g.hammers.ratchet, loud * 0.7, 0.85 + now * 0.4, side) }
+            k.bolts[b] = now
+        }
+        k.climbing = climbing
+        k.groaning = m.groaning()
+        g.hammers.all[i] = k
+    }
+}
+
+/// What happened at a hammer, in words and effects.
+fn Game.hear_hammer(mut g: Game, e: rules.Event) needs { Speaker } {
+    match e {
+        .Hammered { hammer } => {
+            let m = g.dive.hammers[hammer]
+            let (loud, side) = g.heard(m.foot, POUNDS)
+            if g.dive.divers[g.me].aboard { loud = 0.0 }
+            Speaker.play(g.hammers.thud, loud, 1.0, side)
+            if m.gone() > 0 { Speaker.play(g.hammers.jangle, loud * loud, 1.06 - m.gone().to_f32() * 0.07, side) }
+            g.hammers.all[hammer].since = 0.0
+            g.hammers.all[hammer].jar = 1.0
+            g.plankton.thump(to_v3(m.foot))
+        }
+        .Caught { by, .. } => {
+            Speaker.play(g.hammers.clank, 0.8, 1.0, 0.0)
+            g.hud.tell(if by == g.me { "You have its weight up. Hold on." } else { "Your buddy has its weight up. Work the bolts!" }, PAPER, 3.0)
+        }
+        .Knocked { hammer, bolt, by } => {
+            let loud: f32 = if by == g.me { 1.0 } else { 0.5 }
+            g.gadgets.fire(by, to_v3(g.dive.hammers[hammer].bolt_at(bolt)), loud)
+            g.poses[by].glow = 1.0
+            Speaker.play(g.hammers.clank, loud * 0.8, 1.35, 0.0)
+        }
+        .BoltOut { hammer, bolt, by } => {
+            Speaker.play(g.hammers.spun, if by == g.me { 1.0 } else { 0.6 }, 1.0, 0.0)
+            g.bubbles.burst(to_v3(g.dive.hammers[hammer].bolt_at(bolt)))
+            g.hammers.all[hammer].jar = 0.7
+            let left = rules.BOLTS - g.dive.hammers[hammer].gone()
+            g.hud.tell(if left == 2 { "A bolt spins out. Two left, and its beat is quicker." } else if left == 1 { "A bolt spins out. One left." } else { "A bolt spins out. Three left." }, PAPER, 3.5)
+        }
+        .Toppled { hammer, by } => {
+            Speaker.play(g.hammers.crash, 1.0, 1.0, 0.0)
+            for _i in 0..3 { g.bubbles.burst(to_v3(g.dive.hammers[hammer].foot).add(v3(0.0, 1.2, 0.0))) }
+            g.hud.tell(if by == g.me { "You brought the hammer down. The mud is still." } else { "Your buddy brought the hammer down. The mud is still." }, PAPER, 6.0)
+        }
+        .BoltsFound { hammer, by } => {
+            g.hammers.all[hammer].found = 1.0
+            g.hud.tell(if by == g.me { "Your ping finds two bolts half loose." } else { "Your buddy’s ping finds two bolts half loose." }, PAPER, 3.0)
+        }
+        .SongBroken { beast } => {
+            Speaker.play(g.voices.sour, 0.5, 0.8, 0.0)
+            if g.dive.away(g.me, g.dive.beasts[beast]) < rules.DIN { g.hud.tell("The hammer’s blow broke its song.", ALARM, 4.0) }
+        }
+        _ => {}
+    }
+}
+
+/// Kicks up what drifts over the mud round a blow, more the nearer it is.
+fn Plankton.thump(mut p: Plankton, foot: math.Vec3) {
+    for s in mut p.specks {
+        let to = s.at.sub(foot)
+        let high = to.y
+        let far = std.f32.sqrt(to.x * to.x + to.z * to.z)
+        if high > 2.2 || far > 45.0 { continue }
+        let k = (1.0 - high / 2.4) * (1.0 - far / 45.0)
+        let out = if far < 6.0 { 2.4 * (1.0 - far / 6.0) / std.f32.max(far, 0.3) } else { 0.0 }
+        s.vel = s.vel.add(v3(to.x * out, 1.1 * k, to.z * out))
+    }
+}
+
+/// The hammer the diver at `at` is near, for the water to clear before it.
+fn Game.hammer_by(g: Game, at: rules.P3) -> Option<math.Vec3> {
+    for m in g.dive.hammers { if m.foot.dist(at) < 9.0 { return .Some(to_v3(m.foot).add(v3(0.0, 1.2, 0.0))) } }
+    .None
+}
+
+/// Adds every hammer on screen to the frame's flesh. `held` is the part your key reaches.
+fn Mesh.hammers(mut m: Mesh, h: Hammers, d: rules.Dive, ground: rules.Ground, held: rules.Target, cam: Camera) {
+    for i in 0..h.all.len() {
+        if !cam.sees(to_v3(d.hammers[i].foot), 7.0) { continue }
+        let bolt = Option<u64>.None
+        let lever = false
+        if held is .Bolt { hammer, bolt: b, .. } { if hammer == i { bolt = .Some(b) } }
+        if held is .Lever { hammer } { lever = hammer == i }
+        m.hammer(h.all[i], d.hammers[i], h.clock, bolt, lever, d.lever_held(i).is_some())
+        m.blow(h.all[i], d.hammers[i], ground)
+    }
+}
+
+/// An upright drum: how wide it is at each height in a frame.
+fn Mesh.drum(mut m: Mesh, f: Frame, sides: [(f32, f32)], skin: Skin) {
+    let ribs: Vec<Rib> = []
+    for (y, r) in sides { ribs.push(rib(f.out(v3(0.0, y, 0.0)), r, r)) }
+    m.tube(ribs, f.ahead, skin)
+}
+
+fn Mesh.hammer(mut m: Mesh, k: Pounder, h: rules.Hammer, clock: f32, bolt: Option<u64>, lever: bool, held: bool) {
+    let live = 1.0 - std.f32.min(k.fallen * 2.0, 1.0)
+    let hot = k.up * live
+    let shake = (k.jar * 0.03 + hot * 0.006) * live
+    let at = to_v3(h.foot).add(v3(std.f32.sin(clock * 71.0) * shake, std.f32.sin(clock * 83.0) * shake, 0.0))
+    let yaw = rules.HAMMER_YAW.to_f32()
+    let still = Frame.new(at, yaw, 0.0, 0.0)
+    let f = Frame.new(at, yaw, k.pitch, k.roll)
+    let drop = k.fallen * k.fallen
+    let top = Frame.new(f.out(v3(0.15 * drop, CROWN - 1.45 * drop, -0.85 * drop)), yaw, k.pitch - 0.80 * drop, k.roll + 0.22 * drop)
+
+    let ochre = Skin { color: rgb(0xc08a34).lerp(rgb(0x5c4a30), k.fallen * 0.6), glow: rgb(0xc08a34).scale(0.09 * live + 0.02), mottle: 0.55 }
+    let iron = Skin { color: rgb(0x3c4448), glow: rgb(0x3c4448).scale(0.08), mottle: 0.4 }
+    let pale = Skin { color: rgb(0xf0e6cc), glow: rgb(0xf0e6cc).scale((0.25 + hot * 0.9) * live + 0.02) }
+    let brass = Skin { color: rgb(0xe0b04c), glow: rgb(0xe0b04c).scale(0.22) }
+
+    let feet = [math.Vec3.ZERO; 4]
+    for i in 0..rules.BOLTS {
+        let (s, c) = foot_way(i)
+        // A foot without its bolt lifts, and slides out as the frame goes over.
+        let out = 1.7 + 0.25 * drop
+        let foot = f.out(v3(s * out, 0.10, c * out))
+        feet[i] = foot
+        let pad = Frame { at: foot, side: f.side.scale(c).sub(f.ahead.scale(s)), ahead: f.side.scale(s).add(f.ahead.scale(c)), ..f }
+        m.block(pad, v3(0.30, 0.07, 0.42), iron)
+        // The leg stands on the inner end of its foot, clear of the bolt.
+        let heel = pad.out(v3(0.0, 0.05, -0.34))
+        let crown = top.out(v3(s * 0.74, -0.05, c * 0.74))
+        // A leg that is not stretched out has buckled.
+        let long = crown.sub(heel).length()
+        let bulge = std.f32.sqrt(std.f32.max(LEG * LEG - long * long, 0.0)) * 0.42 * drop
+        let knee = heel.lerp(crown, 0.5).add(still.turn(v3(s, 0.45, c)).scale(bulge))
+        m.tube([rib(heel, 0.15, 0.15), rib(knee, 0.115, 0.115), rib(crown, 0.13, 0.13)], still.ahead, ochre)
+        // As high as the ring reaches.
+        let mark = (rules.RING_HIGH.to_f32() - 0.12) / (CROWN - 0.22)
+        if k.fallen < 0.05 { m.tube([rib(heel.lerp(crown, mark - 0.045), 0.158, 0.158), rib(heel.lerp(crown, mark + 0.03), 0.158, 0.158)], still.ahead, pale) }
+        m.hammer_bolt(k, h, i, foot, f, still, clock, bolt == .Some(i), brass)
+    }
+    for i in 0u64..4 { m.bar(feet[i].add(v3(0.0, 0.10, 0.0)), feet[(i + 1) % 4].add(v3(0.0, 0.10, 0.0)), 0.075, iron) }
+    // Where the weight lands.
+    m.drum(still, [(0.0, 0.76), (0.09, 0.74), (0.10, 0.0)], iron)
+
+    for x in [-0.74f32, 0.74] { m.bar(top.out(v3(x, 0.0, 0.0)), top.out(v3(x, 0.18 - CROWN + 0.6 * drop, 0.0)), 0.05, pale) }
+    // The weight rides with the crown until the frame goes, then rolls off in front.
+    let ride = Frame { at: top.out(v3(0.0, 0.12 - CROWN + k.up * TRAVEL, 0.0)), ..top }
+    let loose = Frame.new(still.out(v3(0.35, 0.42, 1.15)), yaw + 0.5, 1.25, 0.2)
+    let weight = if k.fallen > 0.0 { Frame { at: ride.at.lerp(loose.at, drop), ..(if drop > 0.4 { loose } else { ride }) } } else { ride }
+    m.drum(weight, [(0.0, 0.0), (0.0, 0.50), (0.10, 0.58), (0.98, 0.58), (1.06, 0.50), (1.08, 0.0)], Skin { color: rgb(0x565f62), glow: rgb(0x565f62).scale(0.10), mottle: 0.45 })
+    let ember = EMBER.scale(hot * hot * 1.5)
+    for y in [0.26f32, 0.80] { m.drum(weight, [(y - 0.07, 0.58), (y - 0.06, 0.62), (y + 0.06, 0.62), (y + 0.07, 0.58)], Skin { color: rgb(0xc08a34), glow: rgb(0xc08a34).scale(0.15 * live).add(ember) }) }
+    for n in 0..8 {
+        let (s, c) = std.f32.sin_cos(n.to_f32() * 0.7854)
+        m.lump(weight, v3(s * 0.585, 0.53, c * 0.585), v3(0.045, 0.045, 0.045), brass)
+    }
+
+    // The crown, its winding drum, and the lamps that count down to the blow.
+    m.drum(top, [(-0.16, 0.0), (-0.16, 0.80), (0.06, 0.86), (0.12, 0.80), (0.12, 0.0)], ochre)
+    m.drum(top, [(0.10, 0.34), (0.34, 0.32), (0.40, 0.22), (0.41, 0.0)], iron)
+    let beat = h.beat().to_f32()
+    let groans = k.groaning && std.f32.sin(clock * 38.0) > 0.0
+    for n in 0..LAMPS {
+        let (s, c) = std.f32.sin_cos(n.to_f32() / LAMPS.to_f32() * 6.2831853)
+        let on = !h.wrecked() && beat * LAMPS.to_f32() > n.to_f32() && !groans
+        let burn = if h.weight is .Hang { .. } { if k.groaning { v3(3.0, 0.35, 0.12) } else { v3(0.5, 2.0, 1.2) } } else { v3(1.6, 0.95, 0.28).lerp(v3(3.4, 0.30, 0.10), hot) }
+        m.lump(top, v3(s * 0.62, 0.15, c * 0.62), v3(0.105, 0.085, 0.105), Skin { color: if on { rgb(0xffc860).lerp(rgb(0xff3a1c), hot) } else { rgb(0x1c1712) }, glow: if on { burn } else { math.Vec3.ZERO } })
+    }
+
+    // Its lever, which goes down under a hand.
+    let grip = top.out(v3(0.0, 0.25 - (if held { 0.16f32 } else { 0.0 }), 1.1))
+    m.bar(top.out(v3(0.0, 0.06, 0.55)), grip, 0.045, iron)
+    let shine: f32 = if lever { 0.9 + std.f32.sin(clock * 6.0) * 0.3 } else { 0.22 }
+    let red = Skin { color: rgb(0xd8502c), glow: v3(1.0, 0.30, 0.14).scale(shine * live + 0.02) }
+    m.bar(grip.add(top.side.scale(-0.24)), grip.add(top.side.scale(0.24)), 0.055, red)
+}
+
+/// Bolt `i`, rising out of its foot as it loosens and rattling in its hole. Once out it lies on the mud.
+fn Mesh.hammer_bolt(mut m: Mesh, k: Pounder, h: rules.Hammer, i: u64, foot: math.Vec3, f: Frame, still: Frame, clock: f32, reached: bool, brass: Skin) {
+    let (s, c) = foot_way(i)
+    let loose = k.bolts[i]
+    if h.out(i) {
+        m.lump(Frame { at: foot, ..f }, v3(0.0, 0.07, 0.0), v3(0.13, 0.012, 0.13), Skin.plain(0x040404))
+        let lies = still.out(v3(s * 2.35 + c * 0.3, 0.12, c * 2.35 - s * 0.3))
+        let way = still.turn(v3(c, 0.0, -s))
+        m.bar(lies, lies.add(way.scale(0.42)), 0.08, brass)
+        m.bar(lies, lies.sub(way.scale(0.14)), 0.19, brass)
+        return
+    }
+    let rattle = (0.004 + loose * 0.03) * (k.jar + k.up * 0.6)
+    let lit = brass
+    let found = if loose >= 0.5 { k.found } else { 0.0 }
+    lit.glow = lit.glow.add(v3(1.3, 0.85, 0.28).scale(if reached { 0.55 + std.f32.sin(clock * 6.0) * 0.2 } else { 0.0 })).add(v3(0.35, 1.9, 1.6).scale(found))
+    let b = Frame { at: foot.add(v3(std.f32.sin(clock * 57.0 + i.to_f32()) * rattle, 0.07, std.f32.sin(clock * 49.0 + i.to_f32()) * rattle)), ..f }
+    let head = loose * 0.32
+    m.drum(b, [(0.0, 0.10), (head + 0.02, 0.10)], brass)
+    m.drum(b, [(head, 0.0), (head, 0.23), (head + 0.17, 0.23), (head + 0.20, 0.0)], lit)
+    // A bar through the head, so that its turning shows.
+    let (ts, tc) = std.f32.sin_cos(loose * 18.0 + i.to_f32())
+    let arm = f.turn(v3(ts * 0.36, 0.0, tc * 0.36))
+    let mid = b.out(v3(0.0, head + 0.12, 0.0))
+    m.bar(mid.sub(arm), mid.add(arm), 0.055, lit)
+}
+
+/// The mud thrown up by its blow, running out as a wall as high as the ring catches. While the weight climbs,
+/// two thin rings show where that will be.
+fn Mesh.blow(mut m: Mesh, k: Pounder, h: rules.Hammer, ground: rules.Ground) {
+    if h.wrecked() { return }
+    let foot = to_v3(h.foot)
+    let reach = rules.RING_REACH.to_f32()
+    let high = rules.RING_HIGH.to_f32()
+    if k.up > 0.02 && k.since > 0.6 {
+        let bright = k.up * k.up
+        m.round(foot, reach, 0.09, 0.045, ground, Skin { color: rgb(0xffb060), glow: EMBER.scale(0.25 + bright * 1.1) })
+        m.hoop(foot.add(v3(0.0, high, 0.0)), reach, 0.014, Skin { color: rgb(0xf0e6cc), glow: v3(0.9, 0.8, 0.6).scale(0.15 + bright * 0.7) })
+    }
+    let r = k.since * rules.RING_SPEED.to_f32()
+    // It sinks back for a moment where it ends.
+    let spent = std.f32.max(r - reach, 0.0) / 2.5
+    if spent >= 1.0 { return }
+    let live = 1.0 - spent
+    let wide = std.f32.max(std.f32.min(r, reach), 0.75)
+    m.round(foot, wide, 0.02, 0.09 * live, ground, Skin { color: rgb(0x7a5c36), glow: THROWN.scale(1.1 * live), mottle: 0.8 })
+    if spent <= 0.0 { m.hoop(foot.add(v3(0.0, high, 0.0)), wide, 0.02, Skin { color: rgb(0xf0e6cc), glow: v3(1.2, 1.0, 0.7) }) }
+    for n in 0..150 {
+        // Clots of all sizes, in no order round the ring.
+        let odd = ((n * 67) % 150).to_f32() / 150.0
+        let (s, c) = std.f32.sin_cos((n.to_f32() + odd * 1.7) / 150.0 * 6.2831853)
+        let from = wide - odd * 0.45
+        let base = v3(foot.x + s * from, 0.0, foot.z + c * from)
+        base.y = ground.height_at(base.x.to_f64(), base.z.to_f64()).to_f32()
+        let tall = high * (0.25 + 0.75 * odd * odd) * live
+        let half = v3(c, 0.0, -s).scale(0.07 + 0.10 * (1.0 - odd))
+        let skin = Skin { color: rgb(0x7a5c36), glow: THROWN.scale((0.5 + odd * 0.7) * live), mottle: 0.9 }
+        let top = base.add(v3(s * 0.30, tall, c * 0.30))
+        let first = m.count
+        for corner in [base.sub(half), base.add(half), top.add(half.scale(0.6)), top.sub(half.scale(0.4)).add(v3(0.0, -0.12 * tall, 0.0))] { m.dot(corner, math.Vec3.Y, skin) }
+        for x in [0u32, 1, 2, 0, 2, 3] { m.index.push(first + x) }
+    }
+}
+
+/// A ring lying on the ground, `r` wide about `at`.
+fn Mesh.round(mut m: Mesh, at: math.Vec3, r: f32, over: f32, thick: f32, ground: rules.Ground, skin: Skin) {
+    let ribs: Vec<Rib> = []
+    for n in 0..=64 {
+        let (s, c) = std.f32.sin_cos(n.to_f32() / 64.0 * 6.2831853)
+        let p = v3(at.x + s * r, 0.0, at.z + c * r)
+        p.y = ground.height_at(p.x.to_f64(), p.z.to_f64()).to_f32() + over + thick * 0.5
+        ribs.push(rib(p, thick, thick))
+    }
+    m.tube(ribs, math.Vec3.Y, skin)
+}
+
+/// The ridges its blows have shaken the silt into: rings of mud laid over the floor about `at`.
+fn silt_ridges(g: rules.Ground, at: rules.Uv) -> Chunk needs { Gpu } {
+    let m = Mesh.new()
+    let mid = at.at_height(0.0)
+    let rows: u32 = 110
+    let around: u32 = 120
+    for j in 0..=rows {
+        let r = 0.8 + j.to_f64() / rows.to_f64() * 5.9
+        for i in 0..=around {
+            let turn = i.to_f64() / around.to_f64() * 6.283185307179586
+            let (s, c) = (std.f64.sin(turn), std.f64.cos(turn))
+            // They wander a little, as rings in sand do, and die away at the edge and among its feet.
+            let edge = std.f64.clamp(std.f64.min((r - 2.0) / 0.9, (6.7 - r) / 1.6), 0.0, 1.0)
+            let wave = r * 14.0 + std.f64.sin(turn * 3.0) * 0.8 + std.f64.sin(turn * 7.0) * 0.35
+            let x = mid.x + s * r
+            let z = mid.z + c * r
+            let y = g.height_at(x, z) - 0.03 + (0.075 + 0.055 * std.f64.sin(wave)) * edge
+            m.v3(to_v3(rules.P3 { x, y, z }))
+            let slope = std.f64.cos(wave) * 0.055 * 14.0 * edge
+            m.v3(v3((-slope * s).to_f32(), 1.0, (-slope * c).to_f32()).normalize_or_zero())
+            m.v3(math.Vec3.ZERO)
+            m.verts.push(1.0)
+        }
+    }
+    m.grid(0, rows + 1, around + 1)
+    let mesh = Gpu.mesh([3u8, 3, 4])
+    Gpu.fill(mesh, m.verts, m.index)
+    mid.y = g.height_at(mid.x, mid.z)
+    Chunk { mesh, at: to_v3(mid), r: 7.0 }
+}
+
+/// What the plate says of a hammer to diver `me`. Nothing far from it, or when they need air more.
+fn hammer_caption(d: rules.Dive, me: u64) -> Option<Caption> {
+    for i in 0..d.hammers.len() {
+        let m = d.hammers[i]
+        let v = d.divers[me]
+        let to = v.body.at.less(m.foot)
+        let far = rules.hyp2(to.x, to.z)
+        if m.wrecked() {
+            if m.foot.dist(v.body.at) < 3.5 { return .Some(Caption { kick: "WRECKED", title: "The hammer", act: "Its weight lies still." }) }
+            continue
+        }
+        let caught = d.lever_held(i)
+        let climbs = m.weight is .Climb { .. }
+        let falls = climbs || m.groaning()
+        let low = m.low(v.body.at) && far < rules.RING_REACH + 0.4
+        if far > rules.RING_REACH + 4.0 || v.air < 25.0 && !(low && falls) { continue }
+        let target = d.target(me)
+        let from_afar = target is .Bolt { by_hand, .. } && !by_hand
+        // A buddy at the lever will catch it, so a diver on a bolt can stay.
+        let alarm = low && (m.groaning() || climbs && caught.is_none())
+        let left = rules.BOLTS - m.gone()
+        let act = if target is .Lever { .. } { lever_act(m, caught == .Some(me)) }
+            else if alarm { "It’s about to strike: rise [K] above the mud" }
+            else if from_afar && v.reload <= 0.0 { "Press [Space] to knock the bolt loose from here" }
+            else if target is .Bolt { .. } && !from_afar { if v.stroke.act { "It’s turning. Keep holding [Space]" } else { "Hold [Space] to work the bolt loose" } }
+            else if caught.is_some() { "Your buddy has its weight up: get to a bolt" }
+            else if m.low(v.body.at) { if far < rules.RING_REACH { "Swim right up to a bolt at its feet, then hold [Space]" } else { "Each blow runs out through the mud. Above the mud is safe" } }
+            else if climbs { "Stay above the mud until it strikes" }
+            else { "Sink [J] to a bolt while its weight is down" }
+        return .Some(Caption { kick: "MACHINE", title: "The hammer", sub: (match left { 1 => "One bolt holds it down", 2 => "Two bolts hold it down", 3 => "Three bolts hold it down", _ => "Four bolts hold it down" }).clone(), act: act.clone(), alarm, stuck: target is .Nothing || from_afar && v.reload > 0.0 })
+    }
+    .None
+}
+
+/// What the key does at the lever, for a diver in reach of it.
+fn lever_act(m: rules.Hammer, mine: bool) -> str {
+    if m.groaning() { "It’s slipping! It falls in a moment" }
+    else if m.weight is .Hang { .. } { "You have its weight up. Keep holding [Space]" }
+    else if mine { "Keep holding [Space]: you’ll catch the weight at the top" }
+    else { "Hold [Space] on the lever to catch the weight at the top" }
+}
+
+/// How loose each bolt is, over it, for a diver near enough to work one.
+fn Hud.bolts(mut h: Hud, d: rules.Dive, me: u64, cam: Camera) {
+    for m in d.hammers {
+        if m.wrecked() || m.foot.dist(d.divers[me].body.at) > 10.0 { continue }
+        for b in 0..rules.BOLTS {
+            if m.out(b) || m.bolts[b] <= 0.0 { continue }
+            h.meter(to_v3(m.bolt_at(b)).add(v3(0.0, -0.75, 0.0)), cam, m.bolts[b].to_f32(), BRASS)
+        }
+    }
+}
+
+/// The plate off its flank: a bent square of ochre steel, half a mark stamped in it.
+fn Mesh.hammer_plate(mut m: Mesh, f: Frame, lit: f32) {
+    let steel = Skin { mottle: 0.6, ..shiny(0xb07c30, 0xffd070, lit * 0.7) }
+    m.block(Frame { at: f.out(v3(0.0, 0.08, 0.0)), ..f }, v3(0.27, 0.022, 0.20), steel)
+    for x in [-0.22f32, 0.22] { for z in [-0.15f32, 0.15] { m.lump(f, v3(x, 0.105, z), v3(0.026, 0.02, 0.026), shiny(0x34383a, 0xffd070, lit * 0.3)) } }
+    // The mark runs off the torn edge.
+    let mark = shiny(0xf4e4b4, 0xffe0a0, lit)
+    let ribs: Vec<Rib> = []
+    for i in 0..=9 {
+        let (s, c) = std.f32.sin_cos(1.5707963 + i.to_f32() / 9.0 * 3.1415927)
+        ribs.push(rib(f.out(v3(0.10 + s * 0.12, 0.108, c * 0.12)), 0.014, 0.010))
+    }
+    m.tube(ribs, f.up, mark)
+    m.tube([rib(f.out(v3(-0.10, 0.108, 0.0)), 0.014, 0.010), rib(f.out(v3(0.10, 0.108, 0.0)), 0.014, 0.010)], f.up, mark)
+}
+
+/// A slab of silt cut from beside it, its top in even ridges.
+fn Mesh.ridge_core(mut m: Mesh, f: Frame, lit: f32) {
+    m.block(Frame { at: f.out(v3(0.0, 0.05, 0.0)), ..f }, v3(0.27, 0.05, 0.17), Skin { mottle: 0.5, ..shiny(0x54472f, 0xc0b890, lit * 0.3) })
+    for i in 0..6 {
+        let x = -0.225 + i.to_f32() * 0.09
+        m.tube([rib(f.out(v3(x, 0.10, -0.17)), 0.030, 0.030), rib(f.out(v3(x, 0.10, 0.17)), 0.030, 0.030)], f.up, shiny(0x9c8a64, 0xe0d0a0, lit * 0.7))
+    }
+}

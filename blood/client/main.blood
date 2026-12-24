@@ -32,6 +32,7 @@ struct Game {
     voices: Voices
     gadgets: Gadgets
     machine: Machine
+    hammers: Hammers
     dive: rules.Dive
     line: Line
     /// What the party has logged, and the screen that shows it.
@@ -101,6 +102,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool) ->
         shelf: dive.shelf(0)
         desk: Desk {}
         hud: Hud.open(roman, italic, dive)
+        hammers: Hammers.open(dive)
         stage, dive, view
         stages: []
         line: Line.new(if option(asked, "at").is_some() { "" } else { option(asked, "party") ?? "" }, dived)
@@ -312,6 +314,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Gpu, Speaker, Wire } {
     }
     g.stage.estuary.sound(g.dive, g.me, dt)
     g.listen()
+    g.pound(dt)
 }
 
 /// The animal your key would play a note to.
@@ -511,6 +514,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 g.hud.tell("The valve is open. The surge goes through the wall now, and the gap is calm.", PAPER, 5.0)
             }
             .Struck { .. } | .Cracked { .. } | .Wrecked { .. } | .Glanced { .. } | .Shocked | .Opened { .. } => g.hear_drone(e)
+            .Hammered { .. } | .Caught { .. } | .Knocked { .. } | .BoltOut { .. } | .Toppled { .. } | .BoltsFound { .. } | .SongBroken { .. } => g.hear_hammer(e)
             .Again => {
                 g.was = g.dive.bodies()
                 g.focus = to_v3(g.dive.divers[g.me].body.at)
@@ -566,7 +570,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.mood.ease(Mood.of(g.dive.place.areas[area].water).tidal(g.dive.tide, clock), 1.0 - std.f32.exp(-1.5 * dt))
     // The camera leads the way the diver is going, and a bite knocks it.
     g.focus = g.focus.lerp(at.add(to_v3(me.vel).scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
-    let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10
+    let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10 + g.dive.shudder(me.at).to_f32() * 0.09
     let shaken = g.focus.add(v3(std.f32.sin(clock.to_f32() * 61.0) * knock, std.f32.sin(clock.to_f32() * 47.0) * knock, 0.0))
     let camera = Camera.new(shaken, w.to_f32() / std.num.max(h, 1).to_f32())
 
@@ -612,6 +616,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         g.machine.step(g.dive.drone, hull, mut g.bubbles, dt)
         if camera.sees(drone, 4.0) { g.flesh.machine(mut g.machine, g.dive.drone) }
     }
+    g.flesh.hammers(g.hammers, g.dive, g.stage.reef.ground, g.dive.target(g.me), camera)
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
     let named: Vec<u64> = []
     g.shafts.begin(at)
@@ -677,8 +682,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         lamp: lamps[g.me]
         clock: clock.to_f32()
         diver: at
-        // Rock is cut away before the drone as it is before an animal.
-        beast: if g.dive.drone.here && hull.at.dist(me.at) < SPOKEN { drone } else { match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) } }
+        // Rock is cut away before a machine as it is before an animal.
+        beast: if g.dive.drone.here && hull.at.dist(me.at) < SPOKEN { drone } else { g.hammer_by(me.at) ?? (match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) }) }
         ashore: match near { .Some(i) => g.dive.beasts[i].nature().ashore, .None => false }
         parts: match near { .Some(i) => g.stage.creatures[i].parts_haze(), .None => 0.0 }
         buddy: if g.dive.divers[other].here && !g.dive.divers[other].aboard { .Some(to_v3(bodies[other].at)) } else { .None }

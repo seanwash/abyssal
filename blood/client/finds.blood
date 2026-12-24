@@ -196,6 +196,8 @@ fn Mesh.look(mut m: Mesh, item: rules.Item, f: Frame, lit: f32) {
             m.tube([rib(f.out(v3(0.17, 0.09, 0.0)), 0.0, 0.0), rib(f.out(v3(0.18, 0.09, 0.0)), 0.115, 0.115), rib(f.out(v3(0.28, 0.09, 0.0)), 0.115, 0.115), rib(f.out(v3(0.29, 0.09, 0.0)), 0.0, 0.0)], f.up, steel)
         }
         .DroneHousing => m.housing(f, lit)
+        .HammerPlate => m.hammer_plate(f, lit)
+        .RidgeCore => m.ridge_core(f, lit)
         .Ammonite => {
             m.lump(f, v3(0.0, 0.03, 0.0), v3(0.36, 0.11, 0.30), Skin { mottle: 0.4, ..shiny(0xc8c0ac, 0xffe0a0, lit * 0.5) })
             // A coil lying in the stone, ribbed, tightening to its heart.

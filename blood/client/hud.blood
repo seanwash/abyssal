@@ -323,6 +323,7 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>, sounded: boo
     if gate_caption(d, me, sounded) is .Some(c) { return c }
     if flap_caption(d, me) is .Some(c) { return c }
     if drone_caption(d, me) is .Some(c) { return c }
+    if hammer_caption(d, me) is .Some(c) { return c }
     if near is .Some(n) {
         let (latin, name) = (n.words.latin.clone(), n.words.name.clone())
         if d.beasts[n.beast].calm {
@@ -656,6 +657,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     h.way_out(d, r.me, r.camera)
 
     if d.drone.here && r.camera.sees(r.drone, 1.0) { h.hull(d.drone, r.drone, r.camera) }
+    h.bolts(d, r.me, r.camera)
     for i in 0..d.beasts.len() {
         let b = d.beasts[i]
         // The song carries its animal's meter with it.
