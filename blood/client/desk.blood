@@ -42,10 +42,19 @@ pub const USE: str = "KeyF"
     board: Pinboard = Pinboard {}
 }
 
-/// Someone climbed out: the last trip's finds are shown again from the first, the card on that one.
-pub fn Desk.climbed_out(mut k: Desk, s: rules.Shelf, you: bool) {
-    k = Desk { open: 0.0, chimed: 0, climbed: you, ..k }
-    k.gear.show_new(s)
+/// Someone climbed out. The finds and gear they brought are shown from the first, on the shelf if it was
+/// you. With nothing brought you are back where you were, so a dive by mistake costs you no clue in hand
+/// and no choice half made.
+pub fn Desk.climbed_out(mut k: Desk, s: rules.Shelf, you: bool, brought: u64) {
+    if you {
+        if brought > 0 { k = Desk {} }
+        k.climbed = true
+    }
+    if brought == 0 { return }
+    k.open = 0.0
+    k.chimed = 0
+    // What your buddy brings must not move the piece you are looking at.
+    if k.page != Page.Locker { k.gear.show_new(s) }
     if s.fresh.len() > 0 { k.pick = .Some(s.fresh[0]) }
 }
 
@@ -293,6 +302,9 @@ fn Hud.shelf(mut h: Hud, d: rules.Dive, s: rules.Shelf, k: Desk, p: Spread) {
     }
 }
 
+/// The least room the shelf's card tries to leave for a find's drawing.
+const DRAWING: f32 = 110.0
+
 /// What the last trip came to, in a line.
 fn trip_words(s: rules.Shelf, k: Desk) -> str {
     let who = if s.yours { "You" } else { "Your buddy" }
@@ -340,11 +352,11 @@ fn Hud.fitted_line(mut h: Hud, words: str, x: f32, y: f32, width: f32, set: Set)
     y
 }
 
-/// Each Atlas family, how much of it the party has logged, and the boon it gives both divers.
-fn Hud.families(mut h: Hud, s: rules.Shelf, x: f32, top: f32, width: f32) {
-    let y = h.head("ATLAS FAMILIES, FOR BOTH OF YOU", x, top)
+/// Atlas families, how much of each the party has logged, and the boon it gives both divers.
+fn Hud.families(mut h: Hud, s: rules.Shelf, all: [rules.Family], x: f32, top: f32, width: f32) {
+    let y = h.head(if all.len() == 1 { "ATLAS FAMILY, FOR BOTH OF YOU" } else { "ATLAS FAMILIES, FOR BOTH OF YOU" }, x, top)
     let logged = [e.item for e in s.entries]
-    for f in rules.families() {
+    for f in all {
         let n = f.found(logged)
         let full = n == f.items.len()
         h.left(f.name, x, y, Set { size: SMALL, ink: if full { PAPER } else { SOFT } })
@@ -454,13 +466,20 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
     h.frame(p.side, p.top, p.broad, p.foot - p.top, RULE)
     let (x, width) = (p.side + 20.0, p.broad - 40.0)
     let top = p.top + 32.0
+    let drawing = Option<(rules.Item, f32, f32)>.None
     match k.page {
         .Shelf => {
             h.shelf(d, s, k, p)
-            let families = p.foot - 38.0 - 23.0 * rules.families().len().to_f32()
-            let size = h.fit(families - 24.0, { mut g, size => g.shelf_card(d, me, s, k, x, top, width, size) })
-            let _ = h.shelf_card(d, me, s, k, x, top, width, size)
-            h.families(s, x, families + 8.0, width)
+            let picked = k.picked(s)
+            // A low window has room for only the chosen find's own family beside its drawing.
+            let low = p.foot - p.top < 470.0
+            let all: Vec<rules.Family> = []
+            for f in move rules.families() { if !low || (picked is .Some(e) && f.items.contains(e.item)) { all.push(move f) } }
+            let foot = if all.len() > 0 { p.foot - 38.0 - 23.0 * all.len().to_f32() } else { p.foot }
+            let size = h.fit(foot - 24.0 - DRAWING, { mut g, size => g.shelf_card(d, me, s, k, x, top, width, size) })
+            let end = h.shelf_card(d, me, s, k, x, top, width, size) + 14.0
+            if all.len() > 0 { h.families(s, all, x, foot + 8.0, width) }
+            if picked is .Some(e) { drawing = .Some((e.item, end, std.f32.min(foot - 14.0 - end, 230.0))) }
         }
         .Kit => {
             h.kits(d, me, k, p)
@@ -483,4 +502,5 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
         .Board => if k.board.carrying() { "[W] [S] Choose a question" } else { "[W A S D] Look over the board" }
     }, p)
     h.finish(mut globals)
+    if drawing is .Some((item, y, room)) { if room > 40.0 { h.portrait.show(item, x, y, width, room, h.w, h.h, h.dot) } }
 }

@@ -99,6 +99,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool) ->
         was: dive.bodies()
         shelf: dive.shelf(0)
         desk: Desk {}
+        hud: Hud.open(roman, italic, dive)
         reef, areas, scenery, forest, dive, view
         line: Line.new(if option(asked, "at").is_some() { "" } else { option(asked, "party") ?? "" }, dived)
         me: 0
@@ -110,7 +111,6 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool) ->
         surge: Surge.open()
         shoal: Shoal.new()
         flesh: Mesh.new()
-        hud: Hud.open(roman, italic)
         keys: Keys {}
         pressed: []
         taps: Taps.new()
@@ -287,8 +287,6 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
         if g.desk.hold(g.shelf, g.keys.part, dt) is .Some(choice) { g.choose(choice) }
         g.tend_board(dt)
         if g.desk.step(g.shelf, dt) { Speaker.play(g.voices.logged, 0.9, 1.0, 0.0) }
-    } else {
-        g.desk = Desk {}
     }
     g.hurt = std.f32.max(g.hurt - dt * 1.6, 0.0)
     g.gadgets.step(dt)
@@ -393,7 +391,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             .Returned { who } => if who == g.me { lost = true }
             .Climbed { who, finds } => {
                 Speaker.play(g.voices.climbed, if who == g.me { 0.9 } else { 0.3 }, 1.0, 0.0)
-                g.desk.climbed_out(g.shelf, who == g.me)
+                g.desk.climbed_out(g.shelf, who == g.me, finds)
                 if who != g.me { g.hud.tell(if finds == 0 { "Your buddy climbed out." } else { "Your buddy climbed out and logged $finds." }, PAPER, 3.0) }
             }
             .Dived { who } => if who == g.me {
@@ -593,6 +591,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     Gpu.fill(g.view.flesh, g.flesh.verts, g.flesh.index)
 
     let other = 1 - g.me
+    if g.dive.divers[g.me].aboard { g.hud.portrait.ready(g.hud.dot) }
     g.view.draw(Moment {
         camera
         lamp: lamps[g.me]

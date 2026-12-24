@@ -15,9 +15,44 @@ pub fn Skin.plain(c: u32) -> Skin { Skin { color: rgb(c), glow: math.Vec3.ZERO }
 
 pub fn rib(at: math.Vec3, wide: f32, tall: f32) -> Rib { Rib { at, wide, tall } }
 
+/// The slope of a curve through three evenly spaced values, level at a peak so that it never overshoots.
+fn slope(a: f32, b: f32, c: f32) -> f32 {
+    let (x, y) = (b - a, c - b)
+    if x * y <= 0.0 { 0.0 } else { 2.0 * x * y / (x + y) }
+}
+fn curve(a: f32, b: f32, from: f32, to: f32, t: f32) -> f32 {
+    let (t2, t3) = (t * t, t * t * t)
+    a * (2.0 * t3 - 3.0 * t2 + 1.0) + from * (t3 - 2.0 * t2 + t) + b * (3.0 * t2 - 2.0 * t3) + to * (t3 - t2)
+}
+
+/// The same spine with a smooth curve through its ribs.
+fn rounded(ribs: [Rib]) -> Vec<Rib> {
+    let n = ribs.len()
+    let out: Vec<Rib> = []
+    for i in 0..n - 1 {
+        let (a, b) = (ribs[i], ribs[i + 1])
+        let before = if i > 0 { ribs[i - 1] } else { a }
+        let after = if i + 2 < n { ribs[i + 2] } else { b }
+        for k in 0..6 {
+            let t = k.to_f32() / 6.0
+            out.push(rib(
+                v3(curve(a.at.x, b.at.x, (b.at.x - before.at.x) * 0.5, (after.at.x - a.at.x) * 0.5, t), curve(a.at.y, b.at.y, (b.at.y - before.at.y) * 0.5, (after.at.y - a.at.y) * 0.5, t), curve(a.at.z, b.at.z, (b.at.z - before.at.z) * 0.5, (after.at.z - a.at.z) * 0.5, t)),
+                curve(a.wide, b.wide, slope(before.wide, a.wide, b.wide), slope(a.wide, b.wide, after.wide), t),
+                curve(a.tall, b.tall, slope(before.tall, a.tall, b.tall), slope(a.tall, b.tall, after.tall), t),
+            ))
+        }
+    }
+    out.push(ribs[n - 1])
+    out
+}
+
 /// Draws a tube through `ribs`, with `up` telling its tall side from its wide one. Each vertex
 /// is position, normal, colour, glow and how mottled it is: 13 floats.
 pub fn Mesh.tube(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin) {
+    if m.fine { m.sweep(rounded(ribs), up, skin, AROUND * 3) } else { m.sweep(ribs, up, skin, AROUND) }
+}
+
+fn Mesh.sweep(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin, around: u32) {
     let n = ribs.len()
     let first = m.count
     for i in 0..n {
@@ -29,9 +64,11 @@ pub fn Mesh.tube(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin) {
         let w = std.f32.max(ribs[i].wide, 0.001)
         let h = std.f32.max(ribs[i].tall, 0.001)
         // Ends round off, so their normals lean along the spine.
-        let lean: f32 = if i == 0 { -0.8 } else if i + 1 == n { 0.8 } else { 0.0 }
-        for k in 0..=AROUND {
-            let (s, c) = std.f32.sin_cos(k.to_f32() / AROUND.to_f32() * 6.2831853)
+        let lean: f32 = if i == 0 { -0.8 } else if i + 1 == n { 0.8 } else if m.fine {
+            (ribs[i - 1].wide + ribs[i - 1].tall - ribs[i + 1].wide - ribs[i + 1].tall) * 0.5 / std.f32.max(b.sub(a).length(), 0.0001)
+        } else { 0.0 }
+        for k in 0..=around {
+            let (s, c) = std.f32.sin_cos(k.to_f32() / around.to_f32() * 6.2831853)
             m.v3(ribs[i].at.add(side.scale(c * w)).add(top.scale(s * h)))
             m.v3(side.scale(c / w).add(top.scale(s / h)).normalize_or_zero().add(along.scale(lean)).normalize_or_zero())
             m.v3(skin.color)
@@ -40,11 +77,20 @@ pub fn Mesh.tube(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin) {
             m.count += 1
         }
     }
-    m.grid(first, n.to_u32(), AROUND + 1)
+    m.grid(first, n.to_u32(), around + 1)
 }
 
 /// A rounded lump `size` across each of a frame's axes.
 pub fn Mesh.lump(mut m: Mesh, f: Frame, at: math.Vec3, size: math.Vec3, skin: Skin) {
+    if m.fine {
+        let ribs: Vec<Rib> = []
+        for i in 0..=24 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() / 24.0 * 3.1415927)
+            ribs.push(rib(f.out(at.add(v3(0.0, 0.0, -c * size.z))), s * size.x, s * size.y))
+        }
+        m.sweep(ribs, f.up, skin, AROUND * 3)
+        return
+    }
     let ribs: [Rib; 7] = [rib(at, 0.0, 0.0); 7]
     for i in 0..7 {
         let (s, c) = std.f32.sin_cos(i.to_f32() / 6.0 * 3.1415927)

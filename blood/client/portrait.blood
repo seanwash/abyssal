@@ -1,0 +1,183 @@
+/// The drawing of the chosen find on the shelf's card: the shape it has underwater, or the animal a
+/// swab came from, set as a tinted engraving. It is drawn once, when the card turns to it.
+namespace client
+
+/// A body in pencil-tinted tones, hatched where it turns from the light. Alpha keeps how deep it lies,
+/// 0 to 0.9, for `PORTRAIT_FS` to find its edges by.
+const ETCH_VS: str = r#"
+layout(location = 0) in vec3 at; layout(location = 1) in vec3 normal; layout(location = 2) in vec3 paint; layout(location = 4) in float mottle;
+out vec3 p, n, base; out float spots;
+void main() { p = at; n = normal; base = paint; spots = min(mottle, 1.0); gl_Position = project(p); }"#
+
+const ETCH_FS: str = r#"
+in vec3 p, n, base; in float spots; out vec4 color;
+void main() {
+  vec3 k = normalize(n + BACK * 1e-4); if (dot(k, BACK) < 0.0) k = -k;
+  float lit = dot(k, normalize(BACK * 0.6 + G[17].xyz * 0.75 - G[16].xyz * 0.45)) * 0.5 + 0.5;
+  vec3 ink = mix(pow(base, vec3(1.0 / 2.2)), vec3(0.925, 0.894, 0.808), 0.24);
+  float blot = sin(p.x * 27.0 + 2.0 * sin(p.z * 19.0)) * sin(p.z * 24.0 + 2.0 * sin(p.y * 23.0 + p.x * 9.0));
+  ink *= 1.0 - 0.32 * spots * smoothstep(0.0, 0.25, blot);
+  // The lines bend with the body, and thicken as it darkens.
+  float line = (gl_FragCoord.x + gl_FragCoord.y) / G[18].x * 0.17 + dot(k, G[16].xyz) * 1.9;
+  float wide = smoothstep(0.16, 0.85, 1.0 - lit) * 0.8, soft = 0.17 / G[18].x * 3.0;
+  float hatch = smoothstep(wide + soft, wide - soft, abs(fract(line) - 0.5) * 2.0) * step(0.02, wide);
+  color = vec4(ink * (0.34 + 0.74 * lit) * (1.0 - 0.6 * hatch), gl_FragCoord.z * 0.9);
+}"#
+
+const PORTRAIT_VS: str = r#"
+layout(location = 0) in vec2 corner; out vec2 uv;
+void main() { uv = vec2(corner.x, 1.0 - corner.y); gl_Position = vec4(G[0].xy + corner * G[0].zw, 0.0, 1.0); }"#
+
+/// Lays the drawing on the card, a pale line round it and dark ones where one part stands before another.
+const PORTRAIT_FS: str = r#"
+in vec2 uv; uniform sampler2D t0; out vec4 color;
+vec4 dot_at(ivec2 i) { return texelFetch(t0, clamp(i, ivec2(0), textureSize(t0, 0) - 1), 0); }
+void main() {
+  ivec2 first = ivec2(floor(uv * vec2(textureSize(t0, 0)) - 0.5)); int r = int(G[1].x);
+  vec4 sum = vec4(0.0);
+  for (int s = 0; s < 4; s++) {
+    ivec2 i = first + ivec2(s & 1, s >> 1); vec4 c = dot_at(i); float near = 1.0, far = 0.0;
+    for (int a = 0; a < 8; a++) {
+      ivec2 way = a < 4 ? ivec2(a == 0 ? r : a == 1 ? -r : 0, a == 2 ? r : a == 3 ? -r : 0) : ivec2((a & 1) * 2 - 1, (a >> 1 & 1) * 2 - 1) * max(r * 7 / 10, 1);
+      float d = dot_at(i + way).a; near = min(near, d); far = max(far, d);
+    }
+    if (c.a > 0.95) sum += near < 0.95 ? vec4(0.925, 0.894, 0.808, 1.0) * 0.8 : vec4(0.0);
+    else sum += vec4(far < 0.95 && far - c.a > 0.10 ? c.rgb * 0.3 : c.rgb, 1.0);
+  }
+  color = sum * 0.25;
+}"#
+
+/// What a drawing is of, and its size in screen dots.
+@derive(Copy, Eq) struct Sitting { item: rules.Item, w: u32, h: u32 }
+
+pub struct Portrait {
+    etch: u32
+    lay: u32
+    mesh: u32
+    sheet: u32
+    target: u32
+    /// What the card asks for, and what is drawn.
+    wanted: Option<Sitting>
+    drawn: Option<Sitting>
+    /// The animals swabs are taken from, well and at rest.
+    lingcod: Option<Fish>
+    cabezon: Option<Sculpin>
+    sealion: Option<Lion>
+}
+
+pub fn Portrait.open(d: rules.Dive) -> Portrait needs { Gpu } {
+    let sheet = Gpu.mesh([2u8])
+    let corners: [f32; 8] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+    let index: [u32; 6] = [0, 1, 2, 1, 3, 2]
+    Gpu.fill(sheet, corners, index)
+    let p = Portrait {
+        etch: Gpu.program("${HEAD}${ETCH_VS}", "${HEAD}${ETCH_FS}"), lay: Gpu.program("${HEAD}${PORTRAIT_VS}", "${HEAD}${PORTRAIT_FS}")
+        mesh: Gpu.mesh([3u8, 3, 3, 3, 1]), sheet, target: 0, wanted: .None, drawn: .None, lingcod: .None, cabezon: .None, sealion: .None
+    }
+    for b in d.beasts {
+        let well = rules.Beast { calm: true, ..b }
+        match b.mind {
+            .Lingcod(_) => p.lingcod = .Some(Fish.new(well))
+            .Cabezon(_) => p.cabezon = .Some(Sculpin.new(well))
+            .Sealion(_) => p.sealion = .Some(Lion.new(well))
+            .Octopus(_) => {}
+        }
+    }
+    p
+}
+
+/// Builds what a find's drawing shows. Returns whether it is an animal, which is seen from its side.
+fn Portrait.sit(p: Portrait, mut m: Mesh, item: rules.Item) -> bool {
+    let well = Health { sick: 0.0 }
+    match item {
+        .LingcodSwab => if p.lingcod is .Some(f) {
+            m.fish(f, well)
+            return true
+        }
+        .CabezonSwab => if p.cabezon is .Some(f) {
+            m.sculpin(f, well)
+            return true
+        }
+        .SealionSwab => if p.sealion is .Some(l) {
+            m.lion(l, well)
+            return true
+        }
+        _ => {}
+    }
+    m.look(item, Frame.new(math.Vec3.ZERO, 0.0, 0.0, 0.0), 0.0)
+    false
+}
+
+/// How far a mesh reaches along `way`: its least and its most.
+fn Mesh.reach(m: Mesh, way: math.Vec3) -> (f32, f32) {
+    let least: f32 = 1.0e9
+    let most: f32 = -1.0e9
+    for i in 0..m.count.to_u64() {
+        let at = v3(m.verts[i * 13], m.verts[i * 13 + 1], m.verts[i * 13 + 2]).dot(way)
+        least = std.f32.min(least, at)
+        most = std.f32.max(most, at)
+    }
+    (least, most)
+}
+
+/// Draws what the card asked for, if it is not drawn yet. `dot` is how many screen dots make a point.
+pub fn Portrait.ready(mut p: Portrait, dot: f32) needs { Gpu } {
+    let .Some(it) = p.wanted else { return }
+    if p.drawn == p.wanted { return }
+    if p.drawn.is_some() { Gpu.drop_target(p.target) }
+    p.target = Gpu.target(it.w * 2, it.h * 2, true, true, false)
+    p.drawn = p.wanted
+    let m = Mesh { fine: true, ..Mesh.new() }
+    let animal = p.sit(mut m, it.item)
+    // From the side it is longest on, a little round to one end, and higher over what lies flat.
+    let turn: f32 = 0.35
+    let longest: f32 = -1.0
+    for i in 0..8 {
+        let a = i.to_f32() * 0.3926991
+        let (least, most) = m.reach(v3(std.f32.cos(a), 0.0, -std.f32.sin(a)))
+        if most - least > longest + 0.01 {
+            longest = most - least
+            turn = a + 0.35
+        }
+    }
+    let (s, c) = std.f32.sin_cos(turn)
+    let (se, ce) = std.f32.sin_cos(if animal { 0.42f32 } else { 0.85 })
+    let back = v3(s * ce, se, c * ce)
+    let right = v3(c, 0.0, -s)
+    let up = back.cross(right)
+    let (x0, x1) = m.reach(right)
+    let (y0, y1) = m.reach(up)
+    let (z0, z1) = m.reach(back)
+    let aspect = it.w.to_f32() / it.h.to_f32()
+    let high = std.f32.max(y1 - y0, (x1 - x0) / aspect) * 0.54
+    let deep = std.f32.max(z1 - z0, 0.01) * 0.52
+    let g: [f32; 76] = [0.0; 76]
+    let rows = [(0u64, right.scale(1.0 / (high * aspect)), -(x0 + x1) * 0.5 / (high * aspect)), (1, up.scale(1.0 / high), -(y0 + y1) * 0.5 / high), (2, back.scale(-1.0 / deep), (z0 + z1) * 0.5 / deep), (3, back, 0.0), (16, right, 0.0), (17, up, 0.0), (18, v3(dot * 2.0, 0.0, 0.0), 0.0)]
+    for (row, v, w) in rows {
+        g[row * 4] = v.x
+        g[row * 4 + 1] = v.y
+        g[row * 4 + 2] = v.z
+        g[row * 4 + 3] = w
+    }
+    Gpu.fill(p.mesh, m.verts, m.index)
+    Gpu.state(false, true, true)
+    Gpu.pass(p.target, 0.0, 0.0, 0.0)
+    Gpu.use_program(p.etch, g)
+    Gpu.draw(p.mesh, 1)
+}
+
+/// Lays the drawing at `x`, `y` on a screen `w` by `h`, all in points, and asks for it if it is not drawn yet.
+fn Portrait.show(mut p: Portrait, item: rules.Item, x: f32, y: f32, wide: f32, tall: f32, w: f32, h: f32, dot: f32) needs { Gpu } {
+    p.wanted = .Some(Sitting { item, w: (wide * dot).to_u32(), h: (tall * dot).to_u32() })
+    if p.drawn != p.wanted { return }
+    let g: [f32; 8] = [0.0; 8]
+    g[0] = x / w * 2.0 - 1.0
+    g[1] = 1.0 - y / h * 2.0
+    g[2] = wide / w * 2.0
+    g[3] = -tall / h * 2.0
+    g[4] = std.f32.max(1.0, std.f32.floor(dot * 2.2))
+    Gpu.state(true, false, false)
+    Gpu.texture(0, p.target, false)
+    Gpu.use_program(p.lay, g)
+    Gpu.draw(p.sheet, 1)
+}

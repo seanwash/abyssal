@@ -105,6 +105,8 @@ fn Pinboard.look(mut b: Pinboard, s: rules.Shelf, right: f32, down: f32) {
         if down != 0.0 && (p.x > 1.0) != (here.x > 1.0) { continue }
         if right != 0.0 && (p.y < BELOW - 1.0) != (here.y < BELOW - 1.0) { continue }
         if p.at is .Asked { question } { if here.x > 1.0 && question != b.question { continue } }
+        // Left of an answer is its question. The clues pinned over them are up.
+        if right != 0.0 && here.at is .Answer { .. } && p.at is .Pinned { .. } { continue }
         // The next row down beats a nearer thing two rows down, and one on this row beats one off it.
         let far = if right != 0.0 { along + dy.abs() * 1.2 } else { along * 10.0 + dx.abs() }
         if far < best {
@@ -550,7 +552,7 @@ fn Hud.board_list(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
             h.fill(x, top, wide, 32.0, PAPER.fade(0.06))
             if b.at == (.Loose { item: loose[i] }) { h.chosen(x, top, wide, 32.0) }
             h.fill(x, top, 4.0, 32.0, rank_ink(facts.rank))
-            let _ = h.fitted(facts.latin, x + 14.0, top + 22.0, wide - 22.0, Set { size: 20.0, face: Face.Italic, ink: rank_ink(facts.rank) })
+            let _ = h.fitted(facts.name, x + 14.0, top + 22.0, wide - 22.0, Set { size: 20.0, ink: rank_ink(facts.rank) })
         }
         y += ((loose.len() + ABREAST - 1) / ABREAST).to_f32() * 36.0 + 32.0
     } else if s.case.closed() {
