@@ -48,7 +48,7 @@ fn lay_clutches(home: math.Vec3) -> u32 needs { Gpu } {
         let color = tints[i % 3].lerp(tints[(i + 1) % 3], rng.next().to_f32() * 0.4)
         m.lump(level, v3(std.f32.cos(turn) * 0.24 + std.f32.cos(a) * r, high, std.f32.sin(turn) * 0.24 + std.f32.sin(a) * r), v3(size, size, size), Skin { color, glow: color.scale(0.35) })
     }
-    let mesh = Gpu.mesh([3u8, 3, 3, 3, 1])
+    let mesh = Gpu.mesh(FLESH)
     Gpu.fill(mesh, m.verts, m.index)
     mesh
 }
@@ -205,7 +205,7 @@ pub fn Mesh.sculpin(mut m: Mesh, f: Sculpin, health: Health) {
             let mid = if i == 0 { f.body.at.x } else if i == 1 { f.body.at.y } else { f.body.at.z }
             m.verts[n + i] = mid + (m.verts[n + i] - mid) * BULK
         }
-        n += 13
+        n += CORNER
     }
     m.thrown_sand(f)
 }

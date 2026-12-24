@@ -137,7 +137,7 @@ fn hue(c: u32, wears: f32) -> Skin { Skin { color: rgb(c), glow: math.Vec3.ZERO,
 
 /// A smooth tube, `around` points round, that is limb `limb` from its first rib to its last.
 fn Mesh.limb(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin, limb: f32, around: u32) {
-    let all = rounded(ribs)
+    let all = rounded(ribs, 6)
     let first = m.verts.len()
     m.sweep(all, up, skin, around)
     let ring = (around + 1).to_u64()

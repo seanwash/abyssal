@@ -421,26 +421,45 @@ void main() {
 
 pub const FLESH_VS: str = r#"
 layout(location = 0) in vec3 at; layout(location = 1) in vec3 normal; layout(location = 2) in vec3 paint;
-layout(location = 3) in vec3 shine; layout(location = 4) in float mottle;
-out vec3 p, n, base, glow; out float spots;
-void main() { p = at; n = normal; base = paint; glow = shine; spots = mottle; gl_Position = project(p); }"#
+layout(location = 3) in vec3 shine; layout(location = 4) in float mottle; layout(location = 5) in vec3 lies; layout(location = 6) in vec2 made;
+out vec3 p, n, base, glow, on; out float spots, ill; flat out float stuff;
+void main() { p = at; n = normal; base = paint; glow = shine; spots = mottle; on = lies; stuff = made.x; ill = made.y; gl_Position = project(p); }"#
+
+/// How a body's surface takes the light. `HIDES` and `CLOTHES` each fill one in for what they know, from
+/// plain paint: `paint`, how far it stands proud in metres, how it shines in a lamp and under the sky,
+/// how much of an edge the water lights round it, and light of its own.
+pub const MATTER: str = r#"
+struct Matter { vec3 paint; float high; float gloss; float sheen; float rim; vec3 lit; };
+"#
 
 pub const FLESH_FS: str = r#"
-in vec3 p, n, base, glow; in float spots;
+in vec3 p, n, base, glow, on; in float spots, ill; flat in float stuff;
 void main() {
-  vec3 k = normalize(n);
+  // Where a tube closes to a point it has no normal.
+  vec3 k = normalize(n + BACK * 1e-4);
   float rim = pow(1.0 - abs(dot(k, BACK)), 2.5);
-  vec3 paint = mix(base, base * mix(0.35, 1.7, smoothstep(0.35, 0.65, noise(p * 11.0))), min(spots, 1.0));
+  Matter m = Matter(base, 0.0, 0.18, 0.0, 1.0, vec3(0.0));
+  // How much of the body one dot covers: finer paint than that would only shimmer.
+  float dots = length(fwidth(on));
+  if (stuff > 19.5) suit(stuff, on, dots, min(spots, 1.0), k, m);
+  else if (stuff > 0.5) hide(stuff, on, dots, min(spots, 1.0), ill, k, m);
+  else m.paint = mix(base, base * mix(0.35, 1.7, smoothstep(0.35, 0.65, noise(p * 11.0))), min(spots, 1.0));
   float hid = max(spots - 1.0, 0.0);
   if (hid > 0.0) {
     // The reef's own paint, lit as the flat rock round it is, so in a lamp it has no outline.
     float crag = fbm(p * 1.3), fine = noise(vec3(p.xz * 7.0, 2.0));
     vec3 flat_on = normalize(mix(k, vec3(0.0, 1.0, 0.0), 0.8 * hid * hid));
-    paint = mix(paint, crust(p, flat_on.y - 0.25, crag, fine), hid);
-    k = bump(p, flat_on, (crag * 0.34 + fine * 0.036) * hid);
+    m.paint = mix(m.paint, crust(p, flat_on.y - 0.25, crag, fine), hid);
+    m.high = mix(m.high, crag * 0.34 + fine * 0.036, hid);
+    k = flat_on;
   }
-  vec3 c = light(p, k, paint, 0.0, 0.18 * (1.0 - hid)) + paint * vec3(0.20, 0.42, 0.38) * rim * 0.9 * (1.0 - hid) + glow * (0.10 + rim * 1.25);
-  color = vec4(murk(c, p), 1.0);
+  // Edge on, a bump has no answer.
+  vec3 raised = m.high == 0.0 ? k : bump(p, k, m.high);
+  if (dot(raised, raised) > 0.5) k = raised;
+  vec3 c = light(p, k, m.paint, 0.0, m.gloss * (1.0 - hid)) + m.paint * vec3(0.20, 0.42, 0.38) * rim * 0.9 * m.rim * (1.0 - hid);
+  // The bright water overhead, lying along whatever is wet.
+  if (m.sheen > 0.0) c += daylight(p.y) * vec3(0.55, 0.78, 0.72) * m.sheen * (1.0 - hid) * pow(max(dot(k, normalize(vec3(0.0, 1.0, 0.0) + BACK)), 0.0), 9.0);
+  color = vec4(murk(c + glow * (0.10 + rim * 1.25) + m.lit, p), 1.0);
 }"#
 
 pub const SPECK_VS: str = r#"
