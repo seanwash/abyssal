@@ -114,6 +114,8 @@ fn Creature.move_form(mut c: Creature, b: rules.Beast, at: math.Vec3, reef: rule
 
 /// Adds its body to the frame's flesh.
 pub fn Mesh.creature(mut m: Mesh, c: Creature) {
+    m.near = true
+    defer { m.near = false }
     match c.form {
         .Lingcod(f) => m.fish(f, c.health)
         .Cabezon(f) => m.sculpin(f, c.health)
