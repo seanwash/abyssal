@@ -9,6 +9,8 @@ const LONGEST_REQUEST: u64 = 16_384
 /// Steps a diver may have waiting. A browser that was held up catches up two at a time.
 const BACKLOG: u64 = 90
 const MOST_PARTIES: u64 = 64
+/// The code that hangs up on a page from another version of the game, 4001, as `host.js` knows it.
+const OTHER_VERSION: [u8; 2] = [15, 161]
 /// Steps without a word from a browser before its diver drops out of the dive until it speaks again:
 /// its line is dead, or its page is hidden.
 const SILENCE: u32 = 90
@@ -329,7 +331,12 @@ fn Caller.answer(mut c: Caller, mut parties: Vec<Party>, pages: [Page], saves: s
     if path.starts_with("/dive/") {
         let seats = path[6..].clone()
         let names = seats.split("/")
-        if names.len() != 3 || names.any({ n => !plain(n) }) {
+        // Another version's address may have any shape, so the version is checked first.
+        if names.len() != 4 || names[3] != "${rules.WIRE}" {
+            c.turn_away(header(request, "sec-websocket-key"))
+            return
+        }
+        if !plain(names[0]) || !plain(names[1]) || !plain(names[2]) {
             c.reply("400 Bad Request", "text/plain", "That is not a party.")
             return
         }
@@ -357,6 +364,18 @@ fn plain(name: str) -> bool {
         if !(b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122 || b == 45 || b == 95) { return false }
     }
     name.len() >= 4 && name.len() <= 36
+}
+
+/// Tells a page from another version of the game that it is one. A browser hides from a page why a
+/// WebSocket was refused, so this one is opened and closed with a code.
+fn Caller.turn_away(mut c: Caller, key: str) needs { std.sys.Stdio } {
+    if key.len() != 24 || !http.write_websocket_upgrade(mut c.saying, key, "", "") {
+        c.reply("400 Bad Request", "text/plain", "That is not a WebSocket.")
+        return
+    }
+    http.ws_encode_frame_into(mut c.saying, true, http.WS_OPCODE_CLOSE, OTHER_VERSION, .None)
+    c.role = Role.Leaving
+    log("Turned away a page from another version of the game")
 }
 
 /// Seats diver `who` in party `code`, starting its dive if nobody is there yet. `page` is the page

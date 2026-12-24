@@ -99,14 +99,14 @@ test "a diver who drops out keeps their place, air, kit and finds, which go back
     d.hold_key(reef, [false, false], 1.0)
     d.hold(1, HOLD - 1.0)
     d.come_back(reef, 1)
-    assert d.divers[1].swimming() && d.divers[1].air == 41.0 && d.divers[1].kit == was.kit
+    assert d.divers[1].back && d.divers[1].swimming() && d.divers[1].air == 41.0 && d.divers[1].kit == was.kit
     assert d.divers[1].body.at.dist(was.body.at) < 0.001
     assert d.haul[k].lot == Lot.Bagged { by: 1 }
     d.leave(1)
     d.hold(1, HOLD)
     assert d.haul[k].lot == Lot.Lying
     d.come_back(reef, 1)
-    assert d.divers[1].swimming() && d.divers[1].body.at.dist(was.body.at) > 1.0
+    assert !d.divers[1].back && d.divers[1].swimming() && d.divers[1].body.at.dist(was.body.at) > 1.0
 }
 
 test "while a dive waits for the server a diver can swim, but nothing else changes" {

@@ -16,6 +16,8 @@ pub const WIPE_RESET: f64 = 4.0
 @derive(Copy) pub struct Diver {
     /// Whether anyone is in this seat.
     pub here: bool = false
+    /// Whether they last came back to where they were, not to a new start.
+    pub back: bool = false
     pub body: Body
     pub stroke: Stroke = Stroke {}
     pub air: f64 = 100.0
@@ -190,11 +192,13 @@ pub fn Dive.stays(d: Dive, i: u64) -> bool { d.divers[i].here || d.holds[i] > 0.
 
 /// Diver `i` goes on from where they dropped out, or starts again if that was not kept.
 pub fn Dive.come_back(mut d: Dive, reef: Reef, i: u64) {
-    if !d.stays(i) {
+    let kept = d.stays(i)
+    if !kept {
         let who = d.who[i].clone()
         d.seat(reef, i, who)
     }
     d.divers[i].here = true
+    d.divers[i].back = kept
     d.holds[i] = 0.0
 }
 

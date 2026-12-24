@@ -110,10 +110,10 @@ export const diver = async (
     );
     w.abyssal_hear(game, scratch, data.byteLength);
   };
-  const call = (code) => {
+  const call = (code, version) => {
     line?.close();
     const it = new WebSocket(
-      `ws://127.0.0.1:${port}/dive/${code}/${who}${namesPage ? `/${page}` : ""}`
+      `ws://127.0.0.1:${port}/dive/${code}/${who}${namesPage ? `/${page}` : ""}${version ? `/${version}` : ""}`
     );
     it.binaryType = "arraybuffer";
     line = it;
@@ -180,7 +180,9 @@ export const diver = async (
         };
       }
     },
-    wire_call: (p, n) => call(Buffer.from(w.memory.buffer, p, n).toString()),
+    // Clients that say which version they are pass it last.
+    wire_call: (p, n, version) =>
+      call(Buffer.from(w.memory.buffer, p, n).toString(), version),
     wire_hang_up: () => {
       const it = line;
       line = null;

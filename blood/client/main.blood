@@ -64,9 +64,10 @@ fn option(query: str, name: str) -> Option<str> {
 /// share of the screen's rows that are drawn, which otherwise follows how fast frames come, and
 /// `at` starts you elsewhere on the chart, such as `at=40,5,-8`.
 /// `party` is the dive to share. Without it, or starting elsewhere, you dive alone. `chance` is any
-/// number, new each time, so that no two dives alone find the same gear.
+/// number, new each time, so that no two dives alone find the same gear. `dived` says this page was
+/// diving before it was reloaded.
 @export("abyssal_open")
-pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32) -> u64 needs { Gpu, Speaker } {
+pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool) -> u64 needs { Gpu, Speaker } {
     let asked = std.text.from_utf8_slice(query) ?? ""
     let pinned = match option(asked, "quality") {
         .Some(q) => Option.Some(std.f64.clamp(std.num.parse_f64(q) ?? 1.0, 0.1, 2.0).to_f32())
@@ -99,7 +100,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32) -> u64 needs { 
         shelf: dive.shelf(0)
         desk: Desk {}
         reef, areas, scenery, forest, dive, view
-        line: Line.new(if option(asked, "at").is_some() { "" } else { option(asked, "party") ?? "" })
+        line: Line.new(if option(asked, "at").is_some() { "" } else { option(asked, "party") ?? "" }, dived)
         me: 0
         pinned: pinned.is_some()
         plankton: Plankton.new()
@@ -151,6 +152,7 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Speaker } {
     let before = g.dive.divers[g.me]
     let fresh = !g.line.open
     let found = g.line.lost
+    let had = found || g.line.before
     let .Some(told) = g.dive.read(bytes) else { return }
     g.me = told.seat
     if told.shelf is .Some(s) { g.shelf = s.clone() }
@@ -158,7 +160,8 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Speaker } {
     if fresh {
         g.was[g.me] = g.dive.divers[g.me].body
         g.focus = to_v3(g.was[g.me].at)
-        if found { g.hud.tell("The line is back.", PAPER, 3.0) } else if !g.dive.divers[g.me].aboard { g.hud.brief(g.dive.divers[g.me]) }
+        if had && !g.dive.divers[g.me].back { g.hud.tell("The line is back, but your dive started over. What you logged is safe.", PAPER, 8.0) }
+        else if found { g.hud.tell("The line is back.", PAPER, 3.0) } else if !g.dive.divers[g.me].aboard { g.hud.brief(g.dive.divers[g.me]) }
     } else {
         // The step before moves with the correction, so the drawn diver does not jump.
         let shift = g.dive.divers[g.me].body.at.less(before.body.at)
@@ -172,6 +175,16 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Speaker } {
 @export("abyssal_hung_up")
 pub fn hung_up(game: u64) {
     std.hot.with_box_mut<Game, ()>(game, { mut g => g.cut_off() })
+}
+
+/// The server runs another version of the game. The page `reloads` in a moment, unless it just did and
+/// that did not help.
+@export("abyssal_turned_away")
+pub fn turned_away(game: u64, reloads: bool) {
+    std.hot.with_box_mut<Game, ()>(game, { mut g =>
+        g.line.turned_away(reloads)
+        g.hud.tell(if reloads { "The game has been updated. Reloading…" } else { "This page is out of date. This dive will not be kept." }, ALARM, 10.0)
+    })
 }
 
 fn Game.cut_off(mut g: Game) {

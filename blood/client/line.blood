@@ -4,8 +4,9 @@
 namespace client
 
 pub extern service Wire {
-    /// Asks for a seat in this party's dive. The page answers through `abyssal_hear` or `abyssal_hung_up`.
-    fn call(party: [u8]) -> () = "wire_call";
+    /// Asks for a seat in this party's dive, saying which `rules.WIRE` this is. The page answers through
+    /// `abyssal_hear`, `abyssal_hung_up` or `abyssal_turned_away`.
+    fn call(party: [u8], version: u32) -> () = "wire_call";
     fn send(bytes: [u8]) -> () = "wire_send";
     /// Lets go of the line without waiting for the server. Nothing more is heard from it.
     fn hang_up() -> () = "wire_hang_up";
@@ -39,6 +40,8 @@ pub struct Line {
     silent: f64
     /// Whether the line was lost, and not found again yet.
     pub lost: bool
+    /// Whether this page had a seat before it was reloaded.
+    pub before: bool
     /// Seconds without a seat.
     without: f64
     step: u32
@@ -50,8 +53,8 @@ pub struct Line {
     pub slip: rules.P3
 }
 
-pub fn Line.new(party: str) -> Line {
-    Line { party: party.clone(), open: false, wait: 0.0, patience: 1.0, silent: 0.0, lost: false, without: 0.0, step: 0, sent: [], reports: [], clock: 0.0, slip: rules.P3.ZERO }
+pub fn Line.new(party: str, before: bool) -> Line {
+    Line { party: party.clone(), open: false, wait: 0.0, patience: 1.0, silent: 0.0, lost: false, before, without: 0.0, step: 0, sent: [], reports: [], clock: 0.0, slip: rules.P3.ZERO }
 }
 
 /// Whether an open line has gone dead, though nobody hung up.
@@ -78,9 +81,12 @@ pub fn Line.tend(mut l: Line, dt: f64) needs { Wire } {
     l.wait -= dt
     if l.wait <= 0.0 {
         l.wait = RINGS
-        Wire.call(std.bytes.of_str(l.party))
+        Wire.call(std.bytes.of_str(l.party), rules.WIRE.to_u32())
     }
 }
+
+/// The server speaks another version, so calling again is no use. If the page `reloads`, the dive waits for that.
+pub fn Line.turned_away(mut l: Line, reloads: bool) { if reloads { l.wait = 1.0e9 } else { l.without = 1.0e9 } }
 
 pub fn Line.hang_up(mut l: Line) {
     l.lost = l.lost || l.open
@@ -121,6 +127,7 @@ pub fn Line.settle(mut l: Line, mut d: rules.Dive, reef: rules.Reef, told: rules
     if !l.open {
         l.open = true
         l.lost = false
+        l.before = false
         l.without = 0.0
         l.patience = 1.0
         l.step = told.used

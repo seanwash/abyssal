@@ -29,6 +29,11 @@ let wasm;
 let wire;
 let heard;
 let hungUp;
+let turnedAway;
+/** The code the server closes with when this page is from another version of the game. */
+const OTHER_VERSION = 4001;
+/** Long enough to read why, in milliseconds. */
+const BEFORE_RELOAD = 2500;
 
 const u8 = (p, n) => new Uint8Array(wasm.memory.buffer, p, n);
 const f32 = (p, n) => new Float32Array(wasm.memory.buffer, p, n);
@@ -49,6 +54,10 @@ const reloaded =
   performance.getEntriesByType("navigation")[0]?.type === "reload";
 const page = (reloaded && sessionStorage.page) || crypto.randomUUID();
 sessionStorage.page = page;
+if (!reloaded) {
+  delete sessionStorage.dived;
+  delete sessionStorage.updated;
+}
 
 const compile = (kind, source) => {
   const s = gl.createShader(kind);
@@ -243,8 +252,11 @@ const imports = {
     it.connect(level).connect(place).connect(master);
     it.start(0, from);
   },
-  wire_call(p, n) {
-    const at = new URL(`dive/${text(p, n)}/${diver()}/${page}`, location.href);
+  wire_call(p, n, version) {
+    const at = new URL(
+      `dive/${text(p, n)}/${diver()}/${page}/${version}`,
+      location.href
+    );
     at.protocol = at.protocol.replace("http", "ws");
     at.search = "";
     wire?.close();
@@ -257,8 +269,23 @@ const imports = {
         heard(new Uint8Array(data));
       }
     });
-    it.addEventListener("close", () => {
-      if (wire === it) {
+    it.addEventListener(
+      "message",
+      () => {
+        // A reload knows by this that there was a dive to lose.
+        sessionStorage.dived = "yes";
+        // The versions match, so the next update may reload the page again.
+        delete sessionStorage.updated;
+      },
+      { once: true }
+    );
+    it.addEventListener("close", ({ code }) => {
+      if (wire !== it) {
+        return;
+      }
+      if (code === OTHER_VERSION) {
+        turnedAway();
+      } else {
         hungUp();
       }
     });
@@ -318,13 +345,23 @@ const start = async () => {
     scratch,
     lend(location.search),
     ...fonts.flat(),
-    Math.random() * 2 ** 32
+    Math.random() * 2 ** 32,
+    sessionStorage.dived === "yes"
   );
   heard = (bytes) => {
     u8(scratch, SCRATCH).set(bytes);
     wasm.abyssal_hear(game, scratch, bytes.length);
   };
   hungUp = () => wasm.abyssal_hung_up(game);
+  // Reloads once. If that did not bring the right version, doing it again would never end.
+  turnedAway = () => {
+    const reloads = !sessionStorage.updated;
+    wasm.abyssal_turned_away(game, reloads);
+    if (reloads) {
+      sessionStorage.updated = "yes";
+      setTimeout(() => location.reload(), BEFORE_RELOAD);
+    }
+  };
   const key = (e, down) => {
     // The browser's own shortcuts, such as reload and copy, are not the game's keys.
     if (down && (e.metaKey || e.ctrlKey)) {
