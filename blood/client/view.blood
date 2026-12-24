@@ -86,6 +86,7 @@ pub struct View {
     targets: Targets
     screen: u32
     pub flesh: u32
+    pub swept: Swept
     pub globals: Vec<f32>
     /// Rows drawn, as a share of the screen's own. It drops when frames run slow.
     pub quality: f32
@@ -140,6 +141,7 @@ pub fn View.open() -> View needs { Gpu } {
         targets: Targets { w: 0, h: 0, scene: 0, haze: 0, air: 0, small: 0, glow: 0, blur: 0 }
         screen
         flesh: Gpu.mesh(FLESH)
+        swept: Swept.open()
         globals: []
         quality: 1.0
     }
@@ -242,6 +244,7 @@ pub fn View.draw(
     scenery.meadow.load()
     forest.load()
     scenery.wild.load()
+    v.swept.lay()
 
     Gpu.state(false, true, true)
     Gpu.pass(v.shadow, 0.0, 0.0, 0.0)
@@ -252,6 +255,8 @@ pub fn View.draw(
     forest.draw_blades()
     Gpu.use_program(v.stipe.cast, v.globals)
     forest.draw_stipes()
+    Gpu.use_program(v.swept.look.cast, v.globals)
+    v.swept.draw()
     Gpu.use_program(v.flesh_look.cast, v.globals)
     Gpu.draw(v.flesh, 1)
     for c in creatures { c.draw_home() }
@@ -265,6 +270,8 @@ pub fn View.draw(
     Gpu.texture(0, v.shadow, true)
     Gpu.texture(1, v.dots, false)
     // What hides most goes first, so little is lit that something else then covers.
+    Gpu.use_program(v.swept.look.seen, v.globals)
+    v.swept.draw()
     Gpu.use_program(v.flesh_look.seen, v.globals)
     Gpu.draw(v.flesh, 1)
     for c in creatures { c.draw_home() }

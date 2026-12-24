@@ -48,13 +48,17 @@ pub struct Mesh {
     pub fine: bool = false
     /// Tubes are rounded off enough for the dive, where a body is a few hundred dots long.
     pub near: bool = false
+    /// Its lofts, and with `ringed` its tubes too, which `Swept` sends. Only the bodies in the dive are.
+    pub rings: Rings
+    pub ringed: bool = false
 }
 
-pub fn Mesh.new() -> Mesh { Mesh { verts: [], index: [], count: 0 } }
+pub fn Mesh.new() -> Mesh { Mesh { verts: [], index: [], count: 0, rings: Rings.new() } }
 pub fn Mesh.clear(mut m: Mesh) {
     m.verts.clear()
     m.index.clear()
     m.count = 0
+    m.rings.clear()
 }
 pub fn Mesh.v3(mut m: Mesh, p: math.Vec3) {
     m.verts.push(p.x)

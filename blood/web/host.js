@@ -85,7 +85,7 @@ const ready = (id) => {
       throw new Error([gl.getProgramInfoLog(p), ...logs].join("\n"));
     }
     gl.useProgram(p);
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       gl.uniform1i(gl.getUniformLocation(p, `t${i}`), i);
     }
     it.g = gl.getUniformLocation(p, "G");

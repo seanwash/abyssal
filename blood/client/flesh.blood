@@ -69,15 +69,17 @@ pub fn Mesh.corner(mut m: Mesh, at: math.Vec3, normal: math.Vec3, skin: Skin, on
     m.count += 1
 }
 
-/// Draws a tube through `ribs`, with `up` telling its tall side from its wide one.
-pub fn Mesh.tube(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin) {
-    if m.fine { m.sweep(rounded(ribs, 6), up, skin, AROUND * 3) } else if m.near { m.sweep(rounded(ribs, 3), up, skin, AROUND * 2) } else { m.sweep(ribs, up, skin, AROUND) }
+/// Draws a tube through `ribs`, with `up` telling its tall side from its wide one. Its paint is laid out as if
+/// it began `from` metres along.
+pub fn Mesh.tube(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin, from: f32 = 0.0) {
+    if m.fine { m.sweep(rounded(ribs, 6), up, skin, AROUND * 3, from) } else if m.near { m.sweep(rounded(ribs, 3), up, skin, AROUND * 2, from) } else { m.sweep(ribs, up, skin, AROUND, from) }
 }
 
-fn Mesh.sweep(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin, around: u32) {
+fn Mesh.sweep(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin, around: u32, from: f32 = 0.0) {
     let n = ribs.len()
     let first = m.count
-    let run: f32 = 0.0
+    let run = from
+    if m.ringed { m.rings.start(skin, around, 2.0, n, true) }
     for i in 0..n {
         if i > 0 { run += ribs[i].at.sub(ribs[i - 1].at).length() }
         let a = if i == 0 { ribs[0].at } else { ribs[i - 1].at }
@@ -91,12 +93,16 @@ fn Mesh.sweep(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin, around: u32) 
         let lean: f32 = if i == 0 { -0.8 } else if i + 1 == n { 0.8 } else if m.fine || m.near {
             (ribs[i - 1].wide + ribs[i - 1].tall - ribs[i + 1].wide - ribs[i + 1].tall) * 0.5 / std.f32.max(b.sub(a).length(), 0.0001)
         } else { 0.0 }
+        if m.ringed {
+            m.rings.add(ring(ribs[i].at, w, h, h), side, top, run, lean)
+            continue
+        }
         for k in 0..=around {
             let (s, c) = std.f32.sin_cos(k.to_f32() / around.to_f32() * 6.2831853)
             m.corner(ribs[i].at.add(side.scale(c * w)).add(top.scale(s * h)), side.scale(c / w).add(top.scale(s / h)).normalize_or_zero().add(along.scale(lean)).normalize_or_zero(), skin, v3(c * w, s * h, run))
         }
     }
-    m.grid(first, n.to_u32(), around + 1)
+    if !m.ringed { m.grid(first, n.to_u32(), around + 1) }
 }
 
 /// A rounded lump `size` across each of a frame's axes.

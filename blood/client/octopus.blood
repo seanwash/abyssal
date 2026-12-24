@@ -185,14 +185,8 @@ pub fn Mesh.octopus(mut m: Mesh, c: Cephalopod, health: Health) {
             let r = girth(k.to_f32() / (JOINTS - 1).to_f32())
             line.push(rib(c.arms[i][k], r, r * 0.85))
         }
-        let first = m.verts.len()
-        m.tube(line, math.Vec3.Y, limb)
         // Its paint is told which arm it is on by where along them all it lies, 10 metres to each.
-        let at = first + 15
-        while at < m.verts.len() {
-            m.verts[at] += i.to_f32() * 10.0
-            at += CORNER
-        }
+        m.tube(line, math.Vec3.Y, limb, i.to_f32() * 10.0)
         // The arms it sends show their suckers as they come off the ground, and burn at the tip.
         if c.flare < 0.05 || i > 1 { continue }
         let hot = Skin { color: rgb(0xf0c8a8), glow: v3(1.0, 0.42, 0.14).scale(c.flare * 1.3) }
