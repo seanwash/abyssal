@@ -43,6 +43,7 @@ pub struct Hammers {
     jangle: u32
     ratchet: u32
     spun: u32
+    snapped: u32
     crash: u32
 }
 
@@ -71,6 +72,11 @@ pub fn Hammers.open(d: rules.Dive) -> Hammers needs { Speaker } {
     let spun = Tape.new(1.1)
     for i in 0..7 { spun.tone(i.to_f64() * 0.045, 0.08, 620.0 + i.to_f64() * 90.0, 700.0 + i.to_f64() * 90.0, 0.13, 0.4, 0.0, Swell { attack: 0.002, fade: 40.0 }) }
     spun.tone(0.33, 0.75, 1245.0, 1240.0, 0.16, 0.1, 0.0, Swell { attack: 0.002, fade: 5.0 })
+    // A song knocked off its notes: the thud's own echo, then two of its notes sliding down after it.
+    let snapped = Tape.new(1.3)
+    snapped.tone(0.0, 0.5, 92.0, 40.0, 0.45, 0.8, 0.0, Swell { attack: 0.003, fade: 9.0 })
+    snapped.tone(0.10, 0.9, note(12.0), note(4.0), 0.16, 0.5, 0.03, Swell { attack: 0.01, hold: 0.12, fade: 4.5 })
+    snapped.tone(0.22, 0.9, note(7.0), note(-2.5), 0.16, 0.5, 0.03, Swell { attack: 0.01, hold: 0.12, fade: 4.5 })
     let crash = Tape.new(3.0)
     crash.tone(0.0, 1.0, 210.0, 70.0, 0.24, 1.5, 0.08, Swell { attack: 0.05, hold: 0.6, fade: 6.0 })
     crash.hiss(0.0, 2.6, 0.006, 0.20, 1.2, 0.5)
@@ -79,7 +85,7 @@ pub fn Hammers.open(d: rules.Dive) -> Hammers needs { Speaker } {
     let h = Hammers {
         all: [], clock: 0.0
         whine: Speaker.load(whine.s, false), thud: Speaker.load(thud.s, false), groan: Speaker.load(groan.s, false), clank: Speaker.load(clank.s, false)
-        jangle: Speaker.load(jangle.s, false), ratchet: Speaker.load(ratchet.s, false), spun: Speaker.load(spun.s, false), crash: Speaker.load(crash.s, false)
+        jangle: Speaker.load(jangle.s, false), ratchet: Speaker.load(ratchet.s, false), spun: Speaker.load(spun.s, false), snapped: Speaker.load(snapped.s, false), crash: Speaker.load(crash.s, false)
     }
     h.arrive(d)
     h
@@ -191,8 +197,10 @@ fn Game.hear_hammer(mut g: Game, e: rules.Event) needs { Speaker } {
             g.hud.tell(if by == g.me { "Your ping finds two bolts half loose." } else { "Your buddy’s ping finds two bolts half loose." }, PAPER, 3.0)
         }
         .SongBroken { beast } => {
-            Speaker.play(g.voices.sour, 0.5, 0.8, 0.0)
-            if g.dive.away(g.me, g.dive.beasts[beast]) < rules.DIN { g.hud.tell("The hammer’s blow broke its song.", ALARM, 4.0) }
+            if g.dive.divers[g.me].aboard || g.dive.away(g.me, g.dive.beasts[beast]) > rules.DIN { return }
+            Speaker.play(g.hammers.snapped, 0.9, 1.0, 0.0)
+            g.hud.tell("The hammer’s blow broke its song. The hammer has to go first.", ALARM, 5.0)
+            if g.singing_to() == .Some(beast) { g.hud.broken = 1.0 }
         }
         _ => {}
     }
@@ -220,6 +228,7 @@ fn Game.hammer_by(g: Game, at: rules.P3) -> Option<math.Vec3> {
 /// Adds every hammer on screen to the frame's flesh. `held` is the part your key reaches.
 fn Mesh.hammers(mut m: Mesh, h: Hammers, d: rules.Dive, ground: rules.Ground, held: rules.Target, cam: Camera) {
     for i in 0..h.all.len() {
+        m.tremor(h.all[i], d.hammers[i], ground, cam)
         if !cam.sees(to_v3(d.hammers[i].foot), 7.0) { continue }
         let bolt = Option<u64>.None
         let lever = false
@@ -373,6 +382,46 @@ fn Mesh.blow(mut m: Mesh, k: Pounder, h: rules.Hammer, ground: rules.Ground) {
         let first = m.count
         for corner in [base.sub(half), base.add(half), top.add(half.scale(0.6)), top.sub(half.scale(0.4)).add(v3(0.0, -0.12 * tall, 0.0))] { m.dot(corner, math.Vec3.Y, skin) }
         for x in [0u32, 1, 2, 0, 2, 3] { m.index.push(first + x) }
+    }
+}
+
+/// Past its ring, a blow still runs on through the mud as far as it breaks a song: a low ripple that comes
+/// from the hammer's side and passes under whoever `cam` follows. It is far lower than the ring, for it does no harm.
+fn Mesh.tremor(mut m: Mesh, k: Pounder, h: rules.Hammer, ground: rules.Ground, cam: Camera) {
+    let at = cam.at
+    let foot = to_v3(h.foot)
+    let far = rules.hyp2((at.x - foot.x).to_f64(), (at.z - foot.z).to_f64()).to_f32()
+    if h.wrecked() || k.since > 0.8 || far < rules.RING_REACH.to_f32() + 5.0 || far > rules.DIN.to_f32() + 2.0 { return }
+    let mid = std.f32.atan2(at.x - foot.x, at.z - foot.z)
+    let live = std.f32.sin(k.since / 0.8 * 3.1415927)
+    for row in 0..3 {
+        let r = far - 4.5 + k.since * 12.0 - row.to_f32() * 1.1
+        let swell: Vec<Rib> = []
+        for n in 0..=24 {
+            let across = n.to_f32() / 12.0 - 1.0
+            let (s, c) = std.f32.sin_cos(mid + across * 5.0 / far)
+            let p = v3(foot.x + s * r, 0.0, foot.z + c * r)
+            p.y = ground.height_at(p.x.to_f64(), p.z.to_f64()).to_f32()
+            let size = live * (1.0 - across * across) * (1.0 - row.to_f32() * 0.28)
+            swell.push(rib(p, 0.30 * size, 0.08 * size))
+        }
+        m.tube(swell, math.Vec3.Y, Skin { color: rgb(0x5e4a2e), glow: THROWN.scale(0.22 * live), mottle: 1.0 })
+        for n in 0..44 {
+            let odd = ((n * 17 + row * 13) % 44).to_f32() / 44.0
+            let across = (n.to_f32() + odd) / 44.0 * 2.0 - 1.0
+            let (s, c) = std.f32.sin_cos(mid + across * 5.0 / far)
+            let from = r + (odd - 0.5) * 0.7
+            let base = v3(foot.x + s * from, 0.0, foot.z + c * from)
+            base.y = ground.height_at(base.x.to_f64(), base.z.to_f64()).to_f32()
+            // It dies away to each side, and each row is lower than the one before.
+            let tall = (0.14 + 0.40 * odd) * live * (1.0 - across * across) * (1.0 - row.to_f32() * 0.25)
+            // Flat to the camera, since from the hammer's side the ripple would be seen edge on.
+            let half = cam.right.scale(0.03 + 0.05 * odd)
+            let skin = Skin { color: rgb(0x5e4a2e), glow: THROWN.scale((0.25 + odd * 0.35) * live), mottle: 0.9 }
+            let first = m.count
+            for corner in [base.sub(half), base.add(half), base.add(v3(0.0, tall, 0.0)).add(half.scale(0.4)), base.add(v3(0.0, tall * 0.85, 0.0)).sub(half.scale(0.5))] { m.dot(corner, math.Vec3.Y, skin) }
+            for x in [0u32, 1, 2, 0, 2, 3] { m.index.push(first + x) }
+        }
     }
 }
 

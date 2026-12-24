@@ -47,6 +47,8 @@ pub struct Hud {
     /// How much a note just struck, and a press it was too worked up to hear, still show, 1 to 0.
     pub struck: f32
     pub hushed: f32
+    /// How much a song a hammer's blow just broke still shows it, 1 to 0.
+    pub broken: f32
     /// Whose song is written, whether under its animal, and how far below the animal's middle.
     sung: Option<u64>
     under: bool
@@ -76,6 +78,7 @@ pub fn Hud.open(roman: [u8], italic: [u8], d: rules.Dive) -> Hud needs { Gpu } {
         slipped: 0.0
         struck: 0.0
         hushed: 0.0
+        broken: 0.0
         sung: .None
         under: false
         off: 0.0
@@ -441,7 +444,13 @@ fn Hud.song(mut h: Hud, animal: Bounds, divers: [Bounds], notes: [rules.Note], s
     let seen: f32 = if s.busy { 0.35 } else { 1.0 }
     h.shape(x - 60.0, y - 60.0, wide + 120.0, 102.0, Shape.Shade, Ink { a: 0.85 * seen, ..NIGHT })
     if meter > 0.0 { h.gauge(x + wide / 2.0, y + 26.0, meter, if s.tended { AID } else { CALM }) }
-    if s.replying {
+    // A blow jars the notes on the plate, and says so where the next one's hint would be.
+    if h.broken > 0.0 {
+        let jar = h.broken * h.broken * h.broken
+        x += std.f32.sin(clock * 67.0) * 9.0 * jar
+        y += std.f32.sin(clock * 53.0) * 7.0 * jar
+        let _ = h.middle("the blow broke it", mid, y - 26.0, Set { size: 22.0, face: Face.Italic, ink: ALARM.fade(std.f32.min(h.broken * 3.0, 1.0)) })
+    } else if s.replying {
         let _ = h.middle(if h.hushed > 0.0 { "let it finish" } else { "it sings back" }, x + wide / 2.0, y - 26.0, Set { size: 22.0, face: Face.Italic, ink: if h.hushed > 0.0 { PAPER } else { SUNG } })
     }
     for i in 0..notes.len() {
@@ -468,12 +477,15 @@ fn Hud.song(mut h: Hud, animal: Bounds, divers: [Bounds], notes: [rules.Note], s
         }
         let ink = if done { SUNG } else if blank { WAITING.fade(0.16) } else { Ink { a: (0.42 + sung * 0.28) * seen, ..WAITING } }
         if done { ink = ink.fade(seen) }
+        // They go red, then come back to what they were.
+        let red = std.f32.clamp(h.broken * 2.0 - 1.0, 0.0, 1.0)
+        ink = Ink { r: ink.r + (ALARM.r - ink.r) * red, g: ink.g + (ALARM.g - ink.g) * red, b: ink.b + (ALARM.b - ink.b) * red, a: ink.a + (1.0 - ink.a) * red }
         h.shape(x - (if next { 0.0 } else { swell }), y - NOTE / 2.0 - (if next { 0.0 } else { swell }), w + (if next { 0.0 } else { swell * 2.0 }), NOTE + (if next { 0.0 } else { swell * 2.0 }), Shape.Pill, ink)
         if next {
             let long = notes[i].beat == rules.Beat.Long
             if !blank && s.growing > 0.0 { h.shape(x, y - NOTE / 2.0, NOTE + (w - NOTE) * s.growing, NOTE, Shape.Pill, SUNG) }
             let word = if blank && slip <= 0.0 { "watch its skin" } else if s.learned && slip <= 0.0 { "" } else if slip > 0.0 { if h.slip == rules.Beat.Long { "just a tap" } else { "hold longer" } } else if long { "hold" } else { "tap" }
-            let _ = h.middle(word, x + w / 2.0, y - 26.0, Set { size: 22.0, face: Face.Italic, ink: if slip > 0.0 { ALARM } else { PAPER } })
+            if h.broken <= 0.0 { let _ = h.middle(word, x + w / 2.0, y - 26.0, Set { size: 22.0, face: Face.Italic, ink: if slip > 0.0 { ALARM } else { PAPER } }) }
         }
         x += w + NOTE_GAP
     }
@@ -598,6 +610,7 @@ fn Hud.begin(mut h: Hud, dt: f32, w: u32, tall: u32, dot: f32) {
     h.slipped = std.f32.max(h.slipped - dt * 1.1, 0.0)
     h.struck = std.f32.max(h.struck - dt * 4.0, 0.0)
     h.hushed = std.f32.max(h.hushed - dt * 1.4, 0.0)
+    h.broken = std.f32.max(h.broken - dt * 0.5, 0.0)
 }
 
 /// The news in the top rule.

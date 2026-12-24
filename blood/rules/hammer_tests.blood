@@ -186,7 +186,7 @@ test "shears halve the work, a ping finds two bolts half loose, and a harpoon wo
 
 test "a blow breaks a song begun near it, and neither a far hammer nor a wreck does" {
     let trial = Zone.Trial.reef()
-    for (off, wrecked, breaks) in [(22.0f64, false, true), (26.0, false, false), (22.0, true, false)] {
+    for (off, wrecked, breaks) in [(20.0f64, false, true), (26.0, false, false), (20.0, true, false)] {
         let d = Dive.new(trial, Log.new())
         let home = d.beasts[0].home
         d.hammers.push(Hammer { foot: P3 { x: home.x + off, ..home }, weight: if wrecked { .Down } else { .Rest { left: 0.5 } } })
@@ -206,11 +206,25 @@ test "a blow breaks a song begun near it, and neither a far hammer nor a wreck d
     }
 }
 
-test "the slough's hammer drowns out a song anywhere over the nearest pit, and at no other" {
+test "in the slough a blow breaks a song anywhere in the nearest pit, and in no other" {
+    let reef = Zone.ElkhornSlough.reef()
     for i in 0..PITS.len() {
         let pit = PITS[i]
-        let far = hyp2(pit.at.u - HAMMER.u, pit.at.v - HAMMER.v)
-        if i == 0 { assert far + pit.r < DIN } else { assert far - pit.r > DIN }
+        let mid = reef.floor_at(pit.at)
+        let away = mid.less(reef.floor_at(HAMMER))
+        let out = P3 { x: away.x, y: 0.0, z: away.z }.unit()
+        for off in [-1.9f64, 0.0, 1.9] {
+            let d = Dive.new(reef, Log.new())
+            // Well above the pit, as the bat ray sings from.
+            let at = mid.plus(out.times(pit.r * off / 2.0)).plus(P3 { x: 0.0, y: 2.5, z: 0.0 })
+            let b = lingcod(at)
+            b.body.at = at
+            b.song.answered = 1
+            d.beasts.push(b)
+            d.hammers[0].weight = .Climb { up: 0.999 }
+            d.live_hammers(reef, DT)
+            assert (d.beasts[0].song.answered == 0) == (i == 0)
+        }
     }
 }
 

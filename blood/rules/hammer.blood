@@ -49,8 +49,8 @@ const KNOCKS: f64 = 0.5
 /// How loose the two bolts are that a ping finds.
 const HALF_LOOSE: f64 = 0.5
 
-/// How far off its blows break a song.
-pub const DIN: f64 = 24.0
+/// How far off along the floor its blows break a song. In the slough that takes in the whole of the nearest pit.
+pub const DIN: f64 = 22.0
 /// Seconds what stands near it shudders after a blow.
 const TREMBLES: f64 = 0.6
 
@@ -297,7 +297,9 @@ fn Dive.blow_falls(mut d: Dive, h: u64) {
     d.events.push(Event.Hammered { hammer: h })
     for i in 0..d.beasts.len() {
         let b = d.beasts[i]
-        if b.calm || b.song.answered == 0 && b.meter <= 0.0 || b.body.at.dist(d.hammers[h].foot) > DIN { continue }
+        if b.calm || b.song.answered == 0 && b.meter <= 0.0 { continue }
+        let to = b.body.at.less(d.hammers[h].foot)
+        if hyp2(to.x, to.z) > DIN { continue }
         b.meter = 0.0
         b.song = Song { sung: -0.35 }
         d.beasts[i] = b
