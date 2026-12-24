@@ -168,7 +168,7 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Speaker } {
     g.hear()
 }
 
-/// The server hung up, or never answered. You dive on alone from where you are.
+/// The server hung up, or never answered. You can swim on while it calls back.
 @export("abyssal_hung_up")
 pub fn hung_up(game: u64) {
     std.hot.with_box_mut<Game, ()>(game, { mut g => g.cut_off() })
@@ -178,7 +178,7 @@ fn Game.cut_off(mut g: Game) {
     if g.line.open {
         g.dive.divers[1 - g.me].here = false
         g.was = g.dive.bodies()
-        g.hud.tell("The line to the surface went quiet. You dive on alone.", ALARM, 4.0)
+        g.hud.tell("The line went quiet. Calling back…", ALARM, 4.0)
     }
     g.line.hang_up()
 }
@@ -231,18 +231,28 @@ fn Game.choose(mut g: Game, choice: rules.Choice) needs { Speaker, Wire } {
         Wire.send(choice.write())
         return
     }
+    if g.dive.waits {
+        g.wait_for_line()
+        return
+    }
     g.dive.choose(g.reef, g.me, choice)
     g.shelf = g.dive.shelf(g.me)
     g.hear()
 }
 
+/// Answers a key that does nothing until the line is back.
+fn Game.wait_for_line(mut g: Game) { g.hud.tell("Calling back… That has to wait for the line.", ALARM, 2.5) }
+
 fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
     g.take_keys()
+    let called = g.line.calling()
     g.line.tend(dt.to_f64())
+    if called && !g.line.calling() { g.hud.tell("No answer. You dive on alone, and this dive will not be kept.", ALARM, 8.0) }
     if g.line.dead() {
         Wire.hang_up()
         g.cut_off()
     }
+    g.dive.waits = g.line.calling()
     g.taps.step(dt)
     g.play_keys()
     g.owed += dt.to_f64()
@@ -254,6 +264,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
             let input = g.line.say(stroke)
             g.dive.move_diver(g.reef, g.me, input.stroke, input.step.to_f64() * rules.DT)
         } else {
+            if g.dive.waits && stroke.beat != rules.Beat.Rest { g.wait_for_line() }
             g.dive.step_alone(g.reef, g.me, stroke)
             // Without a server, the shelf is read straight from the dive's own log.
             for e in g.dive.events { if e is .Climbed { .. } { g.shelf = g.dive.shelf(g.me) } }
@@ -600,7 +611,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         sub: g.areas[area].sub.clone()
         camera
         muted: g.muted
-        buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if !g.line.open && g.line.party.len() > 0 { "Diving alone: no line to the surface" } else { "" }
+        buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if g.dive.waits { "Calling the surface…" } else if !g.line.open && g.line.party.len() > 0 { "This dive is not kept · Reload to call again" } else { "" }
+        waiting: g.dive.waits && g.line.lost
         divers: [to_v3(bodies[0].at), to_v3(bodies[1].at)]
         beasts, drone, named, aimed
     }, dt, w, h, dot, mut g.view.globals)

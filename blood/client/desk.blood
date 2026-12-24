@@ -213,7 +213,7 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
     let foot = h.h - 38.0
     h.fill(x, foot - 24.0, 1010.0, 1.0, RULE)
     let other = d.divers[1 - me]
-    let buddy = if !other.here { "Diving alone" } else if other.aboard { "Your buddy is here too" } else if other.down { "Your buddy is out of air!" } else { "Your buddy is in the water" }
+    let buddy = if d.waits { "Calling the surface…" } else if !other.here { "Diving alone" } else if other.aboard { "Your buddy is here too" } else if other.down { "Your buddy is out of air!" } else { "Your buddy is in the water" }
     h.left(buddy, x, foot, Set { size: 16.0, face: Face.Italic, ink: if other.here && other.down { ALARM } else { SOFT } })
     let (kept, ink) = match s.kept {
         .Saved => ("Everything on the shelf is saved", SOFT)

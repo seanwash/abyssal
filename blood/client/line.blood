@@ -21,6 +21,9 @@ const KEPT: u64 = 120
 const SILENCE: f64 = 3.0
 /// Seconds to wait for an answer to a call before calling again.
 const RINGS: f64 = 6.0
+/// Seconds a page that never had a seat keeps calling. One that lost its seat calls for as long as the
+/// server keeps it.
+const FIRST_CALLS: f64 = 30.0
 
 /// Where everyone was at one of the server's steps, as `Dive.bodies` lists them.
 struct Report { clock: f64, bodies: Vec<rules.Body> }
@@ -36,6 +39,8 @@ pub struct Line {
     silent: f64
     /// Whether the line was lost, and not found again yet.
     pub lost: bool
+    /// Seconds without a seat.
+    without: f64
     step: u32
     sent: Vec<rules.Input>
     reports: Vec<Report>
@@ -46,13 +51,16 @@ pub struct Line {
 }
 
 pub fn Line.new(party: str) -> Line {
-    Line { party: party.clone(), open: false, wait: 0.0, patience: 1.0, silent: 0.0, lost: false, step: 0, sent: [], reports: [], clock: 0.0, slip: rules.P3.ZERO }
+    Line { party: party.clone(), open: false, wait: 0.0, patience: 1.0, silent: 0.0, lost: false, without: 0.0, step: 0, sent: [], reports: [], clock: 0.0, slip: rules.P3.ZERO }
 }
 
 /// Whether an open line has gone dead, though nobody hung up.
 pub fn Line.dead(l: Line) -> bool { l.open && l.silent > SILENCE }
 
-/// Keeps calling until the server answers, less often each time, and moves the drawn clock on.
+/// Whether it has no seat and still calls for one. What a diver does meanwhile would be undone.
+pub fn Line.calling(l: Line) -> bool { !l.open && l.party.len() > 0 && l.without < (if l.lost { rules.HOLD } else { FIRST_CALLS }) }
+
+/// Keeps calling until the server answers or it is no use, less often each time, and moves the drawn clock on.
 pub fn Line.tend(mut l: Line, dt: f64) needs { Wire } {
     l.slip = l.slip.times(std.f64.exp(-12.0 * dt))
     if l.open {
@@ -65,7 +73,8 @@ pub fn Line.tend(mut l: Line, dt: f64) needs { Wire } {
         }
         return
     }
-    if l.party.len() == 0 { return }
+    if !l.calling() { return }
+    l.without += dt
     l.wait -= dt
     if l.wait <= 0.0 {
         l.wait = RINGS
@@ -112,6 +121,7 @@ pub fn Line.settle(mut l: Line, mut d: rules.Dive, reef: rules.Reef, told: rules
     if !l.open {
         l.open = true
         l.lost = false
+        l.without = 0.0
         l.patience = 1.0
         l.step = told.used
         l.sent.clear()

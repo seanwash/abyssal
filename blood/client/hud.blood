@@ -526,6 +526,8 @@ pub struct Reading {
     pub muted: bool
     /// How it stands with your buddy, when there is something to say.
     pub buddy: str
+    /// The line was lost, and is being called back.
+    pub waiting: bool
     /// Where each diver and each animal is drawn.
     pub divers: [math.Vec3; 2]
     pub beasts: Vec<math.Vec3>
@@ -630,7 +632,8 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     let turned = d.gate.open.to_f32()
     let valve = to_v3(rules.VALVE.at_height(-7.6))
     if turned > 0.0 && turned < 1.0 && r.camera.sees(valve, 0.0) { h.meter(valve, r.camera, turned, GOLD) }
-    h.caption(caption(d, r.me, h.hints > 0.0, r.near), me.stroke.act, h.h + 6.0 - row)
+    let waits = Caption { act: "You can swim. Everything else waits until the line is back.", stuck: true }
+    h.caption(if r.waiting { waits } else { caption(d, r.me, h.hints > 0.0, r.near) }, me.stroke.act, h.h + 6.0 - row)
     h.flash()
     h.finish(mut globals)
 }

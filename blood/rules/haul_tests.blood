@@ -109,6 +109,24 @@ test "a diver who drops out keeps their place, air, kit and finds, which go back
     assert d.divers[1].swimming() && d.divers[1].body.at.dist(was.body.at) > 1.0
 }
 
+test "while a dive waits for the server a diver can swim, but nothing else changes" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.leave(1)
+    let k = d.beside(0, .SeaLemon)
+    let was = d.divers[0]
+    let animal = d.beasts[0].body.at
+    d.waits = true
+    for _i in 0..60 { d.step_alone(reef, 0, Stroke { act: true }) }
+    assert d.haul[k].lot == Lot.Lying && d.divers[0].air == was.air
+    for _i in 0..60 { d.step_alone(reef, 0, Stroke { x: 1.0 }) }
+    assert d.divers[0].body.at.dist(was.body.at) > 2.0 && d.beasts[0].body.at.dist(animal) == 0.0
+    d.divers[0].body = was.body
+    d.waits = false
+    for _i in 0..60 { d.step_alone(reef, 0, Stroke { act: true }) }
+    assert d.haul[k].lot == Lot.Bagged { by: 0 } && d.divers[0].air < was.air
+}
+
 test "the ammonite comes loose only while both divers hold the key, and is found once" {
     let reef = Reef.cannery_row()
     let d = evening(reef)

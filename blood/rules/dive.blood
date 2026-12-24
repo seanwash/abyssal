@@ -108,6 +108,9 @@ pub struct Dive {
     holds: [f64; 2]
     /// Seconds until everyone starts again, once all are down.
     pub wiped: f64
+    /// Whether this is a browser's copy that has lost the server's. The server's comes back in its place, so
+    /// until then a diver only swims.
+    pub waits: bool
     /// Rolls gear. Seed it afresh for each dive, or every party finds the same.
     pub chance: Rng
     /// The boulders near any animal, which can keep it from a diver.
@@ -131,6 +134,7 @@ pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
         who: ["", ""]
         holds: [0.0, 0.0]
         wiped: 0.0
+        waits: false
         chance: Rng.new(1)
         shelters: []
         events: []
@@ -303,7 +307,7 @@ fn Dive.reviving(d: Dive, me: u64) -> bool { d.divers[me].swimming() && d.divers
 /// air, then the nearest of a sick animal, the drone, a find and the top of a station's line, then what
 /// the Surge Gate offers, and last a buddy who could do with some air. A song reaches as far as earshot.
 pub fn Dive.target(d: Dive, me: u64) -> Target {
-    if d.divers[me].aboard { return .Nothing }
+    if d.waits || d.divers[me].aboard { return .Nothing }
     if d.by_downed(me) { return Target.Buddy { who: 1 - me } }
     let at = d.divers[me].body.at
     let other = 1 - me
@@ -359,9 +363,14 @@ pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f
     swim(reef, mut d.divers[i].body, felt, d.divers[i].pace(), clock, surge, DT)
 }
 
-/// One step of everything for a lone diver.
+/// One step of everything for a lone diver, or of the swimming alone while the dive waits.
 pub fn Dive.step_alone(mut d: Dive, reef: Reef, me: u64, stroke: Stroke) {
     d.move_diver(reef, me, stroke, d.clock)
+    if d.waits {
+        d.events.clear()
+        d.clock += DT
+        return
+    }
     d.fight(reef, DT)
 }
 
