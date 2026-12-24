@@ -64,14 +64,15 @@ One process serves the built client and the dive server's websocket on one port,
 
 ### The Blood version
 
-`blood/Dockerfile` builds the Blood server and its page into one small image, running the rules' tests on the way. To try it, with saves in a Docker volume:
+`blood/cloud/` runs the Blood server on Laravel Cloud as a Node.js app. `start.mjs` starts the server, passes connections on to it, and keeps each party's save in the app's storage bucket, because Cloud wipes the disk on every deploy. A copy of every version of a save stays under `history/` in the bucket. Without a bucket it does not start.
 
 ```bash
-docker build -t abyssal blood
-docker run -p 8098:8098 -e RAILWAY_VOLUME_MOUNT_PATH=/data -v abyssal-saves:/data abyssal
+blood/cloud/release.sh
 ```
 
-On Railway it needs one service with `blood` as its root directory, a volume mounted at `/data`, one replica, sleeping off and `/` as the health check path. Railway sets `RAILWAY_VOLUME_MOUNT_PATH` when a volume is attached. Without one the server refuses to start, since every update would lose the saves.
+This builds the commit you are on and pushes the result to the `playtest` branch. Cloud deploys that branch on every push, so work on other branches never reaches players. It needs the Blood toolchain and Debian's `gcc-aarch64-linux-gnu`.
+
+The Cloud environment needs the build command `npm ci`, the start command `node start.mjs`, one Flex 512 MiB instance without autoscaling, and a private bucket as its default. More than one instance would split a party in two.
 
 Each party's save goes with the code in its link, so a player needs the whole link, `?party=` included. The bare address starts a new party every time. An update ends the dive in progress and keeps what was logged.
 

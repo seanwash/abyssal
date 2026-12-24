@@ -1,0 +1,14 @@
+{
+  "name": "abyssal-cloud",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node start.mjs"
+  },
+  "dependencies": {
+    "aws4fetch": "1.0.20"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}
