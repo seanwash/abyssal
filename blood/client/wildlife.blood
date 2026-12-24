@@ -39,7 +39,7 @@ struct Alarm { divers: Vec<math.Vec3>, seals: Vec<math.Vec3>, lamps: [Lamp; 2] }
 @derive(Copy, Eq) enum Haven { Channel, Gate }
 struct School { haven: Haven, all: Vec<Minnow> }
 
-/// Perch that live round one tuft of eelgrass.
+/// Perch that live round one tuft of eelgrass, or the foot of a pier.
 struct Nook { floor: math.Vec3, all: Vec<Minnow> }
 
 /// A crab on a flat face `half` long each way from the middle of `on`. `x` and `z` are where on it.
@@ -91,7 +91,7 @@ fn Wildlife.settle(reef: rules.Reef) -> Wildlife needs { Gpu } {
         w.schools.push(move s)
     }
     // In the thick of the grass, and well clear of the bat ray's pits. Nothing lives by the hammer.
-    for (u, v) in [(147.0f64, 9.5f64), (97.0, -11.5), (43.0, 27.5), (2.0, 19.0), (-37.0, 57.5), (-53.0, 62.5), (-67.0, 60.0)] {
+    for (u, v) in [(147.0f64, 9.5f64), (97.0, -11.5), (43.0, 27.5), (2.0, 19.0), (-37.0, 57.5), (-53.0, 62.5), (-67.0, 60.0), (-104.6, 54.6), (-119.4, 77.4)] {
         let floor = to_v3(reef.floor_at(rules.uv(u, v)))
         let k = Nook { floor, all: [] }
         for _i in 0..5 { k.all.push(Minnow.new(floor, 0.25 + rng.next().to_f32() * 0.09, mut rng)) }

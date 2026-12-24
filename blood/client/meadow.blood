@@ -89,6 +89,8 @@ pub struct Meadow { program: u32, patches: Vec<Patch>, row: u32 = 0, stirs: Vec<
 fn thick_at(p: rules.Uv, y: f64) -> f64 {
     if y > -1.6 || rules.hyp2(p.u - rules.HAMMER.u, p.v - rules.HAMMER.v) < rules.HAMMER_PATCH { return 0.0 }
     if (p.u - rules.TUNNEL_U).abs() < 4.0 && p.v > rules.DIKE[0] - 2.5 && p.v < rules.DIKE[1] + 2.0 { return 0.0 }
+    // None roots in the highway's shade, nor in the gravel between its decks.
+    if (p.u - rules.BRIDGE_U).abs() < DECKS_APART + DECK_HALF + 1.5 + 2.0 * rules.fbm(p.u * 0.3, p.v * 0.3, 2, 17) { return 0.0 }
     let clump = rules.fbm(p.u * 0.16, p.v * 0.16, 3, 91)
     // Little light reaches the channel's bed, and Seal Bend is where it grows best.
     let bright = rules.smooth(-7.1, -5.4, y)

@@ -3,13 +3,13 @@
 /// All of them read one array of globals, `G`, which `View.globals` fills in.
 namespace client
 
-pub const GLOBALS: u64 = 22
+pub const GLOBALS: u64 = 23
 
 pub const HEAD: str = r#"#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2DShadow;
-uniform vec4 G[22];
+uniform vec4 G[23];
 #define TIME G[3].w
 #define BACK G[3].xyz
 #define DIVER G[10].xyz
@@ -85,6 +85,12 @@ float gaps(vec3 p) {
   q += vec2(sin(TIME * 0.72 + q.x * 0.055), cos(TIME * 0.47 + q.y * 0.07)) * 0.45;
   return smoothstep(0.38, 0.76, noise(vec3(q * 0.40, TIME * 0.05)) * 0.64 + noise(vec3(q * 1.45, TIME * 0.13)) * 0.36);
 }
+/// Daylight past the highway's two decks, which shade all under them: 1 in the open, near 0 beneath one.
+float decks(vec3 p) {
+  if (G[22].y <= 0.0) return 1.0;
+  vec2 q = p.xz + p.y * vec2(0.42, 0.16);
+  return mix(0.06, 1.0, smoothstep(3.5, 4.3, abs(abs((q.x - q.y) * 0.70711 - G[22].x) - G[22].y)));
+}
 /// The bright net the swell throws. Murk smears it away within a few metres of the surface.
 float ripples(vec3 p) {
   vec2 q = p.xz * 0.95 + p.y * 0.18, i = q; float t = TIME * 0.45;
@@ -97,7 +103,7 @@ float ripples(vec3 p) {
 /// Daylight left at height y: the sea keeps green, and takes red first.
 vec3 daylight(float y) { return SUN * exp(min(y, 0.0) * vec3(0.150, 0.068, 0.080)); }
 vec3 light(vec3 p, vec3 n, vec3 base, float thin, float gloss) {
-  vec3 day = daylight(p.y);
+  vec3 day = daylight(p.y) * decks(p);
   float open = gaps(p);
   vec3 c = base * (mix(vec3(0.014, 0.030, 0.032), vec3(0.17, 0.21, 0.155), n.y * 0.5 + 0.5) * day * (0.55 + 0.65 * open) + 0.004);
   float net = exp(p.y * 0.30);
@@ -136,7 +142,7 @@ float thick(vec3 p) {
 /// water this side of p that shines, so whatever is lost in it leaves no edge.
 vec3 veil(vec3 p) {
   float up = exp(min(p.y + max(dot(DIVER - p, BACK), 0.0) * BACK.y, 0.0) * 0.26);
-  return WATER * mix(vec3(0.62, 0.96, 1.42), vec3(1.20, 1.04, 0.76), up) * (0.10 + 1.45 * SUN * up);
+  return WATER * mix(vec3(0.62, 0.96, 1.42), vec3(1.20, 1.04, 0.76), up) * (0.10 + 1.45 * SUN * up * mix(0.25, 1.0, decks(p)));
 }
 vec3 murk(vec3 c, vec3 p) { return mix(c, veil(p), thick(p)); }
 /// A surface seen through the water. Alpha keeps how clearly, which the finish softens by.
@@ -528,7 +534,7 @@ void main() {
       vec3 way; vec3 b = beam(p, G[8], G[9], way);
       if (b.g > 0.002) sum += lamps * b * vec3(0.86, 1.0, 0.80) * shadow(p) * (0.06 + 2.0 * stuff * stuff + 0.42 * noise(p * 4.1 - TIME * 0.2)) * silt * 0.0085 * len;
       sum += lamps * beam(p, G[14], G[15], way) * vec3(0.86, 1.0, 0.80) * silt * 0.009 * len;
-      sum += (WATER * 3.5 + vec3(0.09, 0.10, 0.05)) * gaps(p) * (0.4 + 1.2 * stuff) * SUN * exp(p.y * 0.24) * 0.030 * len;
+      sum += (WATER * 3.5 + vec3(0.09, 0.10, 0.05)) * gaps(p) * decks(p) * (0.4 + 1.2 * stuff) * SUN * exp(p.y * 0.24) * 0.030 * len;
     }
   }
   color = vec4(sum, 1.0);
