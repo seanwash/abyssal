@@ -717,7 +717,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     }
     let song: Option<Singing> = match g.singing_to() {
         .Some(i) => .Some(g.score(i))
-        .None => .None
+        // A song that a blow broke stays up long enough to say so, though its animal has stopped listening.
+        .None => if g.hud.broken > 0.0 && g.spoken_to() == .Some(g.hud.broke) { .Some(Singing { busy: true, ..g.score(g.hud.broke) }) } else { .None }
     }
     let spoken: Option<Near> = match g.spoken_to() {
         .Some(i) => .Some(Near { beast: i, words: words_of(g.dive.beasts[i]), learned: g.dive.beasts[i].known[g.me] })
