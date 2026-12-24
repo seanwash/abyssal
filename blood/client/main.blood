@@ -551,7 +551,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 g.hud.tell("The valve is open. The surge goes through the wall now, and the gap is calm.", PAPER, 5.0)
             }
             .Struck { .. } | .Cracked { .. } | .Wrecked { .. } | .Glanced { .. } | .Shocked | .Opened { .. } => g.hear_drone(e)
-            .Hammered { .. } | .Caught { .. } | .Knocked { .. } | .BoltOut { .. } | .Toppled { .. } | .BoltsFound { .. } | .SongBroken { .. } => g.hear_hammer(e)
+            .Hammered { .. } | .Caught { .. } | .Knocked { .. } | .BoltOut { .. } | .Toppled { .. } | .BoltsFound { .. } | .SongBroken { .. } | .Shaken { .. } | .Jarred { .. } => g.hear_hammer(e)
             .Again => {
                 g.was = g.dive.bodies()
                 g.focus = to_v3(g.dive.divers[g.me].body.at)
