@@ -27,6 +27,8 @@ const DRAW_IN: f64 = 0.5
 /// How far in front of a diver what they hold should be, so that they face it.
 const CLEAR: f64 = 0.4
 const CEILING: f64 = -0.9
+/// How far a body above that sinks in a step.
+const SINKS: f64 = 0.015
 const PASSES: u32 = 3
 
 /// An ellipsoid `r` wide and `h` half-tall.
@@ -125,8 +127,10 @@ pub fn collide(reef: Reef, mut s: Body, hull: Hull, from: P3) {
             s.vel.y = std.f64.max(0.0, s.vel.y)
             moved = true
         }
-        if s.at.y > CEILING {
-            s.at.y = CEILING
+        // Whoever was let above it sinks back under, and nobody else gets there.
+        let top = std.f64.max(CEILING, from.y - SINKS)
+        if s.at.y > top {
+            s.at.y = top
             s.vel.y = std.f64.min(0.0, s.vel.y)
         }
         keep_in_bounds(mut s, reef.bounds)

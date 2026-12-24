@@ -10,6 +10,7 @@ pub enum Form {
     Sealion { it: Lion },
     Octopus { it: Cephalopod },
     Ray { it: Flier },
+    Otter { it: Mother },
 }
 
 fn Form.new(b: rules.Beast) -> Form needs { Gpu } {
@@ -19,6 +20,7 @@ fn Form.new(b: rules.Beast) -> Form needs { Gpu } {
         .Sealion(_) => .Sealion(Lion.new(b))
         .Octopus(_) => .Octopus(Cephalopod.new(b))
         .Ray(_) => .Ray(Flier.new(b))
+        .Otter(_) => .Otter(Mother.new(b))
     }
 }
 
@@ -29,6 +31,7 @@ fn voice_of(b: rules.Beast) -> Voice needs { Speaker } {
         .Sealion(_) => sealion_voice()
         .Octopus(_) => octopus_voice()
         .Ray(_) => batray_voice()
+        .Otter(_) => otter_voice()
     }
 }
 
@@ -39,6 +42,7 @@ pub fn words_of(b: rules.Beast) -> Words {
         .Sealion(_) => sealion_words()
         .Octopus(o) => octopus_words(o)
         .Ray(_) => batray_words()
+        .Otter(_) => otter_words()
     }
 }
 
@@ -50,6 +54,7 @@ fn winding_up(b: rules.Beast) -> Option<f64> {
         .Sealion(doing) => if doing.busy() { .Some(0.0) } else { .None }
         .Octopus(o) => if o.reaching() { .Some(o.dawdling()) } else { .None }
         .Ray(r) => if r.doing is .Rear { .. } { .Some(0.0) } else { .None }
+        .Otter(o) => if !b.calm && o.pup is .Home { .. } && o.shakes() > 0.0 { .Some(0.0) } else { .None }
     }
 }
 
@@ -77,6 +82,7 @@ fn own_act(d: rules.Dive, me: u64, b: rules.Beast) -> Option<(str, bool)> {
     match b.mind {
         .Octopus(o) => octopus_act(d, me, o)
         .Ray(r) => batray_act(d, me, r)
+        .Otter(o) => otter_act(d, me, b, o)
         _ => .None
     }
 }
@@ -108,6 +114,10 @@ fn Creature.move_form(mut c: Creature, b: rules.Beast, at: math.Vec3, reef: rule
             if b.mind is .Ray(is) { beat = f.step(b, is, at, dt) }
             .Ray(f)
         }
+        .Otter(w) => {
+            if b.mind is .Otter(is) { beat = w.step(b, is, at, dt) }
+            .Otter(w)
+        }
     }
     beat
 }
@@ -120,6 +130,7 @@ pub fn Mesh.creature(mut m: Mesh, c: Creature) {
         .Sealion(l) => m.lion(l, c.health)
         .Octopus(o) => m.octopus(o, c.health)
         .Ray(f) => m.ray(f, c.health)
+        .Otter(w) => m.mother(w, c.health)
     }
 }
 
@@ -128,6 +139,6 @@ pub fn Creature.draw_home(c: Creature) needs { Gpu } {
     match c.form {
         .Lingcod(f) => f.draw_eggs()
         .Cabezon(f) => f.draw_eggs()
-        .Sealion(_) | .Octopus(_) | .Ray(_) => {}
+        .Sealion(_) | .Octopus(_) | .Ray(_) | .Otter(_) => {}
     }
 }

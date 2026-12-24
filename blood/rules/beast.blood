@@ -18,6 +18,8 @@ const DRAW: f64 = 2.0
     pub ashore: bool = false
     /// It pours itself through any gap, so nothing in the reef stops it and the water does not carry it.
     pub boneless: bool = false
+    /// It floats at the surface, over the heads of the divers, and moves itself.
+    pub afloat: bool = false
     /// Seconds it goes for a diver after each note they sing to it, however far from its home they
     /// are. One that follows singers hears only those it could get at.
     pub follows: f64 = 0.0
@@ -138,7 +140,7 @@ fn Dive.live(mut d: Dive, i: u64, reef: Reef, dt: f64) {
     }
     d.think(mut b, reef, prey, dt)
     b.rouse(dt)
-    if !b.nature().ashore && !b.nature().boneless { drift(reef, mut b.body, b.nature().hull, dt) }
+    if !b.nature().ashore && !b.nature().boneless && !b.nature().afloat { drift(reef, mut b.body, b.nature().hull, dt) }
     d.beasts[i] = b
 }
 
@@ -169,7 +171,7 @@ fn Beast.back_off(mut b: Beast, seconds: f64) {
 /// How much faster it calms for diver `by`.
 fn Beast.share(b: Beast, by: u64) -> f64 {
     let drawn = match b.prey { .Some(p) => p != by, .None => false }
-    if drawn { DRAW } else { 1.0 }
+    if drawn { DRAW } else if b.reassured(by) { REASSURED } else { 1.0 }
 }
 
 /// How many seconds longer than usual it winds up this time: `most` the first time for a diver who
@@ -186,6 +188,11 @@ fn Dive.calm_for_good(mut d: Dive, i: u64, by: u64) {
     d.beasts[i].calm = true
     d.beasts[i].prey = .None
     d.events.push(Event.Calmed { beast: i, by })
+    if !d.keeps_back(i, by) { d.give_up(i, by) }
+}
+
+/// Animal `i`, calm for good, leaves its finds and the gear snagged on it.
+fn Dive.give_up(mut d: Dive, i: u64, by: u64) {
     d.leave_find(i)
     match d.beasts[i].reward() {
         .Some(power) => d.free_reward(i, by, power)

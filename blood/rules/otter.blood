@@ -1,0 +1,455 @@
+/// The sea otter mother at Seal Bend, and her pup. Her paws shake, so she cannot keep hold of it: she hauls
+/// it onto her chest, it slips off, and the tide takes it. While it drifts she hears no song.
+///
+/// Two things keep the pup still, and she listens only while one of them does:
+///
+/// - A diver holds it, with the key down, and swims slowly along under the surface.
+/// - The tall eelgrass holds it, once a diver has kept it there while the blades wind round. The running
+///   water pulls them tight. When it goes slack they let go, but never soon after they were wound.
+///
+/// With a buddy holding the pup near her she calms faster, so two songs do instead of three. Every finished
+/// song stays with her, whatever happens after it. Past half way she takes the pup back to try again, and
+/// keeps it longer, but not for good. Nothing hurts the pup or takes it out of the bend, and
+/// she never goes for anyone.
+///
+/// Otters live at the surface, where no diver's body can go, so these two move by rules of their own.
+namespace rules
+
+const OTTER: Nature = Nature { hull: Hull { r: 0.6, h: 0.25 }, notice: 0.0, earshot: 8.0, forgets: 0.02, afloat: true }
+
+/// The middle of her water, and how far from it the pup can drift each way before the grass turns it back.
+pub const RAFT: Uv = Uv { u: -56.0, v: 49.0 }
+const BEND: Uv = Uv { u: 7.4, v: 3.6 }
+/// Where eelgrass grows tall enough to lie along the surface: one stand down each tide, and one behind her.
+pub const STANDS: [Uv; 3] = [Uv { u: -62.2, v: 49.4 }, Uv { u: -49.8, v: 49.0 }, Uv { u: -56.2, v: 52.2 }]
+
+/// How high the two of them float, and how deep a diver swims with the pup in their hands.
+pub const FLOATS: f64 = -0.06
+const HANDS: f64 = -0.70
+/// How far in front of a diver their hands are.
+const ARMS_OUT: f64 = 0.72
+
+/// Seconds the pup stays on her chest at first, and once she is steadier, and for how many her paws shake before it slips.
+const KEEPS: f64 = 3.6
+const KEEPS_LONGER: f64 = 7.0
+const SHAKES_FOR: f64 = 1.9
+/// How calm she is when she takes it back to try.
+const TRIES_AT: f64 = 0.5
+/// Seconds she lies dazed once she has lost it.
+const DAZED: f64 = 3.0
+/// How fast she goes after it, and goes to it once she is well.
+const PADDLES: f64 = 0.85
+const HURRIES_AT: f64 = 2.6
+/// How near she has to be to haul it up.
+const GATHERS_AT: f64 = 0.7
+/// How far off she keeps from a diver with her pup, and from the grass that holds it.
+const STANDS_OFF: f64 = 2.6
+const BY_PUP: f64 = 1.7
+const BEHIND: f64 = 0.5
+
+/// How far the pup slides as it slips off her, and how fast that dies away.
+const SLIDES: f64 = 0.9
+const SLOWS: f64 = 0.7
+/// How far a hand reaches the pup. Height counts for less, since it is hard to judge from this camera.
+const PUP_REACH: f64 = 2.4
+const PUP_HEIGHT: f64 = 0.4
+/// A diver swims this much slower with it, and the current tugs at the two of them this much harder.
+const LADEN: f64 = 0.55
+const TUGS: f64 = 1.9
+/// Past this far from the middle of her water it wriggles free, and swims for home.
+const TOO_FAR: f64 = 15.0
+const HOMEWARD: f64 = 1.2
+
+/// How near a stand the pup has to be, seconds the blades take to wind round it, and how much sooner for a medic.
+pub const STAND_REACH: f64 = 1.5
+/// How far down a running tide the top of a stand lies from its roots.
+const LEANS: f64 = 1.5
+const WINDS: f64 = 2.8
+const DEFT: f64 = 2.0
+/// How far round it they have to be to hold it when a diver lets go too soon.
+const CLINGS: f64 = 0.6
+/// The least time the grass holds, in seconds, and how much longer while a song is under way.
+const HOLDS_LEAST: f64 = 14.0
+const LINGERS_FOR: f64 = 9.0
+/// Seconds a stand holds the pup when it only drifts there, and before one can catch it again.
+const LODGES: f64 = 4.5
+const LODGES_AGAIN: f64 = 11.0
+
+/// How near her the pup has to be held for her to see it is safe, and how much faster she calms then.
+pub const SEES_IT: f64 = 4.2
+const REASSURED: f64 = 1.6
+
+/// How near a diver has to be for what they see to count, and what they see before the plate says anything.
+const LOOKS_ON: f64 = 13.0
+const HINT_PAWS: u64 = 2
+const HINT_HOLD: u64 = 4
+const HINT_AFTER: f64 = 40.0
+/// Seconds of carrying the pup before the plate names the grass.
+const HINT_GRASS: f64 = 5.0
+/// Seconds she takes to unwind the grass, once she is well.
+const UNWINDS: f64 = 1.8
+
+/// Where the pup is.
+@derive(Copy) pub enum Pup {
+    /// On her chest, for `gone` seconds.
+    Home { gone: f64 },
+    Adrift,
+    /// Caught for a moment in the tall grass, with nobody to wind it round.
+    Lodged { stand: u64, left: f64 },
+    Carried { by: u64, gone: f64 },
+    Wrapped { stand: u64, left: f64 },
+}
+
+@derive(Copy) pub struct Otter {
+    pub pup: Pup = Pup.Home { gone: 0.0 }
+    /// Where the pup is, whoever has it, and how it still slides from slipping off her.
+    pub at: P3
+    slide: P3 = P3.ZERO
+    /// How far the grass is wound round it, 0 to 1.
+    pub wound: f64 = 0.0
+    /// How often it has slipped from her with a diver looking on, and the seconds they have looked.
+    pub lost: u64 = 0
+    pub watched: f64 = 0.0
+    /// The calm her finished songs have won, which she never loses.
+    kept: f64 = 0.0
+    /// Whether she is on her way to take the pup and try again, and whether she has tried.
+    pub tries: bool = false
+    pub tried: bool = false
+    /// Seconds she still lies dazed, and until a stand can catch the pup again.
+    dazed: f64 = 0.0
+    snags: f64 = 0.0
+    /// Who sang the last of her song, and whether she has left what she leaves.
+    by: u64 = 0
+    gave: bool = false
+}
+
+fn otter(home: P3) -> Beast {
+    let at = P3 { y: FLOATS, ..home }
+    Beast { home: at, body: Body { at, vel: P3.ZERO, yaw: 2.2 }, mind: .Otter(Otter { at }) }
+}
+
+/// A lullaby, rocking: she sings the long notes and the pup answers with the short ones.
+pub fn otter_song() -> Vec<Note> { [hold(4.0), tap(7.0), tap(7.0), hold(2.0), tap(5.0), tap(5.0), hold(0.0)] }
+
+/// Whether something keeps the pup still, and whether she listens, which she does then unless she means to take it back.
+pub fn Otter.settled(o: Otter) -> bool { o.pup is .Carried { .. } || o.pup is .Wrapped { .. } }
+fn Otter.listens(o: Otter) -> bool { o.settled() && !o.tries }
+/// Seconds she can keep hold of the pup.
+fn Otter.keeps(o: Otter) -> f64 { if o.tried { KEEPS_LONGER } else { KEEPS } }
+/// Who holds the pup, if anyone.
+pub fn Otter.held_by(o: Otter) -> Option<u64> { if o.pup is .Carried { by, .. } { .Some(by) } else { .None } }
+/// How hard her paws shake, 0 to 1.
+pub fn Otter.shakes(o: Otter) -> f64 { if o.pup is .Home { gone } { smooth(o.keeps() - SHAKES_FOR, o.keeps(), gone) } else { std.f64.min(o.dazed / DAZED, 1.0) * 0.6 } }
+/// How loose the grass has gone round the pup, 0 to 1, in its last seconds.
+pub fn Otter.loosens(o: Otter) -> f64 { if o.pup is .Wrapped { left, .. } { smooth(6.0, 0.0, left) } else { 0.0 } }
+
+/// How far `a` is from `b` across the water.
+fn across(a: P3, b: P3) -> f64 { hyp2(a.x - b.x, a.z - b.z) }
+/// Where the top of stand `i` lies on the surface: straight over its roots in slack water, and down the tide when it runs.
+pub fn Dive.mat(d: Dive, i: u64) -> P3 {
+    let run = d.tide.speed(d.clock) / EBB_SPEED
+    let way = ebb_at(STANDS[i]).0
+    let far = run / (run.abs() + 0.22) * LEANS
+    uv(STANDS[i].u + way.u * far, STANDS[i].v + way.v * far).at_height(FLOATS)
+}
+
+/// The stand near enough to `p` to wind round it.
+fn Dive.stand_by(d: Dive, p: P3) -> Option<u64> {
+    for i in 0..STANDS.len() { if across(p, d.mat(i)) < STAND_REACH { return .Some(i) } }
+    .None
+}
+
+/// Seconds the grass will hold what is wound in it now: until the running tide goes slack, or the one after
+/// if that is too soon to be of any use.
+fn Tide.grips_for(t: Tide, clock: f64) -> f64 {
+    let ebb_ends = SLACK_LASTS + EBB_RUNS
+    let at = if t.here { t.phase(clock) } else { 0.0 }
+    for end in [ebb_ends, TIDE_TURN, TIDE_TURN + ebb_ends] { if end - at >= HOLDS_LEAST { return end - at } }
+    TIDE_TURN
+}
+
+/// The otter here who still needs help, and what she and her pup are doing.
+pub fn Dive.otters(d: Dive) -> Option<(u64, Otter)> {
+    for i in 0..d.beasts.len() { if d.beasts[i].mind is .Otter(o) { return .Some((i, o)) } }
+    .None
+}
+
+/// The animal whose pup diver `me`'s key would take hold of, or has hold of.
+fn Dive.pup_near(d: Dive, me: u64) -> Option<u64> {
+    let .Some((i, o)) = d.otters() else { return .None }
+    if o.held_by() is .Some(by) { return if by == me { .Some(i) } else { .None } }
+    if d.beasts[i].calm || !(o.pup is .Adrift || o.pup is .Lodged { .. }) { return .None }
+    let to = o.at.less(d.divers[me].body.at)
+    if hyp3(to.x, to.y * PUP_HEIGHT, to.z) < d.divers[me].reach(PUP_REACH) { .Some(i) } else { .None }
+}
+
+/// Whether diver `i` swims with the pup in their hands.
+pub fn Dive.carries_pup(d: Dive, i: u64) -> bool { d.otters() is .Some((_, o)) && o.held_by() == .Some(i) && d.divers[i].swimming() }
+
+/// Diver `i` takes hold of the pup of animal `beast`, if they have not already.
+fn Dive.take_pup(mut d: Dive, beast: u64, i: u64) {
+    let .Otter(o) = d.beasts[beast].mind else { return }
+    if o.held_by().is_some() { return }
+    d.beasts[beast].mind = .Otter(Otter { pup: .Carried { by: i, gone: 0.0 }, slide: P3.ZERO, dazed: 0.0, ..o })
+}
+
+/// Moves diver `i` with the pup in their hands for a step: just under it, slowly, with the current tugging.
+fn Dive.swim_laden(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f64) {
+    let y = d.divers[i].body.at.y
+    let tug = d.stream(d.divers[i].body.at, clock).plus(d.tide.push(d.divers[i].body.at, clock).times(TUGS - 1.0))
+    swim(reef, mut d.divers[i].body, Stroke { y: 0.0, ..stroke }, d.divers[i].pace() * LADEN, clock, tug, DT)
+    // Their palms are under it, so they swim nearer the surface than anyone does otherwise.
+    d.divers[i].body.at.y = y + (HANDS - y) * ease(2.5, DT)
+    d.divers[i].body.vel.y = 0.0
+}
+
+/// Where a pup is in the hands of a diver whose body is `b`.
+pub fn in_hands(b: Body) -> P3 { P3 { x: b.at.x + std.f64.sin(b.yaw) * ARMS_OUT, y: FLOATS, z: b.at.z + std.f64.cos(b.yaw) * ARMS_OUT } }
+
+/// Whether a buddy holds the pup where she can see it, so that diver `by`'s song tells sooner.
+fn Beast.reassured(b: Beast, by: u64) -> bool { b.mind is .Otter(o) && o.held_by() is .Some(who) && who != by && across(o.at, b.body.at) < SEES_IT }
+
+/// How much the plate has to say to diver `me`: nothing, what is wrong, or what to do about it. The world
+/// shows it first. Once they know her song it never says so again.
+pub fn Dive.otter_hint(d: Dive, me: u64) -> u64 {
+    let .Some((i, o)) = d.otters() else { return 0 }
+    if d.beasts[i].calm || d.beasts[i].known[me] || o.settled() { return 0 }
+    if o.lost >= HINT_HOLD || o.watched > HINT_AFTER { 2 } else if o.lost >= HINT_PAWS { 1 } else { 0 }
+}
+
+/// Whether to name the grass to diver `me`, who has carried the pup a while.
+pub fn Dive.names_grass(d: Dive, me: u64) -> bool { d.otters() is .Some((i, o)) && o.pup is .Carried { by, gone } && by == me && (gone > HINT_GRASS || d.beasts[i].known[me]) }
+
+/// Turns head first toward `goal` and paddles there at up to `speed`.
+fn Beast.paddle(mut b: Beast, goal: P3, speed: f64, dt: f64) {
+    let to = P3 { y: 0.0, ..goal.less(b.body.at) }
+    let far = to.length()
+    let going = if far > 0.05 { to.times(speed * std.f64.min(1.0, far / 0.8) / far) } else { P3.ZERO }
+    b.body.vel = b.body.vel.toward(going, ease(2.2, dt))
+    if far > 0.4 && speed > 0.0 { b.body.yaw = wrap_angle(b.body.yaw + wrap_angle(std.f64.atan2(to.x, to.z) - b.body.yaw) * ease(1.8, dt)) }
+    b.body.at = P3 { x: b.body.at.x + b.body.vel.x * dt, y: FLOATS, z: b.body.at.z + b.body.vel.z * dt }
+}
+
+/// Turns to lie across the camera's view, her head to whichever side `at` is on.
+fn Beast.lie_across(mut b: Beast, at: P3, dt: f64) {
+    let way = uv(if to_map(at.x - b.body.at.x, at.z - b.body.at.z).u < 0.0 { -1.0 } else { 1.0 }, 0.12).at_height(0.0)
+    b.body.yaw = wrap_angle(b.body.yaw + wrap_angle(std.f64.atan2(way.x, way.z) - b.body.yaw) * ease(1.1, dt))
+}
+
+/// Lies still and looks at `at`, keeping `off` metres from it, and never on this side of it, where she
+/// would hide it and whoever holds it from the camera.
+fn Beast.attend(mut b: Beast, at: P3, off: f64, dt: f64) {
+    let away = P3 { y: 0.0, ..b.body.at.less(at) }
+    let far = away.length()
+    let side = to_map(away.x, away.z)
+    if side.v < BEHIND * far { away = uv(if side.u < 0.0 { -1.0 } else { 1.0 }, BEHIND).at_height(0.0).unit().times(far) }
+    let spot = if far > 0.05 { at.plus(away.times(off / far)) } else { at.plus(P3 { x: off, y: 0.0, z: 0.0 }) }
+    let there = across(spot, b.body.at) < 0.35
+    // She hurries out from between them and the camera.
+    b.paddle(spot, if there { 0.0 } else if side.v < 0.0 { PADDLES * 1.8 } else { PADDLES * 0.7 }, dt)
+    if there { b.lie_across(at, dt) }
+}
+
+/// Where the pup lies on her chest.
+fn Beast.chest(b: Beast) -> P3 { P3 { x: b.body.at.x - std.f64.sin(b.body.yaw) * 0.08, y: FLOATS + 0.24, z: b.body.at.z - std.f64.cos(b.body.yaw) * 0.08 } }
+
+/// Carries the loose pup on the tide for a step, and turns it back at the edge of her water.
+fn Dive.drift_pup(d: Dive, mut o: Otter, dt: f64) {
+    let mid = RAFT.at_height(FLOATS)
+    let v = d.tide.push(o.at, d.clock).plus(o.slide)
+    let off = to_map(o.at.x - mid.x, o.at.z - mid.z)
+    let far = hyp2(off.u / BEND.u, off.v / BEND.v)
+    if far > 0.8 {
+        let out = uv(off.u, off.v).at_height(0.0).unit()
+        let goes = v.dot(out)
+        if goes > 0.0 { v = v.less(out.times(goes * smooth(0.8, 1.0, far))) }
+        if far > 1.0 { v = v.less(out.times(HOMEWARD * smooth(1.0, 1.3, far))) }
+    }
+    o.slide = o.slide.times(std.f64.exp(-SLOWS * dt))
+    o.at = P3 { x: o.at.x + v.x * dt, y: FLOATS, z: o.at.z + v.z * dt }
+}
+
+/// The pup slips out of whatever held it, and slides off down the tide, or to her side when the water is slack.
+fn Dive.let_slip(d: Dive, mut o: Otter, b: Beast) {
+    let tide = P3 { y: 0.0, ..d.tide.push(o.at, d.clock) }
+    let aside = P3 { x: std.f64.cos(b.body.yaw), y: 0.0, z: -std.f64.sin(b.body.yaw) }
+    let way = if tide.length() > 0.05 { tide.unit().plus(aside.times(0.5)).unit() } else { aside }
+    o.slide = way.times(SLIDES)
+    o.pup = .Adrift
+    o.wound = 0.0
+    if d.looks_on(b) { o.lost += 1 }
+}
+
+/// Whether a diver is near enough to see what happens to the pup.
+fn Dive.looks_on(d: Dive, b: Beast) -> bool {
+    for v in d.divers { if v.swimming() && across(v.body.at, b.body.at) < LOOKS_ON { return true } }
+    false
+}
+
+/// She finished a song `kept` calm. Half way there, she wants her pup back.
+fn Otter.sung(o: Otter, kept: f64) -> Otter { Otter { kept, tries: !o.tried && kept >= TRIES_AT && kept < 0.9999, ..o } }
+
+/// Goes to the pup at `speed`, unwinds whatever holds it, and lifts it onto her chest.
+fn Beast.fetch(mut b: Beast, mut o: Otter, speed: f64, dt: f64) {
+    b.paddle(o.at, speed, dt)
+    if across(o.at, b.body.at) > GATHERS_AT { return }
+    o.wound = std.f64.max(0.0, o.wound - dt / UNWINDS)
+    if o.wound <= 0.0 { o.pup = .Home { gone: 0.0 } }
+}
+
+/// She is well. She takes the pup and keeps it.
+fn Dive.otter_rests(mut d: Dive, mut b: Beast, mut o: Otter, dt: f64) {
+    if o.pup is .Home { gone } {
+        // She stays where they came together, and holds it.
+        let here = b.body.at
+        b.paddle(here, 0.0, dt)
+        let ahead = here.plus(P3 { x: std.f64.sin(b.body.yaw), y: 0.0, z: std.f64.cos(b.body.yaw) })
+        b.lie_across(ahead, dt)
+        o.at = b.chest()
+        o.pup = .Home { gone: gone + dt }
+        if o.gave { return }
+        // What she leaves waits until the two are together, so that nothing else is happening then.
+        if gone + dt < KEEPS { return }
+        o.gave = true
+        if d.otters() is .Some((i, _)) { d.give_up(i, o.by) }
+        return
+    }
+    if o.held_by() is .Some(by) { if d.divers[by].swimming() { o.at = in_hands(d.divers[by].body) } }
+    if o.pup is .Adrift { d.drift_pup(mut o, dt) }
+    b.fetch(mut o, HURRIES_AT, dt)
+}
+
+/// Whether animal `i`, just calmed by diver `by`, keeps what it leaves for now. She does, until she has her pup.
+fn Dive.keeps_back(mut d: Dive, i: u64, by: u64) -> bool {
+    let .Otter(o) = d.beasts[i].mind else { return false }
+    d.beasts[i].mind = .Otter(Otter { by, ..o })
+    true
+}
+
+/// One step of what the two of them do.
+fn Dive.otter_step(mut d: Dive, mut b: Beast, was: Otter, dt: f64) {
+    let o = was
+    if b.calm {
+        d.otter_rests(mut b, mut o, dt)
+        b.mind = .Otter(o)
+        return
+    }
+    b.meter = std.f64.max(b.meter, o.kept)
+    o.dazed = std.f64.max(0.0, o.dazed - dt)
+    o.snags = std.f64.max(0.0, o.snags - dt)
+    if !o.settled() && d.looks_on(b) { o.watched += dt }
+    if o.tries && !b.song.replying() {
+        if o.held_by() is .Some(by) { if d.carries_pup(by) { o.at = in_hands(d.divers[by].body) } }
+        if o.settled() {
+            b.fetch(mut o, HURRIES_AT * 0.6, dt)
+            if o.settled() {
+                b.mind = .Otter(o)
+                return
+            }
+        }
+        o.tries = false
+        o.tried = true
+    }
+    match o.pup {
+        .Home { gone } => {
+            b.paddle(b.home, 0.3, dt)
+            o.at = b.chest()
+            if gone + dt < o.keeps() { o.pup = .Home { gone: gone + dt } } else {
+                d.let_slip(mut o, b)
+                o.dazed = DAZED
+            }
+        }
+        .Adrift => {
+            d.drift_pup(mut o, dt)
+            b.paddle(o.at, if o.dazed > 0.0 { 0.0 } else { PADDLES }, dt)
+            if o.dazed <= 0.0 && across(o.at, b.body.at) < GATHERS_AT { o.pup = .Home { gone: 0.0 } }
+            else if o.snags <= 0.0 { if d.stand_by(o.at) is .Some(stand) { o.pup = .Lodged { stand, left: LODGES } } }
+        }
+        .Lodged { stand, left } => {
+            o.at = o.at.toward(d.mat(stand), ease(1.5, dt))
+            b.attend(o.at, BY_PUP, dt)
+            o.pup = .Lodged { stand, left: left - dt }
+            if left <= dt {
+                d.let_slip(mut o, b)
+                o.snags = LODGES_AGAIN
+            }
+        }
+        .Carried { by, gone } => {
+            let v = d.divers[by]
+            let holds = v.swimming() && v.stroke.act && d.target(by) is .Pup { .. }
+            let grass: Option<u64> = if o.wound >= CLINGS { d.stand_by(o.at) } else { .None }
+            if !holds && grass is .Some(stand) {
+                o.wound = 1.0
+                o.pup = .Wrapped { stand, left: d.tide.grips_for(d.clock) }
+            } else if !holds || across(v.body.at, RAFT.at_height(0.0)) > TOO_FAR {
+                o.pup = .Adrift
+                o.slide = P3.ZERO
+                o.wound = 0.0
+                o.snags = LODGES_AGAIN
+            } else {
+                o.at = in_hands(v.body)
+                o.pup = .Carried { by, gone: gone + dt }
+                b.attend(o.at, STANDS_OFF, dt)
+                match d.stand_by(o.at) {
+                    .Some(stand) => {
+                        o.wound += dt / WINDS * (if v.carries(.Medic) { DEFT } else { 1.0 })
+                        if o.wound >= 1.0 {
+                            o.wound = 1.0
+                            o.pup = .Wrapped { stand, left: d.tide.grips_for(d.clock) }
+                        }
+                    }
+                    .None => o.wound = std.f64.max(0.0, o.wound - dt)
+                }
+            }
+        }
+        .Wrapped { stand, left } => {
+            o.at = o.at.toward(d.mat(stand), ease(2.0, dt))
+            b.attend(o.at, BY_PUP, dt)
+            o.pup = .Wrapped { stand, left: left - dt }
+            // It waits for a song that is under way, at whatever tempo is the diver's.
+            let sings = b.song.replying() || b.song.answered > 0 && b.song.listening > 0.0
+            if left <= 0.0 && !(sings && left > -LINGERS_FOR) {
+                d.let_slip(mut o, b)
+                o.snags = LODGES_AGAIN
+            }
+        }
+    }
+    b.mind = .Otter(o)
+}
+
+fn Otter.write(o: Otter, mut p: Pen) {
+    let (kind, which, time): (u8, u64, f64) = match o.pup {
+        .Home { gone } => (0, 0, gone)
+        .Adrift => (1, 0, 0.0)
+        .Lodged { stand, left } => (2, stand, left)
+        .Carried { by, gone } => (3, by, gone)
+        .Wrapped { stand, left } => (4, stand, left)
+    }
+    p.byte(kind)
+    p.byte(which.to_u8())
+    p.num(time)
+    p.p3(o.at)
+    p.num(o.wound)
+    p.num(o.dazed)
+    p.byte(std.num.min(o.lost, 255).to_u8())
+    p.byte((if o.tries { 1u8 } else { 0 }) + (if o.tried { 2u8 } else { 0 }))
+    p.num(o.watched)
+}
+
+fn read_otter(mut r: std.bytes.Reader) -> Option<Otter> {
+    let kind = r.u8()?
+    let which = r.u8()?.to_u64()
+    let time = read_num(mut r)?
+    if (kind == 2 || kind == 4) && which >= STANDS.len() || kind == 3 && which > 1 { return .None }
+    let pup: Pup = match kind {
+        0 => .Home { gone: time }
+        1 => .Adrift
+        2 => .Lodged { stand: which, left: time }
+        3 => .Carried { by: which, gone: time }
+        4 => .Wrapped { stand: which, left: time }
+        _ => return .None
+    }
+    let o = Otter { pup, at: read_p3(mut r)?, wound: read_num(mut r)?, dazed: read_num(mut r)?, lost: r.u8()?.to_u64() }
+    let flags = r.u8()?
+    .Some(Otter { tries: flags & 1 != 0, tried: flags & 2 != 0, watched: read_num(mut r)?, ..o })
+}

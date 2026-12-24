@@ -17,6 +17,7 @@ struct Game {
     surge: Surge
     shoal: Shoal
     flats: Flats
+    cove: Cove
     flesh: Mesh
     hud: Hud
     lessons: Lessons
@@ -121,6 +122,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         surge: Surge.open()
         shoal: Shoal.new()
         flats: Flats.open()
+        cove: Cove.open()
         flesh: Mesh.new()
         keys: Keys {}
         pressed: []
@@ -658,7 +660,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         let vel = to_v3(bodies[i].vel)
         let drive = rules.hyp3(d.stroke.x, d.stroke.y * 0.7, d.stroke.z).to_f32()
         let acting = g.poses[i].glow > 0.1 || d.stroke.act && !(g.dive.target(i) is rules.Target.Nothing)
-        g.poses[i].step(bodies[i], Doing { drive: std.f32.min(drive, 1.0), down: d.down, acting, to: g.reaches_for(i), grips: both_hands(g.dive, i), fires: g.gadgets.at_work(i) || g.dive.on_harpoon(i).is_some() }, dt)
+        g.poses[i].step(bodies[i], Doing { drive: std.f32.min(drive, 1.0), down: d.down, acting, to: g.reaches_for(i), grips: both_hands(g.dive, i), cradles: g.dive.carries_pup(i), fires: g.gadgets.at_work(i) || g.dive.on_harpoon(i).is_some() }, dt)
         let frame = g.poses[i].frame(bodies[i])
         frames[i] = frame
         g.flesh.diver(frame, g.poses[i], d, i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
@@ -686,6 +688,11 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         if b.mind is .Ray(r) {
             g.flats.step(g.dive, g.stage.reef, beasts[i], b, r, dt)
             g.flesh.flats(g.flats, g.stage.reef, camera)
+        }
+        if b.mind is .Otter(o) && g.stage.creatures[i].form is .Otter(her) {
+            g.cove.step(g.dive, b, o, her, [bodies[0], bodies[1]], g.heard(o.at, PUP_CARRIES), dt)
+            if camera.sees(g.cove.pup.at, 1.0) { g.flesh.pup(g.cove, g.stage.creatures[i].health) }
+            g.stage.scenery.meadow.cove = g.cove.cells(g.dive, o, her)
         }
     }
     let hull = bodies[2 + g.stage.creatures.len()]

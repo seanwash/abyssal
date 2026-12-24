@@ -59,7 +59,7 @@ pub fn Diver.swimming(d: Diver) -> bool { d.here && !d.down && !d.aboard }
 pub fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
 
 /// What a diver's action key would do now.
-@derive(Copy) pub enum Target { Nothing, Buddy { who: u64 }, Share { who: u64 }, Calm { beast: u64 }, Drone, Bag { find: u64 }, Climb, Hold { piling: u64 }, Valve, Rung { rung: u64 }, Wheel, Bolt { hammer: u64, bolt: u64, by_hand: bool }, Lever { hammer: u64 } }
+@derive(Copy) pub enum Target { Nothing, Buddy { who: u64 }, Share { who: u64 }, Calm { beast: u64 }, Drone, Bag { find: u64 }, Climb, Hold { piling: u64 }, Valve, Rung { rung: u64 }, Wheel, Bolt { hammer: u64, bolt: u64, by_hand: bool }, Lever { hammer: u64 }, Pup { beast: u64 } }
 
 /// What happened in a step, for sounds, words and effects.
 @derive(Copy) pub enum Event {
@@ -370,7 +370,7 @@ fn Dive.by_downed(d: Dive, me: u64) -> bool {
 fn Dive.reviving(d: Dive, me: u64) -> bool { d.divers[me].swimming() && d.divers[me].stroke.act && d.by_downed(me) }
 
 /// What the action key would do for diver `me`: a downed buddy in reach first, then one nearly out of
-/// air, then an octopus in reach that is roused, then the nearest of a sick animal, a machine, a find and
+/// air, then an otter pup adrift, then an octopus in reach that is roused, then the nearest of a sick animal, a machine, a find and
 /// the top of a station's line, then what a gate offers, then a find farther off or behind them, and
 /// last a buddy who could do with some air. A song reaches as far as earshot.
 pub fn Dive.target(d: Dive, me: u64) -> Target {
@@ -379,6 +379,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
     let at = d.divers[me].body.at
     let other = 1 - me
     if d.shares_first(me) { return Target.Share { who: other } }
+    if d.pup_near(me) is .Some(beast) { return Target.Pup { beast } }
     if d.in_hand(me) is .Some(find) { return Target.Bag { find } }
     let best = Target.Nothing
     let near: f64 = 1.0e9
@@ -432,6 +433,10 @@ pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f
     }
     if d.held_by(i) is .Some(to) {
         d.struggle(reef, i, to, stroke, clock)
+        return
+    }
+    if d.carries_pup(i) && stroke.act {
+        d.swim_laden(reef, i, stroke, clock)
         return
     }
     let from = d.divers[i].body.at
@@ -564,6 +569,7 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
             .Nothing | .Drone | .Hold { .. } | .Rung { .. } | .Wheel | .Lever { .. } => {}
             .Bolt { hammer, bolt, by_hand } => if stroke.act && by_hand { d.work_bolt(hammer, bolt, i, dt) }
             .Valve => if stroke.act { d.turn_valve(dt) }
+            .Pup { beast } => if stroke.act { d.take_pup(beast, i) }
             .Bag { find } => if stroke.act && d.haul[find].thing.pry() { on[i] = .Some(find) }
             // One press climbs out, so a key still held does not dive straight back in.
             .Climb => if stroke.beat != Beat.Rest { d.climb(i) }

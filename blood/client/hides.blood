@@ -4,5 +4,5 @@ namespace client
 /// Fills in `m` for stuff number `stuff` at `q` on the body, in metres to the side, up and along, where a
 /// dot on the screen covers `dots` of it. `how` is `Skin.mottle`, `ill` how sick it is and `n` which way it faces.
 pub const HIDES: str = r#"
-void hide(float stuff, vec3 q, float dots, float how, float ill, vec3 n, inout Matter m) {}
+void hide(float stuff, vec3 q, float dots, float how, float ill, vec3 n, inout Matter m) { if (stuff > 5.5 && stuff < 6.5) pelt(q, dots, how, n, m); }
 "#

@@ -145,6 +145,13 @@ fn heartbeat_clue() -> Facts {
         note: "Taken beside her in the pit. Quick and uneven when the recording starts, slow and even by the time it ends."
     }
 }
+/// What the calmed otter leaves, for the same page. It carries the atlas's word to real divers too.
+fn otter_clue() -> Facts {
+    Facts {
+        latin: "Enhydra lutris nereis, serum", name: "Blood serum from the sick otter", rank: .Sample
+        note: "Her paws shook too hard to hold her pup. Her serum holds domoic acid. Otters here live on clams and crabs. In life, keep 60 feet from any sea otter: a mother needs her rest."
+    }
+}
 
 /// Every question, in the order they stand on their pages. To add one, give it a line here, its page and
 /// its puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
