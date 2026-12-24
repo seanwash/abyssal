@@ -14,9 +14,9 @@ fn worth_of(t: rules.Thing) -> Worth {
 }
 
 /// Seconds a thing hangs over where it lay, turning, before it flies, and how high it rises there.
-fn Worth.hangs(w: Worth) -> (f32, f32) { match w { .Plain => (0.05, 0.14), .Fine => (0.22, 0.40), .Grand => (0.55, 0.70) } }
+fn Worth.hangs(w: Worth) -> (f32, f32) { match w { .Plain => (0.05, 0.14), .Fine => (0.22, 0.40), .Grand => (0.24, 0.50) } }
 /// Seconds it then flies.
-fn Worth.flies(w: Worth) -> f32 { match w { .Plain => 0.19, .Fine => 0.26, .Grand => 0.34 } }
+fn Worth.flies(w: Worth) -> f32 { match w { .Plain => 0.19, .Fine => 0.26, .Grand => 0.26 } }
 
 /// Something on its way from the reef to diver `to`.
 struct Flight {
@@ -144,7 +144,7 @@ fn Game.take(mut g: Game, find: u64, by: u64, sure: bool) needs { Speaker } {
     let (loud, side) = if mine { (1.0f32, 0.0f32) } else { g.heard(l.at, 18.0) }
     Speaker.play(g.voices.pluck, 0.9 * loud, if mine { lift(RUN_UP[g.takes.streak]) } else { 0.9 }, side)
     // Fine things hum as they rise.
-    if worth != Worth.Plain { Speaker.play(g.voices.rises, 0.8 * loud, if worth == Worth.Grand { 0.75 } else { 1.0 }, side) }
+    if worth != Worth.Plain { Speaker.play(g.voices.rises, 0.8 * loud, 1.0, side) }
     g.plankton.stir(at, if worth == Worth.Plain { 1.1 } else { 2.2 })
     for _i in 0..(if worth == Worth.Plain { 5u64 } else { 14 }) { g.bubbles.puff(at, math.Vec3.ZERO, 0.7) }
 }
