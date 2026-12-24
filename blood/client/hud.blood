@@ -47,8 +47,9 @@ pub struct Hud {
     /// How much a note just struck, and a press it was too worked up to hear, still show, 1 to 0.
     pub struck: f32
     pub hushed: f32
-    /// How much a song a hammer's blow just broke still shows it, 1 to 0.
+    /// How much a song a hammer's blow just broke still shows it, 1 to 0, and whose it is.
     pub broken: f32
+    pub broke: u64
     /// Whose song is written, whether under its animal, and how far below the animal's middle.
     sung: Option<u64>
     under: bool
@@ -79,6 +80,7 @@ pub fn Hud.open(roman: [u8], italic: [u8], d: rules.Dive) -> Hud needs { Gpu } {
         struck: 0.0
         hushed: 0.0
         broken: 0.0
+        broke: 0
         sung: .None
         under: false
         off: 0.0

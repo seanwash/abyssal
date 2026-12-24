@@ -200,7 +200,10 @@ fn Game.hear_hammer(mut g: Game, e: rules.Event) needs { Speaker } {
             if g.dive.divers[g.me].aboard || g.dive.away(g.me, g.dive.beasts[beast]) > rules.DIN { return }
             Speaker.play(g.hammers.snapped, 0.9, 1.0, 0.0)
             g.hud.tell("The hammer’s blow broke its song. The hammer has to go first.", ALARM, 5.0)
-            if g.singing_to() == .Some(beast) { g.hud.broken = 1.0 }
+            if g.spoken_to() == .Some(beast) {
+                g.hud.broken = 1.0
+                g.hud.broke = beast
+            }
         }
         _ => {}
     }
