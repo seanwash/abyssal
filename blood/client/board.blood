@@ -10,6 +10,8 @@ namespace client
     Asked { question: rules.Question },
     Pinned { item: rules.Item, question: rules.Question },
     Answer { question: rules.Question, answer: u64 },
+    /// The way to another page of the case.
+    Turn { page: rules.CasePage },
 }
 
 /// What the board remembers while its page is open.
@@ -43,8 +45,18 @@ fn Pinboard.go(mut b: Pinboard, at: At) {
     b.at = at
     match at {
         .Asked { question } | .Pinned { question, .. } | .Answer { question, .. } => b.question = question
-        .Loose { .. } => {}
+        .Loose { .. } | .Turn { .. } => {}
     }
+}
+
+/// The page of the case the list shows: the one the card's question is on.
+fn Pinboard.page(b: Pinboard) -> rules.CasePage { b.question.page() }
+
+/// The next page a diver can turn to from this one, if there is another. The last leads back to the first.
+fn Pinboard.next_page(b: Pinboard, s: rules.Shelf) -> Option<rules.CasePage> {
+    let all = s.case.pages()
+    for i in 0..all.len() { if all[i] == b.page() && all.len() > 1 { return .Some(all[(i + 1) % all.len()]) } }
+    .None
 }
 
 /// Something to look at, and roughly where it is: the list is left of 1 and the card right of it.
@@ -56,7 +68,8 @@ const BELOW: f32 = 40.0
 
 fn places(s: rules.Shelf, b: Pinboard) -> Vec<Place> {
     let out: Vec<Place> = []
-    for q in rules.Question.values() { if s.asks(q) { out.push(Place { at: .Asked { question: q }, x: 0.5, y: BELOW + q.tag().to_f32() }) } }
+    for q in rules.Question.values() { if q.page() == b.page() && s.asks(q) { out.push(Place { at: .Asked { question: q }, x: 0.5, y: BELOW + q.tag().to_f32() }) } }
+    if b.next_page(s) is .Some(page) { out.push(Place { at: .Turn { page }, x: 0.5, y: BELOW - 0.5 }) }
     if b.carrying() { return out }
     let loose = s.loose()
     for i in 0..loose.len() { out.push(Place { at: .Loose { item: loose[i] }, x: 0.25 + (i % ABREAST).to_f32() * 0.5, y: (i / ABREAST).to_f32() }) }
@@ -82,6 +95,13 @@ fn next_thing(s: rules.Shelf) -> At {
     let loose = s.loose()
     if loose.len() > 0 { return .Loose { item: loose[0] } }
     for q in rules.Question.values() { if first_open(s, q) is .Some(at) { return at } }
+    let pages = s.case.pages()
+    first_asked(s, pages[pages.len() - 1])
+}
+
+/// The first question on a page.
+fn first_asked(s: rules.Shelf, page: rules.CasePage) -> At {
+    for q in rules.Question.values() { if q.page() == page && s.asks(q) { return .Asked { question: q } } }
     .Asked { question: .Nitrate }
 }
 
@@ -143,6 +163,7 @@ fn Pinboard.act(mut b: Pinboard, s: rules.Shelf) -> Press {
             b.off = true
         } else if first_open(s, question) is .Some(at) { b.go(at) }
         .Answer { question, answer } => return .Chose { choice: .Mark { question, answer } }
+        .Turn { page } => b.go(first_asked(s, page))
         .Pinned { .. } => {}
     }
     .Taken
@@ -229,8 +250,11 @@ fn board_news(d: rules.Dive, me: u64, s: rules.Shelf) -> (str, str) {
     let loose = s.loose().len()
     if loose > 0 { ("$loose TO PIN", "${counted(loose, "clue")} to pin on the board") }
     else if answers > 0 { ("$answers TO ANSWER", "${counted(answers, "question")} to answer on the board") }
-    else if s.case.closed() { ("", "Page one of the case is worked out") }
-    else { ("", "") }
+    else {
+        let pages = s.case.pages()
+        let last = pages[pages.len() - 1]
+        ("", if s.case.closed(last) { "${last.words().name} of the case is worked out" } else { "" })
+    }
 }
 
 /// A figure's own space, 330 across and 120 down, on the plate.
@@ -536,6 +560,7 @@ fn worked_by(it: rules.Settled) -> str { if it.yours && it.theirs { "both of you
 /// The board's list: the loose clues, or the page's end once every question is answered, then the questions.
 fn Hud.board_list(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboard, p: Spread) {
     let loose = s.loose()
+    let page = b.page().words()
     let y = p.top + 13.0
     if loose.len() > 0 {
         y = h.head("CLUES TO PIN", p.x, y) - 14.0
@@ -555,16 +580,23 @@ fn Hud.board_list(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
             let _ = h.fitted(facts.name, x + 14.0, top + 22.0, wide - 22.0, Set { size: 20.0, ink: rank_ink(facts.rank) })
         }
         y += ((loose.len() + ABREAST - 1) / ABREAST).to_f32() * 36.0 + 32.0
-    } else if s.case.closed() {
-        h.left("PAGE ONE", p.x, y, Set { size: CAPS, ink: GOLD, track: 1.8 })
-        y = h.wrapped(rules.PAGE_END, p.x, y + 27.0, p.wide - 10.0, 25.0, Set { size: BODY }) + 40.0
+    } else if s.case.closed(b.page()) {
+        h.left(page.head, p.x, y, Set { size: CAPS, ink: GOLD, track: 1.8 })
+        y = h.wrapped(page.end, p.x, y + 27.0, p.wide - 10.0, 25.0, Set { size: BODY }) + 40.0
     } else {
         y = h.head("CLUES TO PIN", p.x, y)
         y = h.wrapped("Nothing loose. Samples and evidence you log at the station wait here to be pinned.", p.x, y, p.wide - 10.0, 25.0, Set { size: 20.0, ink: SOFT }) + 40.0
     }
-    h.left(rules.PAGE_TITLE, p.x, y, Set { size: 24.0, face: Face.Italic, ink: GOLD })
+    h.left(page.title, p.x, y, Set { size: 24.0, face: Face.Italic, ink: GOLD })
+    if b.next_page(s) is .Some(next) {
+        let words = next.words().name
+        let set = Set { size: 20.0, ink: if b.at is .Turn { .. } { GOLD } else { SOFT } }
+        let wide = h.run(words, 0.0, 0.0, set, false) + 24.0
+        if b.at is .Turn { .. } { h.chosen(p.x + p.wide - wide, y - 21.0, wide, 28.0) }
+        h.right(words, p.x + p.wide - 12.0, y - 1.0, set)
+    }
     y += 14.0
-    let all = [q for q in rules.Question.values() if s.asks(q)]
+    let all = [q for q in rules.Question.values() if q.page() == b.page() && s.asks(q)]
     let high = std.f32.min((p.foot - y) / all.len().to_f32(), 66.0)
     for q in all {
         let on = b.question == q && !b.reads_clue()
@@ -690,6 +722,7 @@ fn Hud.board_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
         .Loose { .. } => "[F] Pick up this clue"
         .Asked { question } => if b.carrying() { "[F] Pin it here    [Esc] Put it back" } else if first_open(s, question).is_some() { "[F] Choose an answer" } else { "" }
         .Answer { question, answer } => if d.divers[1 - me].here && s.case.marked(question, true) == .Some(answer) { "" } else { "[F] Mark this answer" }
+        .Turn { page } => "[F] Turn to ${page.words().name}"
         .Pinned { .. } => ""
     }, p)
 }
