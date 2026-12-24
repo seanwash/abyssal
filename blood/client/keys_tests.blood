@@ -78,3 +78,14 @@ test "a first tap held too long does not put quick holds out of reach" {
     t.lift(1520.0)
     assert t.next() == rules.Beat.Long
 }
+
+test "a press that can be no note stays none, however long it is held" {
+    let t = Taps.new()
+    assert t.waste(1000.0)
+    t.step(1.0)
+    t.lift(2000.0)
+    assert t.next() == rules.Beat.Rest
+    let _ = t.press(.Short, 2100.0)
+    t.lift(2180.0)
+    assert t.next() == rules.Beat.Short
+}
