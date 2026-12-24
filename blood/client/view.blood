@@ -97,6 +97,8 @@ pub struct Moment {
     pub beast: math.Vec3
     /// Whether that animal lies on a rock out of the water.
     pub ashore: bool
+    /// How far the lamps' haze parts before it, 0 to 1, so that its skin can be read in their light.
+    pub parts: f32
     pub buddy: Option<math.Vec3>
     pub lamp: Lamp
     pub buddy_lamp: Lamp
@@ -203,7 +205,7 @@ fn View.set_globals(mut v: View, m: Moment, bed: f32) {
     v.row(c.up, c.half_h)
     v.row(c.at, 0.0)
     v.row(math.Vec3.ZERO, 0.0)
-    v.row(m.beast, if m.ashore { 1.0 } else { 0.0 })
+    v.row(m.beast, if m.ashore { 1.0 } else { -m.parts })
 }
 
 /// Sets `G[19]`, which only some passes read.

@@ -24,6 +24,8 @@ pub struct Cephalopod {
     drawn: f32
     spot: f32
     band: f32
+    /// Whether it is roused and sick, when its skin has to be read, 0 to 1.
+    speaks: f32
     /// How it blanches as it feels a shudder coming, and how hard one shakes it.
     pale: f32
     shake: f32
@@ -37,7 +39,7 @@ pub struct Cephalopod {
 pub fn Cephalopod.new(b: rules.Beast) -> Cephalopod {
     let at = to_v3(b.body.at)
     Cephalopod {
-        body: Frame.new(at, b.body.yaw.to_f32(), 0.0, 0.0), clock: 0.0, breath: 0.0, hide: 1.0, drawn: 0.0, spot: 0.0, band: 0.0, pale: 0.0, shake: 0.0
+        body: Frame.new(at, b.body.yaw.to_f32(), 0.0, 0.0), clock: 0.0, breath: 0.0, hide: 1.0, drawn: 0.0, spot: 0.0, band: 0.0, speaks: 0.0, pale: 0.0, shake: 0.0
         calm: if b.calm { 1.0 } else { 0.0 }, flare: 0.0, unseen: b.hidden(), arms: [[at; 15]; 8]
     }
 }
@@ -64,6 +66,7 @@ pub fn Cephalopod.step(mut c: Cephalopod, b: rules.Beast, o: rules.Octopus, at: 
     let notes = b.notes()
     let long = notes[std.num.min(b.song.answered, notes.len() - 1)].beat == rules.Beat.Long
     let shows = o.awake() && o.verse > 0 && !b.calm && !b.busy()
+    c.speaks = near_to(c.speaks, if o.awake() && !b.calm { 1.0 } else { 0.0 }, 3.0, dt)
     let beat = 0.80 + 0.20 * std.f32.sin(t * 5.0)
     c.spot = near_to(c.spot, if shows && !long { beat } else { 0.0 }, 11.0, dt)
     c.band = near_to(c.band, if shows && long { beat } else { 0.0 }, 11.0, dt)
@@ -156,7 +159,7 @@ fn Cephalopod.mantle(c: Cephalopod, i: u64, swell: f32) -> Rib {
 pub fn Mesh.octopus(mut m: Mesh, c: Cephalopod, health: Health) {
     // Its signs have to read from the far side of the plate, so they stand on a skin that hardly glows.
     let signs = std.f32.max(c.spot, c.band)
-    let glow = if c.unseen { math.Vec3.ZERO } else { health.glow(0.0).scale(0.30 * (1.0 - signs * 0.75) * (1.0 - c.hide)).add(v3(0.9, 0.24, 0.05).scale(c.flare * 0.22)).add(v3(0.46, 0.36, 0.30).scale(c.band * 0.55)) }
+    let glow = if c.unseen { math.Vec3.ZERO } else { health.glow(0.0).scale(0.30 * (1.0 - signs * 0.75) * (1.0 - c.hide)).add(v3(0.9, 0.24, 0.05).scale(c.flare * 0.22)).add(v3(0.46, 0.36, 0.30).scale(c.band * 1.2)) }
     let rest = rgb(0x9a4a30).lerp(rgb(0xa8623e), c.calm).lerp(rgb(0x6a5a40), c.hide * 0.8)
     // The skin goes pale round a red band and dark round a pale spot.
     let paint = rest.lerp(rgb(0xd9b39a), std.f32.max(c.band, c.pale * 0.85)).lerp(rgb(0x5a1c12), c.spot * 0.75)

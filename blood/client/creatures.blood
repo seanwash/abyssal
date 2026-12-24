@@ -58,6 +58,9 @@ fn holding(b: rules.Beast) -> f64 {
     }
 }
 
+/// How far the lamps' haze parts before it, 0 to 1. The octopus says on its skin what it wants to hear.
+fn Creature.parts_haze(c: Creature) -> f32 { if c.form is .Octopus(o) { o.speaks } else { 0.0 } }
+
 /// How far its body reaches from its middle, at most.
 pub fn spread(b: rules.Beast) -> f32 { if b.mind is .Octopus(_) { 8.0 } else { 4.0 } }
 

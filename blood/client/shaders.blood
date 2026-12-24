@@ -399,6 +399,8 @@ void main() {
   vec3 mid = G[18].xyz + G[16].xyz * s.x * G[16].w + G[17].xyz * s.y * G[17].w;
   float from = 11.0, to = max(z, -11.0);
   vec3 sum = vec3(0.0);
+  // G[20].w below 0 parts the lamps' haze before the nearest animal, for one whose skin has to be read.
+  float lamps = 1.0 - max(-G[20].w, 0.0) * 0.94 * smoothstep(1.9, 0.9, length(mid + BACK * z - BEAST));
   if (to < from) {
     float len = (from - to) / 10.0, begin = start();
     for (int i = 0; i < 10; i++) {
@@ -407,8 +409,8 @@ void main() {
       // What the light catches on comes in clouds, and lies thickest over the floor.
       float stuff = noise(p * 0.9 - TIME * vec3(0.10, 0.03, 0.07)), silt = 1.0 + 2.2 * exp(-abs(p.y - BED) * 1.1);
       vec3 way; vec3 b = beam(p, G[8], G[9], way);
-      if (b.g > 0.002) sum += b * vec3(0.86, 1.0, 0.80) * shadow(p) * (0.06 + 2.0 * stuff * stuff + 0.42 * noise(p * 4.1 - TIME * 0.2)) * silt * 0.0085 * len;
-      sum += beam(p, G[14], G[15], way) * vec3(0.86, 1.0, 0.80) * silt * 0.009 * len;
+      if (b.g > 0.002) sum += lamps * b * vec3(0.86, 1.0, 0.80) * shadow(p) * (0.06 + 2.0 * stuff * stuff + 0.42 * noise(p * 4.1 - TIME * 0.2)) * silt * 0.0085 * len;
+      sum += lamps * beam(p, G[14], G[15], way) * vec3(0.86, 1.0, 0.80) * silt * 0.009 * len;
       sum += (WATER * 3.5 + vec3(0.09, 0.10, 0.05)) * gaps(p) * (0.4 + 1.2 * stuff) * SUN * exp(p.y * 0.24) * 0.030 * len;
     }
   }
