@@ -130,7 +130,7 @@ fn Mesh.lion_face(mut m: Mesh, l: Lion, head: Frame, health: Health, fur: Skin, 
         m.lump(head, v3(x * 0.034, -0.014, 0.205), v3(0.032, 0.027, 0.044), fur)
         for k in 0..4 {
             let from = head.out(v3(x * 0.056, -0.004 - k.to_f32() * 0.009, 0.212 - k.to_f32() * 0.010))
-            m.tube([rib(from, 0.0028, 0.0028), rib(from.add(head.turn(v3(x * 0.060, -0.018 - k.to_f32() * 0.010, -0.012))), 0.0022, 0.0022), rib(from.add(head.turn(v3(x * 0.098, -0.052 - k.to_f32() * 0.014, -0.050))), 0.0008, 0.0008)], head.up, Skin { color: rgb(0xb8ac94), glow: v3(0.03, 0.03, 0.025) })
+            m.tube([rib(from, 0.0020, 0.0020), rib(from.add(head.turn(v3(x * 0.026, -0.008 - k.to_f32() * 0.004, -0.020))), 0.0016, 0.0016), rib(from.add(head.turn(v3(x * 0.040, -0.018 - k.to_f32() * 0.006, -0.052))), 0.0010, 0.0010)], head.up, Skin { color: rgb(0x8a7c64), glow: math.Vec3.ZERO })
         }
     }
 }

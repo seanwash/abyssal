@@ -172,7 +172,7 @@ fn Mesh.machine(mut m: Mesh, mut k: Machine, d: rules.Drone) {
     m.near = true
     let f = k.body
     let live = 1.0 - k.dead
-    let flash = v3(1.6, 1.3, 0.8).scale(k.hit).add(VOLTS.scale(k.charge * k.charge * 0.55 * live))
+    let flash = v3(1.6, 1.3, 0.8).scale(k.hit).add(VOLTS.scale(k.charge * k.charge * 0.20 * live))
     let brass = Skin { color: rgb(0xa87c38).lerp(rgb(0x3e3426), k.dead), glow: v3(0.020, 0.014, 0.006).scale(live).add(flash), mottle: 0.22, stuff: BRONZE }
     let iron = Skin { glow: flash.scale(0.6), ..steel(0x34383a, 0.0) }
 

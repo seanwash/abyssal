@@ -172,11 +172,14 @@ void sculpin_fin(vec3 q, float dots, float way, float ill, inout Matter m) {
 }
 
 void octopus(vec3 q, float dots, float how, float ill, float arm, inout Matter m) {
-  float a = atan(q.x, q.y), mid = noise(q * 7.0 + 3.0), fine = noise(q * 31.0 + 8.0), show = min(how * 1.4, 1.0);
+  // Each arm is marked in its own way.
+  float which = floor(q.z / 10.0); q.z -= which * 10.0;
+  vec3 own = q + vec3(0.0, 0.0, which * 3.7);
+  float a = atan(q.x, q.y), mid = noise(own * 7.0 + 3.0), fine = noise(own * 31.0 + 8.0), show = min(how * 1.4, 1.0);
   vec3 dark = m.paint * 0.26, skin = m.paint * mix(0.62, 1.22, mid * 0.6 + fine * 0.4);
   if (arm > 0.5) {
     // Dark bars down each arm, and pale suckers in two rows under it.
-    float bar = smoothstep(0.05, 0.75, sin(q.z * 17.0 + (mid - 0.5) * 6.0));
+    float bar = smoothstep(0.05, 0.75, sin(own.z * 17.0 + (mid - 0.5) * 6.0));
     skin = mix(skin, dark, bar * 0.62);
     float under = smoothstep(0.10, -0.45, cos(a));
     skin = mix(skin, vec3(0.50, 0.33, 0.24) * mix(0.8, 1.1, mid), under * 0.85);
@@ -199,7 +202,7 @@ void octopus(vec3 q, float dots, float how, float ill, float arm, inout Matter m
   m.paint = mix(m.paint, skin, show);
   m.high *= 0.35 + 0.65 * show;
   m.gloss = 0.42; m.sheen = 0.07; m.rim = 0.6;
-  sicken(q * (arm > 0.5 ? vec3(9.0, 9.0, 4.0) : vec3(5.0)), arm > 0.5 ? clamp(0.78 - q.z * 0.26, 0.2, 1.0) : 0.70, ill, m);
+  sicken(own * (arm > 0.5 ? vec3(9.0, 9.0, 4.0) : vec3(5.0)), arm > 0.5 ? clamp(0.72 - q.z * 0.24, 0.2, 1.0) : 0.62, ill, m);
 }
 
 void fur(vec3 q, float dots, float ill, inout Matter m) {

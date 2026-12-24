@@ -766,7 +766,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     Gpu.fill(g.view.flesh, g.flesh.verts, g.flesh.index)
 
     let other = 1 - g.me
-    if g.dive.divers[g.me].aboard { g.hud.portrait.ready(g.hud.dot) }
+    if g.dive.divers[g.me].aboard { g.hud.portrait.ready(g.hud.dot, g.view.dots) }
     let machine: Option<math.Vec3> = if g.dive.drone.here && hull.at.dist(me.at) < SPOKEN { .Some(drone) } else { g.hammer_by(me.at) }
     g.view.draw(Moment {
         camera
