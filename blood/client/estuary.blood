@@ -13,7 +13,7 @@ const SILT: u32 = 0x5e5136
 const BAY: u32 = 0x3a9080
 
 /// The tide's sounds and what it moves. A zone without a tide has one that is not `here`.
-pub struct Estuary {
+@derive(Copy) pub struct Estuary {
     here: bool
     rush: u32
     shrimp: u32
@@ -139,7 +139,10 @@ fn Mesh.estuary(mut m: Mesh, e: Estuary, d: rules.Dive, cam: Camera, clock: f64)
     let post = rules.FLAP_WHEEL.at_height(-4.8)
     if cam.sees(to_v3(post), 2.0) {
         let lit: f32 = if d.divers.any({ v => v.swimming() && v.body.at.dist(post) < 4.0 }) { 0.35 } else { 0.0 }
-        m.wheel(to_v3(post), d.tide.lift.to_f32(), lit)
+        // The post is drawn with the wheel, not the wall, so it stays when the wall before a diver is cut away.
+        let lift = d.tide.lift.to_f32()
+        m.bar(to_v3(rules.FLAP_WHEEL.at_height(-6.6)), to_v3(post).add(v3(0.0, 0.6 + lift * 0.25, 0.0)), 0.10, Skin { color: rgb(0x5a4030), glow: math.Vec3.ZERO, mottle: 0.5 })
+        m.wheel(to_v3(post), lift, lit)
     }
     for i in 0u64..2 {
         let turn = clock.to_f32() * (0.34 + 0.07 * i.to_f32()) + i.to_f32() * 2.4

@@ -213,6 +213,8 @@ vec2 urchins(vec2 q) {
   return best;
 }
 void main() {
+  // The earth under a cut-away bank is ground the water never reaches, so only a trace of murk covers it.
+  if (m.w > 0.5 && p.y < -8.9) { color = vec4(mix(vec3(0.010, 0.009, 0.006), veil(p), thick(p) * 0.10), 1.0); return; }
   // A steep slope between the camera and the diver dissolves as rock does, and a crest right in front of
   // them. Floor that only rises toward the camera stays.
   float high = p.y - DIVER.y;

@@ -118,7 +118,6 @@ fn Built.tide_gate(mut b: Built, reef: rules.Reef, mut rng: rules.Rng) needs { G
     let far = Mesh.new()
     far.face(rules.DIKE[1], 1.0)
     let post = to_v3(reef.floor_at(rules.FLAP_WHEEL))
-    far.bar(post.add(v3(0.0, -0.4, 0.0)), post.add(v3(0.0, rules.WHEEL_HEIGHT.to_f32() + 0.55, 0.0)), 0.11, made_of(0x5a4030, IRON))
     // A shaft runs from the wheel to the flap's chain.
     far.bar(post.add(v3(0.0, 0.8, 0.0)), to_v3(rules.uv(rules.TUNNEL_U + 2.0, rules.DIKE[1] + 0.2).at_height(-3.0)), 0.07, made_of(0x5a4030, IRON))
     b.keep(far, to_v3(rules.uv(rules.TUNNEL_U, rules.DIKE[1]).at_height(-3.0)), 12.0)
