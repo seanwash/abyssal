@@ -353,14 +353,14 @@ fn Mesh.gadgets(mut m: Mesh, g: Gadgets, d: rules.Dive, frames: [Frame; 2], pose
 }
 
 /// Where a harpoon's bolt leaves from: the gun lies along the body, level, a hand's breadth over the grip.
-fn Pose.muzzle(p: Pose, f: Frame) -> math.Vec3 { f.out(p.hand(-1.0, true).add(v3(0.0, 0.062, 0.46))) }
+fn Pose.muzzle(p: Pose, f: Frame) -> math.Vec3 { f.out(p.hand_below(-1.0, true).add(v3(0.0, 0.062, 0.46))) }
 
 /// The tool a diver carries, in their right hand or on their hip. A harpoon's bolt is missing and a sonar's
 /// lens is dark until each is ready again.
 fn Mesh.tool(mut m: Mesh, f: Frame, p: Pose, v: rules.Diver) {
     let .Some(kit) = v.kit else { return }
     let ready = v.reload <= 0.0
-    let hand = p.hand(-1.0, kit != rules.Kit.Medic)
+    let hand = p.hand_below(-1.0, kit != rules.Kit.Medic)
     let s = Spine.of(Frame { at: f.out(hand), ..f })
     let steel = Skin { stuff: METAL, ..Skin.plain(0x9a9a90) }
     let brass = Skin { stuff: METAL, ..Skin.plain(0xb08a48) }

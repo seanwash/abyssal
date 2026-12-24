@@ -34,6 +34,8 @@ pub struct Pose {
     pub grip: f32 = 0.0
     /// How far the right hand has raised its tool to use it.
     pub aim: f32 = 0.0
+    /// How far both arms are up in front to carry something on their palms, 0 to 1, with the face turned to it.
+    pub cradle: f32 = 0.0
     /// How limp a diver out of air hangs.
     pub limp: f32 = 0.0
     /// How warmly the reaching hand glows, 0 to 1, as it plays a note.
@@ -45,7 +47,7 @@ pub struct Pose {
 
 /// What a diver is at this moment. `drive` is how hard they are stroking, 0 to 1, and `to` where in the
 /// world their hand goes.
-@derive(Copy) pub struct Doing { pub drive: f32, pub down: bool, pub acting: bool, pub to: Option<math.Vec3>, pub grips: bool, pub fires: bool }
+@derive(Copy) pub struct Doing { pub drive: f32, pub down: bool, pub acting: bool, pub to: Option<math.Vec3>, pub grips: bool, pub fires: bool, pub cradles: bool = false }
 
 fn toward(rate: f32, dt: f32) -> f32 { 1.0 - std.f32.exp(-rate * dt) }
 
@@ -100,6 +102,7 @@ pub fn Pose.step(mut p: Pose, b: rules.Body, now: Doing, dt: f32) {
     p.reach += ((if acting { 1.0 } else { 0.0 }) - p.reach) * toward(7.0, dt)
     p.grip += ((if now.grips && !now.down { 1.0 } else { 0.0 }) - p.grip) * toward(7.0, dt)
     p.aim += ((if now.fires { 1.0 } else { 0.0 }) - p.aim) * toward(if now.fires { 16.0 } else { 3.0 }, dt)
+    p.cradle += ((if now.cradles && !now.down { 1.0 } else { 0.0 }) - p.cradle) * toward(12.0, dt)
     if acting {
         let goal = match now.to { .Some(at) => p.frame(b).within(at), .None => v3(0.1, -0.03, 1.2) }
         p.to = p.to.lerp(goal, toward(9.0, dt))
@@ -145,7 +148,7 @@ fn Pose.spine(p: Pose, f: Frame) -> Spine { Spine { f, swing: p.trail * 1.1, arc
 fn Pose.head(p: Pose, f: Frame) -> Frame {
     let (look, nod) = if p.reach > 0.01 { (std.f32.clamp(p.to.x * 0.5, -0.45, 0.45) * p.reach, std.f32.clamp(-p.to.y * 0.35, -0.25, 0.45) * p.reach) } else { (0.0f32, 0.0f32) }
     let drift = std.f32.sin(p.idle * 0.31) * 0.10 * p.tuck
-    f.turned(v3(0.0, 0.105 - 0.03 * p.limp, 0.605), p.trail * 0.9 + look + drift, 0.30 + nod + p.limp * 0.75 - p.effort * 0.10)
+    f.turned(v3(0.0, 0.105 - 0.03 * p.limp, 0.605), p.trail * 0.9 + look + drift, 0.30 + nod + p.limp * 0.75 - p.effort * 0.10 - p.cradle * 0.95)
 }
 
 /// Where a diver breathes out, and where their lamp sits.
@@ -157,6 +160,11 @@ fn shoulder(side: f32) -> math.Vec3 { v3(side * 0.178, 0.022, 0.335) }
 /// Where hand `side` is, in the body's frame: 1 is the left, which reaches out, and -1 the right, which
 /// carries a tool. At rest they lie together under the chest, and at speed they sweep back along the body.
 fn Pose.hand(p: Pose, side: f32, carries: bool) -> math.Vec3 {
+    p.hand_below(side, carries).lerp(v3(side * 0.125, 0.40, 0.60), p.cradle)
+}
+
+/// Where that hand is when nothing is cradled. A tool stays here, slung, while its hand is up.
+fn Pose.hand_below(p: Pose, side: f32, carries: bool) -> math.Vec3 {
     let sway = std.f32.sin(p.idle * 0.8 + side) * 0.012
     let rest = v3(side * 0.055, -0.185 + sway, 0.62)
     let sweep = p.effort * p.effort * (1.0 - p.tuck)
@@ -489,14 +497,19 @@ fn Mesh.arm(mut m: Mesh, f: Frame, p: Pose, side: f32, carries: bool, o: Outfit)
     let way = hand.sub(elbow).normalize_or_zero()
     let palm = way.cross(v3(side, 0.0, 0.0)).normalize_or_zero()
     let back = if palm.y < 0.0 { palm.scale(-1.0) } else { palm }
+    // To cradle, the forearm rolls its palm up and the wrist bends the hand level.
+    let (roll, stay) = std.f32.sin_cos(p.cradle * 3.1415927)
+    back = back.scale(stay).add(way.cross(back).scale(-roll * side))
     if side > 0.0 { m.loft(s, [ring(elbow.lerp(hand, 0.66).add(back.scale(0.044)), 0.026, 0.010, 0.012), ring(elbow.lerp(hand, 0.84).add(back.scale(0.040)), 0.026, 0.010, 0.012)], Cut { up: back, square: 4.0, sides: 10, steps: 1 }, o.rubber) }
+    way = way.lerp(v3(0.0, 0.22, 0.97), p.cradle).normalize_or_zero()
+    back = back.sub(way.scale(back.dot(way))).normalize_or_zero()
     m.loft(s, [
         ring(elbow.lerp(hand, 0.74), 0.038, 0.038, 0.038), ring(elbow.lerp(hand, 0.78), 0.043, 0.043, 0.042), ring(elbow.lerp(hand, 0.98), 0.036, 0.035, 0.035), ring(hand.add(way.scale(0.035)), 0.043, 0.024, 0.026),
         ring(hand.add(way.scale(0.075)), 0.045, 0.021, 0.023), ring(hand.add(way.scale(0.092)), 0.036, 0.014, 0.016),
     ], Cut { up: back, square: 2.6, sides: 14, steps: 3 }, o.rubber)
     // Fingers, half curled at rest and open when they reach.
-    let open = if side > 0.0 { p.reach } else { p.reach * p.grip }
-    let curl = (0.62 - 0.42 * open) * (1.0 - 0.4 * p.limp) + (if side < 0.0 && carries { 0.55 } else { 0.0 })
+    let open = std.f32.max(if side > 0.0 { p.reach } else { p.reach * p.grip }, p.cradle)
+    let curl = (0.62 - 0.42 * open) * (1.0 - 0.4 * p.limp) + (if side < 0.0 && carries { 0.55 * (1.0 - p.cradle) } else { 0.0 })
     let across = back.cross(way).normalize_or_zero()
     let warm = Skin { glow: o.rubber.glow.add(v3(2.2, 1.35, 0.5).scale(p.glow * (if side > 0.0 { 1.0 } else { 0.0 }))), ..o.rubber }
     for k in 0..4 {
