@@ -27,6 +27,8 @@ pub struct Log {
     pub kept: Kept
     /// The zone the party last dived in.
     zone: Zone
+    /// Whether the party has ever stopped the ebb pump. Whatever the bay does once it is quiet hangs on this.
+    pub stilled: bool = false
     /// Whether this server lets parties into the trial reef. Not saved.
     pub trial: bool
 }
@@ -80,6 +82,7 @@ pub fn Log.write(l: Log) -> str {
     l.locker.write(mut out)
     l.board.write(mut out)
     if l.zone != Zone.CanneryRow { out.push("zone ${l.zone.name()}\n") }
+    if l.stilled { out.push("stilled pump\n") }
     for line in l.strange { out.push("$line\n") }
     out
 }
@@ -115,6 +118,8 @@ fn Log.read_line(mut l: Log, words: [str]) -> Option<bool> {
         l.learn(words[1], words[2])
     } else if words[0] == "zone" && words.len() == 2 && Zone.from_name(words[1]) is .Some(zone) {
         l.zone = zone
+    } else if words[0] == "stilled" && words.len() == 2 && words[1] == "pump" {
+        l.stilled = true
     } else if !l.board.read_line(words) && !l.locker.read_line(words) {
         return .Some(false)
     }

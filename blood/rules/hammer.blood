@@ -268,7 +268,8 @@ fn Hammer.back_off(mut m: Hammer, seconds: f64) {
     }
 }
 
-/// One step of every hammer's beat, and of the ring from its last blow.
+/// One step of every hammer's beat, and of the ring from its last blow. Once the ebb pump has stopped, no
+/// hammer strikes again.
 fn Dive.live_hammers(mut d: Dive, reef: Reef, dt: f64) {
     for h in 0..d.hammers.len() {
         if d.hammers[h].spills is .Some(by) {
@@ -276,6 +277,10 @@ fn Dive.live_hammers(mut d: Dive, reef: Reef, dt: f64) {
             d.leave_wreck(reef, h, by)
         }
         d.hammers[h].since = std.f64.min(60.0, d.hammers[h].since + dt)
+        if d.quiet() && !d.hammers[h].wrecked() {
+            d.hammers[h].weight = .Rest { left: LULL }
+            continue
+        }
         let held = d.lever_held(h)
         let falls = false
         match d.hammers[h].weight {

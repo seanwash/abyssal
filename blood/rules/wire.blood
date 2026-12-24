@@ -121,6 +121,17 @@ fn Pen.event(mut p: Pen, e: Event) {
         .Shaken { hammer } => [47, 0, hammer, 0]
         .Jarred { hammer } => [48, 0, hammer, 0]
         .Shooed { beast, by } => [50, by, beast, 0]
+        .PumpWoke => [60, 0, 0, 0]
+        .Choked { by } => [61, by, 0, 0]
+        .PartBroken { by, left } => [62, by, left, 0]
+        .PumpStopped { by } => [63, by, 0, 0]
+        .Sliced { rope, by } => [64, by, rope, 0]
+        .RopeCut { rope, by } => [65, by, rope, 0]
+        .NetSunk { net } => [66, 0, net, 0]
+        .MitesCalled => [67, 0, 0, 0]
+        .MiteShocked { mite } => [68, 0, mite, 0]
+        .MiteHit { mite, by } => [69, by, mite, 0]
+        .MiteWrecked { mite, by } => [70, by, mite, 0]
     }
     for x in row { p.byte(x.to_u8()) }
 }
@@ -215,6 +226,8 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
     for b in d.beasts { p.beast(b) }
     d.drone.write(mut p)
     for m in d.hammers { m.write(mut p) }
+    d.pump.write(mut p)
+    p.byte(if d.log.stilled { 1 } else { 0 })
     p.byte(d.line.to_u8())
     p.num(d.gate.open)
     p.num(d.tide.began)
@@ -284,6 +297,8 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
     for b in mut d.beasts { read_beast(mut r, mut b)? }
     d.drone = read_drone(mut r)?
     for m in mut d.hammers { read_hammer(mut r, mut m)? }
+    d.pump = read_pump(mut r)?
+    d.log.stilled = r.u8()? == 1
     d.line = r.u8()?.to_u64()
     d.gate.open = read_num(mut r)?
     d.tide.began = read_num(mut r)?
@@ -339,6 +354,17 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 47 { Event.Shaken { hammer: beast } }
             else if kind == 48 { Event.Jarred { hammer: beast } }
             else if kind == 50 { Event.Shooed { beast, by: who } }
+            else if kind == 60 { Event.PumpWoke }
+            else if kind == 61 { Event.Choked { by: who } }
+            else if kind == 62 { Event.PartBroken { by: who, left: beast } }
+            else if kind == 63 { Event.PumpStopped { by: who } }
+            else if kind == 64 { Event.Sliced { rope: beast, by: who } }
+            else if kind == 65 { Event.RopeCut { rope: beast, by: who } }
+            else if kind == 66 { Event.NetSunk { net: beast } }
+            else if kind == 67 { Event.MitesCalled }
+            else if kind == 68 { Event.MiteShocked { mite: beast } }
+            else if kind == 69 { Event.MiteHit { mite: beast, by: who } }
+            else if kind == 70 { Event.MiteWrecked { mite: beast, by: who } }
             else { Event.Again })
     }
     for s in mut d.seals { read_seal(mut r, mut s)? }

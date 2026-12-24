@@ -59,6 +59,7 @@ fn slough_place() -> Place {
             area("The Channel", "Open water below the bridge", uv(-140.0, 58.0), 10.0, 0x46684c, 0.91, 0.80, 0.9),
             area("The Docks", "Silt, and hulls overhead", uv(-181.0, 62.0), 26.0, 0x4a4a2c, 0.96, 0.50, 0.50).steadied(0.85),
             area("The Harbor Mouth", "The bay’s own water coming in", uv(-223.0, 30.0), 22.0, 0x2f7480, 0.86, 1.10, 1.0),
+            basin_area(), cut_area(),
         ]
         lines: [Station { name: "Kirby Park", at: KIRBY_LINE }, Station { name: "Seal Bend", at: SEAL_LINE }, Station { name: "Harbor Mouth", at: HARBOR_LINE }]
         first: 0
@@ -89,6 +90,7 @@ fn slough_place() -> Place {
             Haunt { bank: uv(-54.5, 74.0), waters: [(uv(-56.0, 67.0), -1.6), (uv(-68.0, 61.0), -2.6), (uv(-48.0, 60.0), -2.2)], south: SEALS_END },
         ]
         tidal: true
+        pumped: true
     }
 }
 
@@ -106,6 +108,7 @@ fn slough_bed(p: Uv) -> f64 {
     let wall = smooth(DIKE[0] + 0.3, DIKE[0] + 1.2, p.v) * smooth(DIKE[1] - 0.3, DIKE[1] - 1.2, p.v)
     let by = smooth(DIKE[0] - 5.0, DIKE[0] - 1.0, p.v) * smooth(DIKE[1] + 5.0, DIKE[1] + 1.0, p.v) * smooth(TUNNEL_HALF + 2.0, TUNNEL_HALF, off)
     h += (TUNNEL_FLOOR - h) * by
+    h = jetty_bed(p, h)
     h + (1.6 - h) * wall * smooth(TUNNEL_HALF + 0.4, TUNNEL_HALF + 0.9, off) * smooth(WALL_HALF, WALL_HALF - 6.0, off)
 }
 

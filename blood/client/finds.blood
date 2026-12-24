@@ -218,6 +218,7 @@ fn Mesh.look(mut m: Mesh, item: rules.Item, f: Frame, lit: f32) {
         }
         .DroneHousing => m.housing(f, lit)
         .HammerPlate => m.hammer_plate(f, lit)
+        .BlackGrit => m.black_grit(f, lit)
         .RidgeCore => m.ridge_core(f, lit)
         .Ammonite => {
             m.lump(f, v3(0.0, 0.03, 0.0), v3(0.36, 0.11, 0.30), Skin { mottle: 0.4, ..shiny(0xc8c0ac, 0xffe0a0, lit * 0.5) })

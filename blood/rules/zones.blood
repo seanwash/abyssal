@@ -34,6 +34,8 @@ pub struct Place {
     gated: bool = false
     /// Whether the tide runs here.
     tidal: bool = false
+    /// Whether the ebb pump stands here.
+    pumped: bool = false
 }
 
 pub fn Zone.place(z: Zone) -> Place { match z { .CanneryRow => cannery_place(), .Trial => trial_place(), .ElkhornSlough => slough_place() } }
