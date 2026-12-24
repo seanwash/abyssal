@@ -31,7 +31,7 @@ const DOCKS_WIDE: Uv = Uv { u: 30.0, v: 18.0 }
 const DOCKS_BED: f64 = -5.4
 /// A row of hulls: where it lies, the middle of its gap, and half how wide that is.
 @derive(Copy) pub struct Hulls { pub u: f64, pub gap: f64, pub half: f64 }
-pub const HULLS: [Hulls; 2] = [Hulls { u: -176.0, gap: 71.5, half: 2.4 }, Hulls { u: -199.0, gap: 51.0, half: 2.4 }]
+pub const HULLS: [Hulls; 2] = [Hulls { u: -176.0, gap: 71.5, half: 3.0 }, Hulls { u: -199.0, gap: 51.0, half: 3.0 }]
 const HULL_THICK: f64 = 1.5
 
 /// Where the channel ends, in the middle of the south side of the basin under the jetty. North of it is the pump's.
@@ -72,9 +72,23 @@ pub fn bridge_piles() -> Vec<Uv> {
     out
 }
 
+/// The docks' mooring posts. An old line still runs from each to the next, through both gaps.
+pub const MOORINGS: [Uv; 10] = [
+    Uv { u: -155.5, v: 63.0 }, Uv { u: -163.6, v: 68.2 }, Uv { u: -172.8, v: 73.2 }, Uv { u: -179.4, v: 73.2 }, Uv { u: -187.4, v: 71.0 },
+    Uv { u: -193.4, v: 62.6 }, Uv { u: -195.8, v: 52.7 }, Uv { u: -202.2, v: 52.7 }, Uv { u: -210.5, v: 53.0 }, Uv { u: -217.4, v: 43.6 },
+]
+/// Posts that hold up nothing now.
+pub const OLD_POSTS: [Uv; 11] = [
+    Uv { u: -160.0, v: 55.0 }, Uv { u: -166.0, v: 57.5 }, Uv { u: -169.0, v: 63.6 }, Uv { u: -183.0, v: 64.0 }, Uv { u: -186.0, v: 58.0 }, Uv { u: -181.5, v: 52.0 },
+    Uv { u: -189.0, v: 49.5 }, Uv { u: -192.6, v: 73.5 }, Uv { u: -204.6, v: 60.0 }, Uv { u: -207.0, v: 68.0 }, Uv { u: -164.0, v: 74.5 },
+]
+
 /// Stands the pilings in the reef.
 fn raise_piles(g: Ground, mut out: Vec<Boulder>) {
-    for p in bridge_piles() {
+    let all = bridge_piles()
+    for p in MOORINGS { all.push(p) }
+    for p in OLD_POSTS { all.push(p) }
+    for p in all {
         let at = p.at_height(0.0)
         let floor = g.height_at(at.x, at.z)
         if floor > -1.0 { continue }

@@ -47,6 +47,7 @@ namespace rules
     SignThole,
     SignScarrowby,
     SignVenmarrick,
+    WhaleBone,
 }
 
 pub struct Facts {
@@ -128,6 +129,10 @@ pub fn Item.facts(i: Item) -> Facts {
         .SignThole => thole_clue()
         .SignScarrowby => scarrowby_clue()
         .SignVenmarrick => venmarrick_clue()
+        .WhaleBone => Facts {
+            latin: "Eschrichtius robustus", name: "Ear bone of a gray whale", rank: .Fossil, pry: true
+            note: "Heavy as stone and folded like a shell. It carried sound from the sea to a whale that has lain up this channel longer than the farms have. While your party has it, buddies bring each other back twice as fast."
+        }
     }
 }
 
@@ -138,7 +143,7 @@ pub fn Item.once(i: Item) -> bool {
 }
 
 /// The zone a find is from. Until that zone is open the shelf does not count it as missing.
-pub fn Item.zone(i: Item) -> Zone { match i { .NitrateKirby | .OlympiaOyster | .HammerPlate | .RidgeCore | .BatRaySwab | .HeartbeatRecording | .OtterSerum | .NitrateFarm | .NitrateDocks | .NitratePipe | .SignThole | .SignScarrowby | .SignVenmarrick => .ElkhornSlough, _ => .CanneryRow } }
+pub fn Item.zone(i: Item) -> Zone { match i { .NitrateKirby | .OlympiaOyster | .HammerPlate | .RidgeCore | .BatRaySwab | .HeartbeatRecording | .OtterSerum | .NitrateFarm | .NitrateDocks | .NitratePipe | .SignThole | .SignScarrowby | .SignVenmarrick | .WhaleBone => .ElkhornSlough, _ => .CanneryRow } }
 
 /// Where a find lies on the reef.
 @derive(Copy) pub struct Spot { pub item: Item, pub at: Uv }

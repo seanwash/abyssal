@@ -56,10 +56,10 @@ fn Estuary.open(zone: rules.Zone) -> Estuary needs { Speaker } {
     }
 }
 
-/// The water's light as the tide leaves it.
-fn Mood.tidal(m: Mood, t: rules.Tide, clock: f64) -> Mood {
+/// The water's light as the tide leaves it, less where it is `steady`.
+fn Mood.tidal(m: Mood, t: rules.Tide, clock: f64, steady: f64) -> Mood {
     if !t.here { return m }
-    let murk = t.murk(clock).to_f32()
+    let murk = 0.35 + (t.murk(clock).to_f32() - 0.35) * (1.0 - steady.to_f32())
     let brown = std.f32.max(murk - 0.35, 0.0) / 0.65
     let clear = std.f32.max(0.35 - murk, 0.0) / 0.35
     Mood {
