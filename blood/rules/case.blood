@@ -131,6 +131,12 @@ pub const LINE_NEAR: Reading = Reading { nitrate: 12, salt: 336 }
 pub const LINE_FAR: Reading = Reading { nitrate: 34, salt: 336 }
 
 pub fn Reading.nitrate_words(r: Reading) -> str { if r.nitrate < 1000 { "${r.nitrate}" } else { "${r.nitrate / 1000},${r.nitrate % 1000 / 100}${r.nitrate % 100 / 10}${r.nitrate % 10}" } }
+/// The near end of the Anchovy Line with enough farm water let in to give it the far end's nitrate.
+fn thinned() -> Reading {
+    let (near, far, farm) = (LINE_NEAR, LINE_FAR, FARM_WATER)
+    let share = (far.nitrate - near.nitrate).to_f64() / (farm.nitrate - near.nitrate).to_f64()
+    Reading { nitrate: far.nitrate, salt: std.f64.round(near.salt.to_f64() - share * (near.salt - farm.salt).to_f64()).to_u64() }
+}
 pub fn Reading.salt_words(r: Reading) -> str { "${r.salt / 10}.${r.salt % 10}" }
 
 fn salt_clue(r: Reading, place: str, note: str) -> Facts {
@@ -193,10 +199,8 @@ pub struct Puzzle {
     pub ask: str
     /// The clues that bear on it. All of them have to be pinned before its answers open.
     pub needs: Vec<Item>
-    /// A question with none can't be answered yet: the clues that would settle it are in water nobody can
-    /// dive. It takes the clues there are, and keeps its page open.
     pub answers: Vec<Answer>
-    /// What the page says once it is answered, or from its first pinned clue on if it has no answers.
+    /// What the page says once it is answered.
     pub close: str
 }
 
@@ -259,15 +263,23 @@ pub fn Question.puzzle(q: Question) -> Puzzle {
         }
         .Water => Puzzle {
             ask: "Which water feeds the bloom?"
-            needs: [.NitrateKirby]
-            answers: []
-            close: "Kirby Park reads $KIRBY. The rest of the slough is still to be sampled."
+            needs: [.NitrateKirby, .NitrateFarm, .NitrateDocks, .SaltAnchovyNear, .SaltAnchovyFar, .NitratePipe]
+            answers: [
+                wrong("farms", "The farms’ water, down the old river arm", "Farm water takes salt away. Enough of it to lift the line from ${LINE_NEAR.nitrate} to ${LINE_FAR.nitrate} would bring its salt down to about ${thinned().salt_words()}. It stays at ${LINE_FAR.salt_words()}."),
+                wrong("marsh", "The marsh at the head of the slough", "Kirby Park lies up in the marsh, and it reads only $KIRBY."),
+                right("pipe", "The water from the pipe under the jetty"),
+            ]
+            close: "Along the Anchovy Line the nitrate climbs and the salt never moves. The pipe’s water is rich in nitrate and as salty as the bay. No other water here is both."
         }
         .Machine => Puzzle {
             ask: "Whose machine was it?"
-            needs: [.DroneHousing, .BrokenSensor, .HammerPlate]
-            answers: []
-            close: "No piece shows the whole mark, and none has a name. It will take more to say whose."
+            needs: [.DroneHousing, .BrokenSensor, .HammerPlate, .SignScarrowby, .SignThole, .SignVenmarrick]
+            answers: [
+                wrong("scarrowby", "Scarrowby Dredging", "Its sign has the pin, but a bucket hangs where the hammer’s plate has teeth."),
+                right("thole", "Thole & Marrow"),
+                wrong("venmarrick", "Venmarrick Survey", "Its sign has the teeth, but a sextant stands where the drone’s mark has a pin."),
+            ]
+            close: "The two halves make one mark, and it is on Thole & Marrow’s sign. The drone, the sensor and the hammer are all theirs."
         }
     }
 }
@@ -291,8 +303,11 @@ pub fn CasePage.words(p: CasePage) -> PageWords {
             name: "Page one", head: "PAGE ONE", title: "What is wrong with the bay?"
             end: "Something out toward Moss Landing may be feeding the bloom, and someone is dumping rock in the bay. The next page asks who."
         }
-        // Two of its questions can't be answered yet, so it has no last words.
-        .Two => PageWords { name: "Page two", head: "PAGE TWO", title: "Who is doing this?", end: "" }
+        // What they are after is for page three.
+        .Two => PageWords {
+            name: "Page two", head: "PAGE TWO", title: "Who is doing this?"
+            end: "The pipe feeds the bloom, and the machines that hammer the seabed are Thole & Marrow’s. The pipe runs on into the dark, toward the canyon. What are they after down there?"
+        }
     }
 }
 
@@ -397,9 +412,6 @@ pub fn Case.marked(c: Case, q: Question, yours: bool) -> Option<u64> {
     .None
 }
 
-/// Whether a question can be answered yet.
-pub fn Question.answerable(q: Question) -> bool { q.puzzle().answers.len() > 0 }
-
 /// Whether every question that belongs to page `p` is answered.
 pub fn Case.closed(c: Case, p: CasePage) -> bool {
     for q in Question.values() { if q.page() == p && c.solved(q).is_none() { return false } }
@@ -444,6 +456,43 @@ pub fn Shelf.loose_on(s: Shelf, p: CasePage) -> Vec<Item> {
     [item for item in s.loose() if here.any({ q => q.puzzle().needs.contains(item) })]
 }
 
+/// The Anchovy Line's samples taken again, for their salt.
+fn Item.retake(i: Item) -> bool { i is .SaltAnchovyNear | .SaltAnchovyFar }
+
+/// What a diver is told to go and look for, while a clue to `q` that nobody has logged is all that is wanted.
+pub fn Shelf.seeks(s: Shelf, q: Question) -> str {
+    for item in q.puzzle().needs {
+        if s.case.pins.contains(item) || s.entries.any({ e => e.item == item }) { continue }
+        match item {
+            .NitrateFarm => return "The farm channel is untested."
+            .NitrateDocks => return "The water at the docks is untested."
+            .SaltAnchovyNear | .SaltAnchovyFar => return "The Anchovy Line was never tested for salt."
+            .NitratePipe => return "The water under the jetty is untested."
+            .SignScarrowby | .SignThole | .SignVenmarrick => return "No piece shows the whole mark."
+            _ => {}
+        }
+    }
+    ""
+}
+
+/// Page one is worked out, so the Anchovy Line's two ends are worth sampling again, in the same places.
+fn Dive.lay_retakes(mut d: Dive) {
+    for l in mut d.haul {
+        let .Find { item } = l.thing else { continue }
+        if item.retake() { l.lot = .Lying }
+        if item.retaken() && l.lot == Lot.Lying { l.lot = .Away }
+    }
+}
+/// Those same samples as page one had them.
+fn Item.retaken(i: Item) -> bool { i is .NitrateAnchovy1 | .NitrateAnchovy3 }
+
+/// Whether a find lies on the reef as an evening begins.
+fn Log.lies(l: Log, item: Item) -> bool {
+    if item.retake() { return l.board.worked_out(.One) }
+    if item.retaken() { return !l.board.worked_out(.One) }
+    !l.done_with(item)
+}
+
 /// Pins a loose clue to the question it bears on, for the diver in seat `who`. The board only offers
 /// what can be done, so a choice that can't be was overtaken by the buddy's and needs no word.
 fn Dive.pin(mut d: Dive, who: u64, item: Item, q: Question) -> Option<Refusal> {
@@ -472,7 +521,9 @@ fn Dive.mark(mut d: Dive, who: u64, q: Question, answer: u64) -> Option<Refusal>
         by.push(d.who[i].clone())
     }
     d.log.board.marks.retain { m => m.question != q }
+    let opened = d.log.board.worked_out(.One)
     d.log.board.verdicts.push(Verdict { question: q, answer, by })
+    if !opened && d.log.board.worked_out(.One) { d.lay_retakes() }
     .None
 }
 

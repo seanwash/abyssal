@@ -70,7 +70,7 @@ All of it is in `rules/case.blood`: a line in `CasePage` and its words, then its
 
 A page opens when every question on the one before it is answered, and its clues wait loose until then. The board shows how to turn to it by itself.
 
-A question whose clues are not all in the game yet has no `answers`. It takes the clues there are, says its `close`, and keeps its page open. Page two has two of these. _Which water feeds the bloom?_ waits for samples from the slough's stops 6 to 8, and _Whose machine was it?_ for the company signs at stop 7. Give each its answers when the last of its clues is in. Page one also asks whose machine it was, from the first clue to it until page two opens.
+Page one also asks whose machine it was, from the first clue to it until page two opens. `Shelf.seeks` says what a question still wants a diver to look for.
 
 A clue can be added to a question at any time. A party that has already answered it keeps the answer, and can still pin the new clue.
 

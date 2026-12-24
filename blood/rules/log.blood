@@ -140,7 +140,7 @@ pub struct Shelf {
 }
 
 /// Whether the shelf has a place for this find yet.
-pub fn Shelf.expects(s: Shelf, item: Item) -> bool { s.zones.contains(item.zone()) }
+pub fn Shelf.expects(s: Shelf, item: Item) -> bool { s.zones.contains(item.zone()) && (!item.retake() || s.case.closed(.One)) }
 
 pub fn Dive.shelf(d: Dive, seat: u64) -> Shelf {
     let l = d.log

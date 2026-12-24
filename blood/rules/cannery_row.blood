@@ -45,6 +45,9 @@ fn cannery_place() -> Place {
             Spot { item: .NitrateAnchovy1, at: uv(73.0, 21.0) },
             Spot { item: .NitrateAnchovy2, at: uv(87.0, 37.0) },
             Spot { item: .NitrateAnchovy3, at: uv(101.0, 51.0) },
+            // Its two ends again, once page one is worked out. They take the place of the first ones.
+            Spot { item: .SaltAnchovyNear, at: uv(73.0, 21.0) },
+            Spot { item: .SaltAnchovyFar, at: uv(101.0, 51.0) },
             Spot { item: .BloomSample, at: uv(99.0, 51.0) },
             // An anchovy by each, so the line shows what it is named for.
             Spot { item: .Anchovy, at: uv(75.0, 22.0) },
