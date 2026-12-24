@@ -50,7 +50,7 @@ pub fn Diver.swimming(d: Diver) -> bool { d.here && !d.down && !d.aboard }
 fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
 
 /// What a diver's action key would do now.
-@derive(Copy) pub enum Target { Nothing, Buddy { who: u64 }, Share { who: u64 }, Calm { beast: u64 }, Drone, Bag { find: u64 }, Climb, Hold { piling: u64 }, Valve, Rung { rung: u64 }, Wheel }
+@derive(Copy) pub enum Target { Nothing, Buddy { who: u64 }, Share { who: u64 }, Calm { beast: u64 }, Drone, Bag { find: u64 }, Climb, Hold { piling: u64 }, Valve, Rung { rung: u64 }, Wheel, Bolt { hammer: u64, bolt: u64, by_hand: bool }, Lever { hammer: u64 } }
 
 /// What happened in a step, for sounds, words and effects.
 @derive(Copy) pub enum Event {
@@ -91,6 +91,17 @@ fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
     /// The drone let its charge go, and diver `by`'s ping opened its plating.
     Shocked,
     Opened { by: u64 },
+    /// A hammer struck, and diver `by` holds its weight up by the lever.
+    Hammered { hammer: u64 },
+    Caught { hammer: u64, by: u64 },
+    /// Diver `by`'s harpoon hit a bolt, a bolt came out, and the last one brought the hammer down.
+    Knocked { hammer: u64, bolt: u64, by: u64 },
+    BoltOut { hammer: u64, bolt: u64, by: u64 },
+    Toppled { hammer: u64, by: u64 },
+    /// Diver `by`'s ping found a hammer's loose bolts.
+    BoltsFound { hammer: u64, by: u64 },
+    /// A hammer's blow broke an animal's song.
+    SongBroken { beast: u64 },
 }
 
 pub struct Dive {
@@ -101,7 +112,9 @@ pub struct Dive {
     /// Every animal in the reef, always in the order the zone lists them.
     pub beasts: Vec<Beast>
     pub drone: Drone
-    /// Every find, always in the same order: the reef's, what each animal and the drone leaves, then lost gear.
+    /// Every hammer here, in the order the zone lists them.
+    pub hammers: Vec<Hammer>
+    /// Every find, always in the same order: the reef's, what each animal and machine leaves, then lost gear.
     pub haul: Vec<Loot>
     /// The station everyone goes back in at.
     pub line: u64
@@ -139,6 +152,7 @@ pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
         divers: [Diver { body: entry(reef, start, 0) }, Diver { body: entry(reef, start, 1) }]
         beasts: reef.animals()
         drone: place.drone(0)
+        hammers: place.hammers_at(reef)
         haul: []
         line: place.first
         gate: place.gate()
@@ -242,7 +256,7 @@ fn Dive.let_go(mut d: Dive, i: u64) {
 }
 
 /// Puts everyone who was in the water back in. Only the areas they ran out of air in are as they were
-/// before anyone came, and a calmed animal stays calm.
+/// before anyone came, and a calmed animal stays calm. A hammer's bolts stay as loose as they are.
 fn Dive.restart(mut d: Dive, reef: Reef) {
     let all = d.place.areas
     let lost: Vec<u64> = []
@@ -339,7 +353,7 @@ fn Dive.by_downed(d: Dive, me: u64) -> bool {
 fn Dive.reviving(d: Dive, me: u64) -> bool { d.divers[me].swimming() && d.divers[me].stroke.act && d.by_downed(me) }
 
 /// What the action key would do for diver `me`: a downed buddy in reach first, then one nearly out of
-/// air, then an octopus in reach that is roused, then the nearest of a sick animal, the drone, a find and
+/// air, then an octopus in reach that is roused, then the nearest of a sick animal, a machine, a find and
 /// the top of a station's line, then what the Surge Gate offers, and last a buddy who could do with some
 /// air. A song reaches as far as earshot.
 pub fn Dive.target(d: Dive, me: u64) -> Target {
@@ -362,6 +376,12 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
     if d.drone_near(me) is .Some(far) {
         if far < near && !taken {
             best = Target.Drone
+            near = far
+        }
+    }
+    if d.hammer_near(me) is .Some((part, far)) {
+        if far < near && !taken {
+            best = part
             near = far
         }
     }
@@ -409,6 +429,10 @@ pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f
         cling(reef, mut d.divers[i].body, d.haul[find].at, clock, DT)
         return
     }
+    if d.hammer_grip(i, felt) is .Some(at) {
+        cling(reef, mut d.divers[i].body, at, clock, DT)
+        return
+    }
     swim(reef, mut d.divers[i].body, felt, d.divers[i].pace(), clock, surge, DT)
     d.tide.wall_off(mut d.divers[i].body, from, clock)
 }
@@ -442,6 +466,7 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
     d.work_flap(dt)
     for i in 0..d.beasts.len() { d.live(i, reef, dt) }
     d.live_drone(reef, dt)
+    d.live_hammers(reef, dt)
     d.pass_lines()
     let out = d.divers[0].here && d.divers[0].down || d.divers[1].here && d.divers[1].down
     if out && !d.divers[0].swimming() && !d.divers[1].swimming() {
@@ -471,6 +496,7 @@ fn Dive.go_down(mut d: Dive, i: u64) -> bool {
     d.events.push(Event.Down { who: i })
     for b in mut d.beasts { b.back_off(RESCUE_WINDOW) }
     d.drone.back_off(RESCUE_WINDOW)
+    for m in mut d.hammers { m.back_off(RESCUE_WINDOW) }
     true
 }
 
@@ -505,7 +531,8 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
         if along { d.share_air(1 - i, i, dt) }
         if !along && !(target is .Share { .. }) { d.divers[i].giving = false }
         match target {
-            .Nothing | .Drone | .Hold { .. } | .Rung { .. } | .Wheel => {}
+            .Nothing | .Drone | .Hold { .. } | .Rung { .. } | .Wheel | .Lever { .. } => {}
+            .Bolt { hammer, bolt, by_hand } => if stroke.act && by_hand { d.work_bolt(hammer, bolt, i, dt) }
             .Valve => if stroke.act { d.turn_valve(dt) }
             .Bag { find } => if stroke.act { on[i] = .Some(find) }
             // One press climbs out, so a key still held does not dive straight back in.

@@ -1,0 +1,363 @@
+/// The hammer, a machine bolted to the seabed. It never moves and never hunts. Its weight climbs, falls
+/// and rests on a steady beat, and each blow sends a ring out through the mud. The ring hugs the floor, so
+/// a diver above it is safe.
+///
+/// Four bolts hold it down. A diver works them loose between blows, and a bolt keeps what was done to it.
+/// With two gone the beat quickens. With all four gone the frame topples.
+///
+/// The bare key is enough. What else helps:
+///
+/// - A buddy can hold the lever at the top of the frame, out of the ring's reach, as the weight tops out.
+///   The weight hangs there for a beat, or until they let go. It always groans before it falls.
+/// - The harpoon knocks a bolt loose from outside the ring, about as far as one opening does by hand.
+/// - A sonar ping finds two bolts that are half loose already.
+/// - The field medic's shears take a bolt out in half the time.
+///
+/// Its din breaks any song near it, so a sick animal within earshot cannot be calmed until it is wrecked.
+namespace rules
+
+pub const BOLTS: u64 = 4
+/// Seconds it rests after a blow, at first and once `HURRIES` bolts are gone, and that its weight climbs.
+const LULL: f64 = 3.0
+const SHORT_LULL: f64 = 2.0
+const HURRIES: u64 = 2
+pub const CLIMBS: f64 = 1.0
+/// Seconds the weight hangs while the lever is held, and that it groans before it falls from there.
+const HUNG: f64 = 4.0
+pub const GROANS: f64 = 0.8
+
+/// How far its ring runs along the floor, how high it reaches, and how many metres it runs in a second.
+pub const RING_REACH: f64 = 5.0
+pub const RING_HIGH: f64 = 2.0
+pub const RING_SPEED: f64 = 10.0
+/// Within this the ring costs a diver air. All of it throws them back.
+const RING_HURTS: f64 = 2.5
+const RING_AIR: f64 = 6.0
+const HEAVE: f64 = 5.0
+/// Seconds after a blow that nobody can keep a grip on a bolt.
+const JOLT: f64 = 0.4
+
+/// Seconds a bolt takes by hand, and how much faster shears do it.
+const BOLT_WORK: f64 = 4.0
+const SHEARS: f64 = 2.0
+/// How far a hand reaches a bolt and the lever.
+const BOLT_GRASP: f64 = 1.4
+const LEVER_REACH: f64 = 1.8
+/// How far a harpoon reaches a bolt, and the share of one it knocks loose.
+const BOLT_SHOT: f64 = 7.0
+const KNOCKS: f64 = 0.5
+/// How loose the two bolts are that a ping finds.
+const HALF_LOOSE: f64 = 0.5
+
+/// How far off its blows break a song.
+pub const DIN: f64 = 15.0
+/// Seconds what stands near it shudders after a blow.
+const TREMBLES: f64 = 0.6
+
+/// How far its feet stand from its middle, how it is turned, and how high its lever is.
+const STANCE: f64 = 1.7
+pub const HAMMER_YAW: f64 = 0.35
+const LEVER_HIGH: f64 = 2.75
+
+/// Where a hammer stands in a zone, and what is found in its wreck. The floor for `RING_REACH` about it
+/// should be bare, nearly level and at least four metres deep.
+pub struct Footing { pub at: Uv, leaves: Vec<Item> }
+
+/// What its weight is doing.
+@derive(Copy) pub enum Weight {
+    Rest { left: f64 },
+    /// Climbing, 0 to 1. At 1 it falls, unless the lever is held.
+    Climb { up: f64 },
+    Hang { left: f64 },
+    /// The machine is wrecked.
+    Down,
+}
+
+@derive(Copy) pub struct Hammer {
+    /// The floor under its middle.
+    pub foot: P3
+    pub weight: Weight = Weight.Rest { left: 3.0 }
+    /// How loose each bolt is, 0 to 1. At 1 it is out.
+    pub bolts: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+    /// Seconds since its last blow.
+    pub since: f64 = 60.0
+    /// Whether that blow's ring has reached each diver.
+    ringed: [bool; 2] = [true, true]
+    /// Whether a ping has found its loose bolts.
+    pub sounded: bool = false
+    /// Whoever just wrecked it, until what it leaves has fallen from it.
+    spills: Option<u64> = Option<u64>.None
+}
+
+/// The hammers that stand in this zone, whole.
+fn Place.hammers_at(p: Place, reef: Reef) -> Vec<Hammer> { [Hammer { foot: reef.floor_at(f.at) } for f in p.hammers] }
+
+/// The body that stands in for a hammer at `at` when something bumps into it.
+fn hammer_stand_in(g: Ground, at: Uv) -> Boulder {
+    let mid = at.at_height(0.0)
+    mid.y = g.height_at(mid.x, mid.z) + 1.0
+    stand_in(mid, 0.9, 1.45)
+}
+
+pub fn Hammer.wrecked(m: Hammer) -> bool { m.weight is .Down }
+pub fn Hammer.out(m: Hammer, bolt: u64) -> bool { m.bolts[bolt] >= 1.0 }
+/// How many of its bolts are out.
+pub fn Hammer.gone(m: Hammer) -> u64 {
+    let n: u64 = 0
+    for i in 0..BOLTS { if m.out(i) { n += 1 } }
+    n
+}
+
+/// How high its weight is, 0 to 1.
+pub fn Hammer.raised(m: Hammer) -> f64 { match m.weight { .Climb { up } => up, .Hang { .. } => 1.0, _ => 0.0 } }
+
+/// Whether its weight hangs by its last moment before it falls.
+pub fn Hammer.groaning(m: Hammer) -> bool { m.weight is .Hang { left } && left <= GROANS }
+
+/// Seconds it rests after a blow now.
+fn Hammer.lull(m: Hammer) -> f64 { if m.gone() < HURRIES { LULL } else { SHORT_LULL } }
+
+/// How far through its beat it is, 0 at one blow and 1 at the next. It stops while the weight hangs.
+pub fn Hammer.beat(m: Hammer) -> f64 {
+    let whole = m.lull() + CLIMBS
+    match m.weight {
+        .Rest { left } => std.f64.max(0.0, m.lull() - left) / whole
+        .Climb { up } => (m.lull() + up * CLIMBS) / whole
+        .Hang { .. } => 1.0
+        .Down => 0.0
+    }
+}
+
+/// How far out the ring of its last blow is, until it is spent.
+pub fn Hammer.ring(m: Hammer) -> Option<f64> {
+    let r = m.since * RING_SPEED
+    if m.wrecked() || r > RING_REACH { .None } else { .Some(r) }
+}
+
+pub fn Hammer.bolt_at(m: Hammer, bolt: u64) -> P3 {
+    let turn = HAMMER_YAW + (bolt.to_f64() + 0.5) * TURN / 4.0
+    m.foot.plus(P3 { x: std.f64.sin(turn) * STANCE, y: 0.3, z: std.f64.cos(turn) * STANCE })
+}
+pub fn Hammer.lever_at(m: Hammer) -> P3 { m.foot.plus(P3 { x: std.f64.sin(HAMMER_YAW) * 1.1, y: LEVER_HIGH, z: std.f64.cos(HAMMER_YAW) * 1.1 }) }
+
+/// Whether a diver at `p` is low enough for its ring to catch.
+pub fn Hammer.low(m: Hammer, p: P3) -> bool { p.y < m.foot.y + RING_HIGH }
+
+/// How hard `p` shudders from the last blow of any hammer near, 0 to 1.
+pub fn Dive.shudder(d: Dive, p: P3) -> f64 {
+    let most: f64 = 0.0
+    for m in d.hammers {
+        if !m.wrecked() && m.since < TREMBLES { most = std.f64.max(most, (1.0 - m.since / TREMBLES) * (1.0 - m.foot.dist(p) / (DIN * 1.4))) }
+    }
+    most
+}
+
+/// What diver `me`'s key reaches of a hammer, and how far it is. A bolt is in reach only from where the
+/// ring would catch them, and the lever only from above it, for a diver with a buddy in the water.
+fn Dive.hammer_near(d: Dive, me: u64) -> Option<(Target, f64)> {
+    let v = d.divers[me]
+    let at = v.body.at
+    let best = Option<(Target, f64)>.None
+    let near: f64 = 1.0e9
+    for h in 0..d.hammers.len() {
+        let m = d.hammers[h]
+        if m.wrecked() || m.foot.dist(at) > BOLT_SHOT + STANCE { continue }
+        let far = m.lever_at().dist(at)
+        if !m.low(at) && far < v.reach(LEVER_REACH) && far < near && d.divers[1 - me].swimming() {
+            best = .Some((Target.Lever { hammer: h }, far))
+            near = far
+            continue
+        }
+        for b in 0..BOLTS {
+            far = m.bolt_at(b).dist(at)
+            let by_hand = m.low(at) && far < v.reach(BOLT_GRASP)
+            if m.out(b) || far >= near || !by_hand && !(v.carries(.Harpoon) && far < BOLT_SHOT) { continue }
+            best = .Some((Target.Bolt { hammer: h, bolt: b, by_hand }, far))
+            near = far
+        }
+    }
+    best
+}
+
+/// What diver `i` has a grip on at a hammer while they hold the key and swim nowhere. A blow shakes
+/// every hand off a bolt for a moment.
+fn Dive.hammer_grip(d: Dive, i: u64, stroke: Stroke) -> Option<P3> {
+    if !stroke.act || stroke.x != 0.0 || stroke.y != 0.0 || stroke.z != 0.0 { return .None }
+    match d.target(i) {
+        .Lever { hammer } => .Some(d.hammers[hammer].lever_at())
+        .Bolt { hammer, bolt, by_hand } => if by_hand && d.hammers[hammer].since >= JOLT { .Some(d.hammers[hammer].bolt_at(bolt)) } else { .None }
+        _ => .None
+    }
+}
+
+/// The diver who holds hammer `h`'s lever.
+pub fn Dive.lever_held(d: Dive, h: u64) -> Option<u64> {
+    for i in 0u64..2 {
+        if !d.divers[i].swimming() || !d.divers[i].stroke.act { continue }
+        if d.target(i) is .Lever { hammer } { if hammer == h { return .Some(i) } }
+    }
+    .None
+}
+
+/// Whether diver `me`'s kit would do something to the hammer whose bolt their key reaches.
+fn Dive.hammer_answers(d: Dive, me: u64, h: u64) -> bool {
+    let v = d.divers[me]
+    v.reload <= 0.0 && (v.carries(.Harpoon) || v.carries(.Sonar) && !d.hammers[h].sounded)
+}
+
+/// Diver `by` works at a bolt with their hands for a step.
+fn Dive.work_bolt(mut d: Dive, h: u64, bolt: u64, by: u64, dt: f64) {
+    if d.hammers[h].since < JOLT { return }
+    d.turn_bolt(h, bolt, by, dt / BOLT_WORK * (if d.divers[by].carries(.Medic) { SHEARS } else { 1.0 }))
+}
+
+/// Diver `by`'s harpoon knocks a bolt looser.
+fn Dive.shoot_bolt(mut d: Dive, h: u64, bolt: u64, by: u64) {
+    if !d.fire(by, REEL) { return }
+    d.events.push(Event.Knocked { hammer: h, bolt, by })
+    d.turn_bolt(h, bolt, by, KNOCKS * (1.0 + d.divers[by].build.share(.Harpoon)))
+}
+
+/// Turns a bolt by `share` of its whole length. The last one out brings the machine down.
+fn Dive.turn_bolt(mut d: Dive, h: u64, bolt: u64, by: u64, share: f64) {
+    if d.hammers[h].wrecked() || d.hammers[h].out(bolt) { return }
+    let loose = d.hammers[h].bolts[bolt] + share
+    // A bolt a rounding error short of out is out.
+    d.hammers[h].bolts[bolt] = if loose < 1.0 - 1.0e-6 { loose } else { 1.0 }
+    if !d.hammers[h].out(bolt) { return }
+    d.events.push(Event.BoltOut { hammer: h, bolt, by })
+    if d.hammers[h].gone() < BOLTS { return }
+    d.hammers[h].weight = .Down
+    d.hammers[h].spills = .Some(by)
+    d.events.push(Event.Toppled { hammer: h, by })
+}
+
+/// A ping from diver `by` finds the two tightest bolts of each hammer in reach half loose. It does so once.
+fn Dive.sound_bolts(mut d: Dive, by: u64) {
+    for h in 0..d.hammers.len() {
+        let m = d.hammers[h]
+        if m.wrecked() || m.sounded || m.foot.dist(d.divers[by].body.at) > PING_REACH * (1.0 + d.divers[by].build.share(.Ping)) { continue }
+        m.sounded = true
+        for _i in 0..2 {
+            let tight: u64 = 0
+            for b in 1..BOLTS { if m.bolts[b] < m.bolts[tight] { tight = b } }
+            m.bolts[tight] = std.f64.max(m.bolts[tight], HALF_LOOSE)
+        }
+        d.hammers[h] = m
+        d.events.push(Event.BoltsFound { hammer: h, by })
+    }
+}
+
+/// Holds its next blow back for at least `seconds`.
+fn Hammer.back_off(mut m: Hammer, seconds: f64) {
+    m.weight = match m.weight {
+        .Down => .Down
+        .Rest { left } => .Rest { left: std.f64.max(left, seconds) }
+        _ => .Rest { left: seconds }
+    }
+}
+
+/// One step of every hammer's beat, and of the ring from its last blow.
+fn Dive.live_hammers(mut d: Dive, reef: Reef, dt: f64) {
+    for h in 0..d.hammers.len() {
+        if d.hammers[h].spills is .Some(by) {
+            d.hammers[h].spills = .None
+            d.leave_wreck(reef, h, by)
+        }
+        d.hammers[h].since = std.f64.min(60.0, d.hammers[h].since + dt)
+        let held = d.lever_held(h)
+        let falls = false
+        match d.hammers[h].weight {
+            .Rest { left } => d.hammers[h].weight = if left > dt { .Rest { left: left - dt } } else { .Climb { up: 0.0 } }
+            .Climb { up } => {
+                let to = up + dt / CLIMBS
+                if to < 1.0 { d.hammers[h].weight = .Climb { up: to } }
+                else if held is .Some(by) {
+                    d.hammers[h].weight = .Hang { left: HUNG }
+                    d.events.push(Event.Caught { hammer: h, by })
+                } else { falls = true }
+            }
+            .Hang { left } => {
+                let more = (if held.is_some() { left } else { std.f64.min(left, GROANS) }) - dt
+                d.hammers[h].weight = .Hang { left: more }
+                falls = more <= 0.0
+            }
+            .Down => {}
+        }
+        if falls { d.blow_falls(h) }
+        d.run_ring(h)
+    }
+}
+
+/// Hammer `h` strikes. Its ring sets out, and any song near it breaks.
+fn Dive.blow_falls(mut d: Dive, h: u64) {
+    d.hammers[h].weight = .Rest { left: d.hammers[h].lull() }
+    d.hammers[h].since = 0.0
+    d.hammers[h].ringed = [false, false]
+    d.events.push(Event.Hammered { hammer: h })
+    for i in 0..d.beasts.len() {
+        let b = d.beasts[i]
+        if b.calm || b.song.answered == 0 && b.meter <= 0.0 || b.body.at.dist(d.hammers[h].foot) > DIN { continue }
+        b.meter = 0.0
+        b.song = Song { sung: -0.35 }
+        d.beasts[i] = b
+        d.events.push(Event.SongBroken { beast: i })
+    }
+}
+
+/// The ring reaches each diver once, and throws back whoever is low enough.
+fn Dive.run_ring(mut d: Dive, h: u64) {
+    let .Some(r) = d.hammers[h].ring() else { return }
+    for i in 0u64..2 {
+        let to = d.divers[i].body.at.less(d.hammers[h].foot)
+        let far = hyp2(to.x, to.z)
+        if d.hammers[h].ringed[i] || far > r { continue }
+        d.hammers[h].ringed[i] = true
+        if !d.divers[i].swimming() || !d.hammers[h].low(d.divers[i].body.at) { continue }
+        let out = P3 { x: to.x, y: 0.0, z: to.z }.unit().times(HEAVE * (1.0 - 0.6 * far / RING_REACH))
+        d.divers[i].body.vel = d.divers[i].body.vel.plus(out).plus(P3 { x: 0.0, y: 1.0, z: 0.0 })
+        if far > RING_HURTS { continue }
+        d.events.push(Event.Bite { who: i })
+        d.divers[i].air -= RING_AIR * d.divers[i].build.felt()
+        if d.divers[i].air <= 0.0 { let _ = d.go_down(i) }
+    }
+}
+
+/// How the haul knows what hammer `h` leaves: after the animals and the drone.
+fn Dive.hammer_mark(d: Dive, h: u64) -> u64 { d.beasts.len() + 1 + h }
+
+/// What hammer `h` leaves falls round it, on the side diver `by` is on.
+fn Dive.leave_wreck(mut d: Dive, reef: Reef, h: u64, by: u64) {
+    let foot = d.hammers[h].foot
+    let to = d.divers[by].body.at.less(foot)
+    let turn = std.f64.atan2(to.x, to.z) - 0.8
+    for k in 0..d.haul.len() {
+        let l = d.haul[k]
+        if l.from != .Some(d.hammer_mark(h)) || l.lot != Lot.Away { continue }
+        if l.thing is .Find { item } { if d.log.done_with(item) { continue } }
+        let at = foot.plus(P3 { x: std.f64.sin(turn) * 2.7, y: 1.0, z: std.f64.cos(turn) * 2.7 })
+        turn += 0.8
+        let thing: Thing = if l.thing is .Gear { .. } { .Gear { piece: d.roll_piece(d.luck(), true, .None) } } else { l.thing }
+        d.haul[k] = Loot { thing, lot: .Lying, at, home: at, fall: -0.2, held_off: .Some(by), ..l }
+        d.events.push(Event.Left { find: k })
+    }
+}
+
+fn Hammer.write(m: Hammer, mut p: Pen) {
+    let (doing, x): (u8, f64) = match m.weight { .Rest { left } => (0, left), .Climb { up } => (1, up), .Hang { left } => (2, left), .Down => (3, 0.0) }
+    p.byte(doing + (if m.sounded { 4u8 } else { 0 }))
+    p.num(x)
+    p.num(m.since)
+    for b in m.bolts { p.num(b) }
+}
+
+/// Reads what `Hammer.write` wrote into the same hammer.
+fn read_hammer(mut r: std.bytes.Reader, mut m: Hammer) -> Option<()> {
+    let flags = r.u8()?
+    let x = read_num(mut r)?
+    m.weight = match flags & 3 { 0 => .Rest { left: x }, 1 => .Climb { up: x }, 2 => .Hang { left: x }, _ => .Down }
+    m.sounded = flags & 4 != 0
+    m.since = read_num(mut r)?
+    for i in 0..BOLTS { m.bolts[i] = read_num(mut r)? }
+    .Some(())
+}

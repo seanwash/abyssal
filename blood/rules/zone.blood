@@ -254,6 +254,7 @@ fn plant_kelp(pl: Plan, mut r: Reef) {
 /// The reef these boulders lie on, with its kelp planted round them.
 fn Placer.reef(move p: Placer, zone: Zone, pl: Plan) -> Reef {
     let Placer { ground, boulders, .. } = move p
+    for f in zone.place().hammers { boulders.push(hammer_stand_in(ground, f.at)) }
     let rocks = RockGrid.build(boulders)
     let r = Reef { zone, bounds: pl.bounds, ground, boulders, rocks, kelp: [] }
     plant_kelp(pl, mut r)

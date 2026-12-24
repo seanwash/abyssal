@@ -59,6 +59,7 @@ fn slough_place() -> Place {
             uv(44.0, 28.0), uv(16.0, 34.0), uv(0.0, 20.0), uv(-21.6, 28.4), uv(-40.0, 62.0),
         ]
         patrol: []
+        hammers: [Footing { at: HAMMER, leaves: [.HammerPlate, .RidgeCore] }]
         tidal: true
     }
 }

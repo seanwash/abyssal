@@ -1,0 +1,260 @@
+/// What divers can rely on when they meet a hammer.
+namespace rules
+
+/// Diver 0 with `kit` beside the slough's hammer, `off` metres from its middle and `y` over the mud, just
+/// after a blow. Diver 1 is not here.
+fn by_the_hammer(reef: Reef, kit: Option<Kit>, off: f64, y: f64) -> Dive {
+    let d = in_slough(reef, 0.0, HAMMER, -2.0)
+    d.divers[0].kit = kit
+    for l in mut d.haul { if l.of_tide() { l.lot = .Away } }
+    d.stands(0, off, y)
+    d
+}
+
+/// Puts diver `i` still, `off` metres from the hammer's middle on the way to its first bolt.
+fn Dive.stands(mut d: Dive, i: u64, off: f64, y: f64) {
+    let m = d.hammers[0]
+    let way = m.bolt_at(0).less(m.foot)
+    d.divers[i].here = true
+    d.divers[i].body = Body { at: m.foot.plus(P3 { x: way.x, y: 0.0, z: way.z }.unit().times(off)).plus(P3 { x: 0.0, y, z: 0.0 }), vel: P3.ZERO, yaw: 0.0 }
+}
+
+/// Runs the hammer, with everyone where they are, until it strikes. Returns the seconds that took.
+fn Dive.until_blow(mut d: Dive, reef: Reef, most: f64) -> f64 {
+    for n in 1..(most / DT).to_u64() {
+        d.fight(reef, DT)
+        for e in d.events { if e is .Hammered { .. } { return n.to_f64() * DT } }
+    }
+    most
+}
+
+/// What the ring of the next blow does to diver 0: the air it costs, and how fast it throws them.
+fn Dive.takes_blow(mut d: Dive, reef: Reef) -> (bool, f64) {
+    let hurt = false
+    d.until_blow(reef, 6.0)
+    for _i in 0..20 {
+        for e in d.events { if e is .Bite { .. } { hurt = true } }
+        d.fight(reef, DT)
+    }
+    (hurt, d.divers[0].body.vel.length())
+}
+
+test "a blow hurts a diver near it, throws back one farther off, and passes under one above the mud" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (off, y, hurts, throws) in [(1.8f64, 0.8f64, true, true), (3.8, 0.8, false, true), (5.4, 0.8, false, false), (1.8, 2.2, false, false)] {
+        let d = by_the_hammer(reef, .None, off, y)
+        let (hurt, speed) = d.takes_blow(reef)
+        assert hurt == hurts
+        assert (speed > 1.0) == throws
+    }
+}
+
+test "its beat is steady, and quickens once two bolts are out" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = by_the_hammer(reef, .None, 9.0, 2.0)
+    d.until_blow(reef, 6.0)
+    assert (d.until_blow(reef, 6.0) - 4.0).abs() < 0.1
+    d.turn_bolt(0, 0, 0, 1.0)
+    d.until_blow(reef, 6.0)
+    assert (d.until_blow(reef, 6.0) - 4.0).abs() < 0.1
+    d.turn_bolt(0, 1, 0, 1.0)
+    d.until_blow(reef, 6.0)
+    assert (d.until_blow(reef, 6.0) - 3.0).abs() < 0.1
+}
+
+/// A diver who knows the hammer: down to the nearest bolt after each blow, up as the weight climbs, or as
+/// it groans if a buddy has the lever.
+fn Dive.works(d: Dive, i: u64, trusts: bool) -> Stroke {
+    let m = d.hammers[0]
+    let at = d.divers[i].body.at
+    let bolt: u64 = 0
+    for b in 0..BOLTS { if !m.out(b) && (m.out(bolt) || m.bolt_at(b).dist(at) < m.bolt_at(bolt).dist(at)) { bolt = b } }
+    let up = if trusts { m.groaning() } else { m.raised() > 0.2 }
+    let to = m.bolt_at(bolt).plus(P3 { x: 0.0, y: if up { 2.4 } else { 0.6 }, z: 0.0 }).less(at)
+    if !up && d.target(i) is .Bolt { bolt: b, by_hand, .. } { if b == bolt && by_hand { return Stroke { act: true } } }
+    let flat = std.f64.max(1.0, hyp2(to.x, to.z))
+    Stroke { x: to.x / flat, y: std.f64.clamp(to.y * 3.0, -1.0, 1.0), z: to.z / flat }
+}
+
+/// Seconds a lone diver takes to bring it down from full air, or a thousand if they do not.
+fn Dive.wrecks_alone(mut d: Dive, reef: Reef) -> f64 {
+    for n in 0u64..3000 {
+        let s = d.works(0, false)
+        d.step_alone(reef, 0, s)
+        if d.hammers[0].wrecked() { return n.to_f64() * DT }
+        if d.divers[0].down { break }
+    }
+    1000.0
+}
+
+test "a lone diver can wreck it on one breath with any kit or none, whatever the tide is doing" {
+    let reef = Zone.ElkhornSlough.reef()
+    for since in [5.0f64, 40.0, 110.0] {
+        let bare = by_the_hammer(reef, .None, 6.0, 2.4)
+        bare.clock = since
+        let took = bare.wrecks_alone(reef)
+        assert took > 20.0 && took < 60.0
+        for kit in Kit.values() {
+            let d = by_the_hammer(reef, .Some(kit), 6.0, 2.4)
+            d.clock = since
+            assert d.wrecks_alone(reef) < took + 1.0
+        }
+    }
+}
+
+test "two divers bring it down sooner when one holds the weight up by the lever" {
+    let reef = Zone.ElkhornSlough.reef()
+    let lone = by_the_hammer(reef, .None, 6.0, 2.4)
+    let alone = lone.wrecks_alone(reef)
+    let d = by_the_hammer(reef, .None, 6.0, 2.4)
+    d.stands(1, 0.0, 2.8)
+    let took: f64 = 0.0
+    while !d.hammers[0].wrecked() && took < alone {
+        for i in 0u64..2 { d.move_diver(reef, i, if i == 0 { d.works(0, true) } else { Stroke { act: true } }, d.clock) }
+        d.fight(reef, DT)
+        took += DT
+    }
+    assert took < alone * 0.8
+    assert d.divers[1].air > 60.0
+}
+
+test "the lever holds the weight for a beat at most, and the weight always groans before it falls" {
+    let reef = Zone.ElkhornSlough.reef()
+    for lets_go in [false, true] {
+        let d = by_the_hammer(reef, .None, 9.0, 2.0)
+        d.stands(1, 0.0, 2.8)
+        d.divers[1].stroke = Stroke { act: true }
+        assert d.target(1) is .Lever { hammer: 0 }
+        while !(d.hammers[0].weight is .Hang { .. }) { d.fight(reef, DT) }
+        if lets_go { d.divers[1].stroke = Stroke {} }
+        let hung: f64 = 0.0
+        let groaned: f64 = 0.0
+        while d.hammers[0].weight is .Hang { .. } {
+            d.fight(reef, DT)
+            hung += DT
+            if d.hammers[0].groaning() { groaned += DT }
+        }
+        assert if lets_go { hung < 1.0 } else { hung > 3.8 && hung < 4.2 }
+        assert groaned > 0.7
+    }
+    // With nobody below to use it, the lever does nothing.
+    let lone = by_the_hammer(reef, .None, 0.0, 2.8)
+    assert lone.target(0) is .Nothing
+}
+
+test "bolts keep what was done to them after a blow, a rescue and a fresh start" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = by_the_hammer(reef, .None, 1.7, 0.9)
+    for _i in 0..45 { d.step_alone(reef, 0, Stroke { act: true }) }
+    let loose = d.hammers[0].bolts[0]
+    assert loose > 0.2 && loose < 0.9
+    d.divers[0].air = 0.0
+    let again = false
+    for _i in 0..300 {
+        d.step_alone(reef, 0, Stroke {})
+        for e in d.events { if e is .Again { again = true } }
+    }
+    assert again && d.hammers[0].bolts[0] == loose
+}
+
+test "shears halve the work, a ping finds two bolts half loose, and a harpoon works from outside the ring" {
+    let reef = Zone.ElkhornSlough.reef()
+    let done: Vec<f64> = []
+    for kit in [Kit.Medic, Kit.Sonar] {
+        let d = by_the_hammer(reef, .Some(kit), 1.7, 0.9)
+        d.hammers[0].sounded = true
+        for _i in 0..30 { d.step_alone(reef, 0, Stroke { act: true }) }
+        done.push(d.hammers[0].bolts[0])
+    }
+    assert (done[0] - done[1] * 2.0).abs() < 1.0e-6 && done[1] > 0.1
+    let sonar = by_the_hammer(reef, .Some(.Sonar), 9.0, 2.0)
+    for _i in 0..2 {
+        sonar.divers[0].reload = 0.0
+        sonar.tap_key(reef, 0)
+        let half: u64 = 0
+        for b in sonar.hammers[0].bolts { if b == 0.5 { half += 1 } }
+        assert half == 2 && sonar.hammers[0].sounded
+    }
+    let bolts = by_the_hammer(reef, .Some(.Harpoon), 7.0, 1.0)
+    bolts.tap_key(reef, 0)
+    assert bolts.hammers[0].bolts[0] == 0.5
+    bolts.tap_key(reef, 0)
+    assert bolts.hammers[0].bolts[0] == 0.5
+    let (hurt, speed) = bolts.takes_blow(reef)
+    assert !hurt && speed < 1.0
+}
+
+test "a blow breaks a song begun near it, and neither a far hammer nor a wreck does" {
+    let trial = Zone.Trial.reef()
+    for (off, wrecked, breaks) in [(14.0f64, false, true), (18.0, false, false), (14.0, true, false)] {
+        let d = Dive.new(trial, Log.new())
+        let home = d.beasts[0].home
+        d.hammers.push(Hammer { foot: P3 { x: home.x + off, ..home }, weight: if wrecked { .Down } else { .Rest { left: 0.5 } } })
+        d.divers[0].here = true
+        d.divers[0].body.at = home.plus(P3 { x: 0.0, y: 1.0, z: 2.0 })
+        d.beasts[0].cooldown = 60.0
+        d.answer(0, 0, d.beasts[0].notes()[0].beat)
+        assert d.beasts[0].song.answered == 1
+        let broken = false
+        for _i in 0..50 {
+            d.fight(trial, DT)
+            for e in d.events { if e is .SongBroken { beast: 0 } { broken = true } }
+        }
+        assert broken == breaks
+        assert (d.beasts[0].song.answered == 0) == breaks
+        if breaks { assert d.beasts[0].meter == 0.0 }
+    }
+}
+
+/// Where the haul has `item` lying.
+fn Dive.lies(d: Dive, item: Item) -> Option<P3> {
+    for l in d.haul { if l.thing is .Find { item: it } { if it == item && l.lot == Lot.Lying { return .Some(l.at) } } }
+    .None
+}
+
+test "its wreck leaves a plate, a core and gear on the mud, and the plate only once ever" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = by_the_hammer(reef, .None, 1.7, 0.9)
+    assert d.lies(.HammerPlate).is_none()
+    for b in 0..BOLTS { d.turn_bolt(0, b, 0, 1.0) }
+    for _i in 0..90 { d.fight(reef, DT) }
+    let gear: u64 = 0
+    for l in d.haul {
+        if l.lot != Lot.Lying || l.from != .Some(d.hammer_mark(0)) { continue }
+        assert l.at.dist(d.hammers[0].foot) < 3.5 && l.at.y < d.hammers[0].foot.y + 0.4
+        if l.thing is .Gear { .. } { gear += 1 }
+    }
+    assert gear == 1 && d.lies(.HammerPlate).is_some() && d.lies(.RidgeCore).is_some()
+    assert d.until_blow(reef, 6.0) == 6.0
+    d.log.finds.push(Find { item: .HammerPlate, by: [], trip: 1 })
+    d.divers[0].aboard = true
+    d.choose(reef, 0, .Evening)
+    assert !d.hammers[0].wrecked() && d.hammers[0].gone() == 0
+    for b in 0..BOLTS { d.turn_bolt(0, b, 0, 1.0) }
+    for _i in 0..90 { d.fight(reef, DT) }
+    assert d.lies(.HammerPlate).is_none() && d.lies(.RidgeCore).is_some()
+}
+
+test "a hammer waits as it was left while the party is in another zone" {
+    let slough = Zone.ElkhornSlough.reef()
+    let trial = Zone.Trial.reef()
+    let d = by_the_hammer(slough, .None, 1.7, 0.9)
+    d.turn_bolt(0, 2, 0, 0.7)
+    d.travel(trial)
+    assert d.hammers.len() == 0
+    d.travel(slough)
+    assert d.hammers.len() == 1 && d.hammers[0].bolts[2] == 0.7
+}
+
+test "a browser reads the hammer as the server has it" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = by_the_hammer(reef, .None, 9.0, 2.0)
+    d.hammers[0] = Hammer { weight: .Hang { left: 1.5 }, bolts: [0.25, 1.0, 0.0, 0.5], since: 4.0, sounded: true, ..d.hammers[0] }
+    d.events.push(Event.BoltOut { hammer: 0, bolt: 1, by: 1 })
+    let seen = Dive.new(reef, Log.new())
+    assert seen.read(d.write(0, 1, false)).is_some()
+    let m = seen.hammers[0]
+    assert m.weight is .Hang { left } && left == 1.5
+    assert m.bolts == [0.25, 1.0, 0.0, 0.5] && m.since == 4.0 && m.sounded
+    assert seen.events[seen.events.len() - 1] is .BoltOut { hammer: 0, bolt: 1, by: 1 }
+}

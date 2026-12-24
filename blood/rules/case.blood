@@ -119,6 +119,20 @@ fn kirby_clue() -> Facts {
     }
 }
 
+/// What the wrecked hammer leaves.
+fn plate_clue() -> Facts {
+    Facts {
+        latin: "Mild steel, stamped", name: "Steel plate, half a mark", rank: .Evidence
+        note: "A steel plate off the machine in the mud. Half a maker’s mark is stamped on it."
+    }
+}
+fn ridge_clue() -> Facts {
+    Facts {
+        latin: "Fine silt, 12 cm core", name: "Silt core, the Mudflats", rank: .Sample
+        note: "Fine silt from beside the machine. It lies in even ridges, a finger apart."
+    }
+}
+
 /// Every question, in the order they stand on their pages. To add one, give it a line here, its page and
 /// its puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
 @derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite, Machine }

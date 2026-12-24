@@ -111,6 +111,13 @@ fn Pen.event(mut p: Pen, e: Event) {
         .Glanced { by } => [33, by, 0, 0]
         .Shocked => [34, 0, 0, 0]
         .Opened { by } => [35, by, 0, 0]
+        .Hammered { hammer } => [40, 0, hammer, 0]
+        .Caught { hammer, by } => [41, by, hammer, 0]
+        .Knocked { hammer, bolt, by } => [42, by, hammer, bolt]
+        .BoltOut { hammer, bolt, by } => [43, by, hammer, bolt]
+        .Toppled { hammer, by } => [44, by, hammer, 0]
+        .BoltsFound { hammer, by } => [45, by, hammer, 0]
+        .SongBroken { beast } => [46, 0, beast, 0]
     }
     for x in row { p.byte(x.to_u8()) }
 }
@@ -202,6 +209,7 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
     p.byte(d.beasts.len().to_u8())
     for b in d.beasts { p.beast(b) }
     d.drone.write(mut p)
+    for m in d.hammers { m.write(mut p) }
     p.byte(d.line.to_u8())
     p.num(d.gate.open)
     p.num(d.tide.began)
@@ -269,6 +277,7 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
     if r.u8()?.to_u64() != d.beasts.len() { return .None }
     for b in mut d.beasts { read_beast(mut r, mut b)? }
     d.drone = read_drone(mut r)?
+    for m in mut d.hammers { read_hammer(mut r, mut m)? }
     d.line = r.u8()?.to_u64()
     d.gate.open = read_num(mut r)?
     d.tide.began = read_num(mut r)?
@@ -309,6 +318,13 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 33 { Event.Glanced { by: who } }
             else if kind == 34 { Event.Shocked }
             else if kind == 35 { Event.Opened { by: who } }
+            else if kind == 40 { Event.Hammered { hammer: beast } }
+            else if kind == 41 { Event.Caught { hammer: beast, by: who } }
+            else if kind == 42 { Event.Knocked { hammer: beast, bolt: note, by: who } }
+            else if kind == 43 { Event.BoltOut { hammer: beast, bolt: note, by: who } }
+            else if kind == 44 { Event.Toppled { hammer: beast, by: who } }
+            else if kind == 45 { Event.BoltsFound { hammer: beast, by: who } }
+            else if kind == 46 { Event.SongBroken { beast } }
             else { Event.Again })
     }
     let shelf = if r.u8()? == 1 { Option<Shelf>.Some(read_shelf(mut r)?) } else { Option<Shelf>.None }

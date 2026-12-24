@@ -368,13 +368,14 @@ const FREED: f64 = 1.2
 /// Whether this is one of the tide's places in the haul.
 fn Loot.of_tide(l: Loot) -> bool { l.thing is .Gear { .. } && l.from.is_none() }
 
-/// Keeps a place in the haul for each piece the tide has out, then one for each animal's and any drone's. `left` is
+/// Keeps a place in the haul for each piece the tide has out, then one for each animal's and each machine's. `left` is
 /// what the tide had out before.
 fn Dive.lay_gear(mut d: Dive, left: [Loot]) {
     let none = Loot { thing: .Gear { piece: Piece {} }, lot: .Away, at: P3.ZERO, home: P3.ZERO }
     for i in 0..TIDE_PIECES { d.haul.push(if i < left.len() { left[i] } else { none }) }
     for i in 0..d.beasts.len() { if d.beasts[i].leaves().len() > 0 { d.haul.push(Loot { from: .Some(i), ..none }) } }
     if d.drone.here { d.haul.push(Loot { from: .Some(d.beasts.len()), ..none }) }
+    for h in 0..d.hammers.len() { d.haul.push(Loot { from: .Some(d.hammer_mark(h)), ..none }) }
 }
 
 /// The better finds of the luckier diver.

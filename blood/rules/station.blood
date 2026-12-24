@@ -135,6 +135,7 @@ fn Dive.renew(mut d: Dive, reef: Reef) -> Option<Refusal> {
     if d.evening_waits() is .Some(why) { return .Some(why) }
     for b in mut d.beasts { b = b.anew() }
     d.drone = d.place.drone(0)
+    d.hammers = d.place.hammers_at(reef)
     for i in 0u64..2 { d.divers[i].kept = false }
     d.gate = d.place.gate()
     d.tide = d.place.water_turns()
