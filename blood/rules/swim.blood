@@ -19,9 +19,10 @@ const TURN_RESPONSE: f64 = 8.0
 const SWAY: f64 = 0.2
 /// How fast a grip stops a diver.
 const GRIP_RESPONSE: f64 = 10.0
-/// A grip draws a diver in to this far from what they hold, or back off the top of it, at this many
-/// metres a second.
+/// A grip draws a diver in to this far from what they hold, by this share of the way left each second, or
+/// back off the top of it, at this many metres a second.
 const ARM: f64 = 1.0
+const PULL_IN: f64 = 3.0
 const DRAW_IN: f64 = 0.5
 /// How far in front of a diver what they hold should be, so that they face it.
 const CLEAR: f64 = 0.4
@@ -189,7 +190,7 @@ fn cling(reef: Reef, mut s: Body, hold: P3, clock: f64, dt: f64) {
     if flat > 0.25 { s.yaw = wrap_angle(s.yaw + wrap_angle(std.f64.atan2(to.x, to.z) - s.yaw) * ease(TURN_RESPONSE, dt)) }
     let goal = swell(s.at, clock).times(SWAY)
     let ahead = P3 { x: std.f64.sin(s.yaw), y: 0.0, z: std.f64.cos(s.yaw) }
-    if to.length() > ARM { goal = goal.plus(to.unit().times(DRAW_IN)) }
+    if to.length() > ARM { goal = goal.plus(to.unit().times(std.f64.max(DRAW_IN, (to.length() - ARM) * PULL_IN))) }
     // On top of it, they back off until it is in front of them.
     else if to.dot(ahead) < CLEAR { goal = goal.less(ahead.times(DRAW_IN)) }
     // Caught at once if they were gliding off, or they would be out of reach before they slowed.

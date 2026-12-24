@@ -237,6 +237,8 @@ test "fine gear left lying is not lost to a later drone's plainer piece" {
         let d = alone_by_the_drone(reef, .Medic)
         d.chance = Rng.new(seed)
         d.wreck_drone(reef)
+        // They leave it there, and meet the next one somewhere else.
+        d.divers[0].body.at = d.divers[0].body.at.plus(P3 { x: 0.0, y: 0.0, z: 8.0 })
         d.drone = d.place.drone(1)
         d.wreck_drone(reef)
         let .Some(p) = d.salvage() else {

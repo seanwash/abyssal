@@ -75,6 +75,9 @@ pub fn Pose.frame(p: Pose, b: rules.Body) -> Frame { Frame.new(to_v3(b.at), p.ya
 pub const MOUTH: math.Vec3 = math.Vec3 { x: 0.0, y: -0.03, z: 0.80 }
 pub const LAMP: math.Vec3 = math.Vec3 { x: 0.0, y: 0.25, z: 0.76 }
 
+/// Where the reaching hand is.
+pub const HAND: math.Vec3 = math.Vec3 { x: -0.12, y: -0.03, z: 0.98 }
+
 pub fn Mesh.diver(mut m: Mesh, f: Frame, pose: Pose, suit: u64, hurt: f32) {
     let flash = v3(1.0, 0.25, 0.1).scale(hurt)
     let neoprene = Skin { color: rgb(0x20262a), glow: flash }
