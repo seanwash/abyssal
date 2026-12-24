@@ -60,6 +60,12 @@ fn slough_place() -> Place {
         ]
         patrol: []
         hammers: [Footing { at: HAMMER, leaves: [.HammerPlate, .RidgeCore] }]
+        // One by the channel's second bend and two at Seal Bend. None near the flats, where the bat ray is.
+        seals: [
+            Haunt { bank: uv(131.0, 18.2), waters: [(uv(134.0, 10.0), -2.6), (uv(120.0, 7.0), -3.4), (uv(107.0, -2.0), -2.8), (uv(122.0, 6.0), -1.8)] },
+            Haunt { bank: uv(-50.0, 74.0), waters: [(uv(-46.0, 66.0), -1.8), (uv(-36.0, 58.0), -2.6), (uv(-52.0, 57.0), -3.0), (uv(-62.0, 65.0), -1.8)] },
+            Haunt { bank: uv(-54.5, 74.0), waters: [(uv(-56.0, 67.0), -1.6), (uv(-68.0, 61.0), -2.6), (uv(-48.0, 60.0), -2.2)] },
+        ]
         tidal: true
     }
 }

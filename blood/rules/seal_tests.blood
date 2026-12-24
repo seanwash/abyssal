@@ -1,0 +1,114 @@
+/// What the harbor seals promise the divers.
+namespace rules
+
+/// What a diver saw of the seals: how many came to look at them, how near any came, and the most seconds one stayed.
+@derive(Copy) struct Seen { visits: u64 = 0, near: f64 = 1.0e9, stayed: f64 = 0.0 }
+
+/// Watches the seals for `seconds` with diver 0 swimming to and fro between `path`'s places, `y` high.
+fn Dive.watch_seals(mut d: Dive, reef: Reef, path: [Uv], y: f64, seconds: f64) -> Seen {
+    let seen = Seen {}
+    let next: u64 = 0
+    let with: f64 = 0.0
+    for _i in 0..(seconds / DT).to_u64() {
+        let at = d.map_of(0)
+        if hyp2(path[next].u - at.u, path[next].v - at.v) < 1.5 { next = (next + 1) % path.len() }
+        d.divers[0].air = AIR_MAX
+        d.tick(reef, [d.steers_for(0, path[next], y), Stroke {}])
+        let looks = false
+        for s in d.seals {
+            seen.near = std.f64.min(seen.near, s.body.at.dist(d.divers[0].body.at))
+            looks = looks || s.doing is .Looks { .. }
+        }
+        if looks && with == 0.0 { seen.visits += 1 }
+        with = if looks { with + DT } else { 0.0 }
+        seen.stayed = std.f64.max(seen.stayed, with)
+    }
+    seen
+}
+
+test "in any tide a seal comes to look at a diver in the channel, keeps off them, and leaves for good" {
+    let reef = Zone.ElkhornSlough.reef()
+    for since in [0.0f64, 30.0, 85.0, 105.0] {
+        let d = in_slough(reef, since, uv(150.0, 4.0), -4.5)
+        let seen = d.watch_seals(reef, [uv(134.0, 9.0), uv(118.0, 6.0)], -4.5, 70.0)
+        assert seen.visits == 1
+        assert seen.near > 1.6
+        assert seen.stayed > 3.0 && seen.stayed < 10.0
+    }
+}
+
+test "no seal at Seal Bend brushes against a diver who swims to and fro among them, in any tide" {
+    let reef = Zone.ElkhornSlough.reef()
+    for since in [0.0f64, 28.0, 60.0, 106.0] {
+        let d = in_slough(reef, since, uv(-30.0, 50.0), -3.8)
+        let seen = d.watch_seals(reef, [uv(-46.0, 60.0), uv(-60.0, 63.0), uv(-74.0, 62.0), uv(-32.0, 55.0)], -3.4, 90.0)
+        assert seen.near > 1.6
+    }
+}
+
+test "a diver who swims at a seal sends it off at once" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = in_slough(reef, 0.0, uv(128.0, 8.0), -4.0)
+    let met = false
+    let with: f64 = 0.0
+    for _i in 0..900 {
+        d.divers[0].air = AIR_MAX
+        let s = d.seals[0]
+        let looks = s.doing is .Looks { .. }
+        let to = to_map(s.body.at.x, s.body.at.z)
+        d.tick(reef, [if looks { d.steers_for(0, to, s.body.at.y) } else { Stroke {} }, Stroke {}])
+        if looks {
+            met = true
+            with += DT
+        }
+    }
+    assert met && with < 4.0
+    assert d.seals[0].after().is_none()
+}
+
+test "two divers at Seal Bend each get a seal, and no seal goes near the bat ray's flats" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = in_slough(reef, 30.0, uv(-46.0, 60.0), -3.5)
+    d.divers[1] = Diver { here: true, body: Body { at: uv(-58.0, 62.0).at_height(-3.5), ..d.divers[0].body } }
+    let looked = [false, false]
+    let at_once = false
+    for _i in 0..(TIDE_TURN / DT).to_u64() {
+        for k in 0u64..2 { d.divers[k].air = AIR_MAX }
+        d.tick(reef, [Stroke {}, Stroke {}])
+        for k in 0u64..2 { if d.seals.any({ s => s.doing is .Looks { who, .. } && who == k }) { looked[k] = true } }
+        at_once = at_once || d.seals[1].after().is_some() && d.seals[1].after() == d.seals[2].after()
+        for s in d.seals { for pit in PITS { assert hyp2(to_map(s.body.at.x, s.body.at.z).u - pit.at.u, to_map(s.body.at.x, s.body.at.z).v - pit.at.v) > 30.0 } }
+    }
+    assert looked[0] && looked[1] && !at_once
+}
+
+test "a seal lies up while the water is low, fishes while it is high, and minds nobody who is out of air" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = in_slough(reef, 0.0, uv(54.0, 6.0), -4.0)
+    for _i in 0..(100.0 / DT).to_u64() { d.tick(reef, [Stroke {}, Stroke {}]) }
+    assert d.seals.all({ s => s.ashore() })
+    for _i in 0..(30.0 / DT).to_u64() { d.tick(reef, [Stroke {}, Stroke {}]) }
+    assert !d.seals.any({ s => s.ashore() })
+    let down = in_slough(reef, 30.0, uv(128.0, 8.0), -4.0)
+    down.divers[1] = Diver { here: true, down: true, body: down.divers[0].body }
+    for _i in 0..(20.0 / DT).to_u64() {
+        down.divers[0].air = AIR_MAX
+        down.tick(reef, [Stroke {}, Stroke {}])
+        assert down.seals[0].ashore()
+    }
+}
+
+test "both divers are told of the same seal" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = in_slough(reef, 30.0, uv(128.0, 8.0), -4.0)
+    for _i in 0..240 { d.tick(reef, [Stroke {}, Stroke {}]) }
+    assert d.seals[0].after() == .Some(0)
+    for seat in 0u64..2 {
+        let far = Dive.new(reef, Log.new())
+        assert far.read(d.write(seat, 0, false)).is_some()
+        for i in 0..d.seals.len() {
+            assert far.seals[i].body.at.dist(d.seals[i].body.at) < 0.001 && far.seals[i].after() == d.seals[i].after()
+            assert far.seals[i].ashore() == d.seals[i].ashore()
+        }
+    }
+}
