@@ -1,5 +1,5 @@
-/// The drone's body, sounds and words. It is a riveted brass hull between two ducted rotors, with a red
-/// lens and two curved plates that close over its nose. Shut plates are dark, tarnished bronze. Open
+/// The drone's body, sounds and words. It is a hull of old cast bronze, hooped and bolted with iron, between
+/// two ducted rotors, with a caged red lens and two curved plates that close over its nose. Shut plates are dark and green with age. Open
 /// ones swing wide of works that shine amber, so a glance tells when it can be hurt. Before a shock the water round it
 /// shows how far the shock will reach, and a second ring runs out to meet that one as the charge fills.
 /// Its rules are in `rules/drone.blood`.
@@ -169,45 +169,67 @@ fn Mesh.bolt(mut m: Mesh, mut rng: rules.Rng, a: math.Vec3, b: math.Vec3, thick:
 
 /// Adds its body, its charge and whatever it has thrown off to the frame's flesh.
 fn Mesh.machine(mut m: Mesh, mut k: Machine, d: rules.Drone) {
+    m.near = true
     let f = k.body
     let live = 1.0 - k.dead
     let flash = v3(1.6, 1.3, 0.8).scale(k.hit).add(VOLTS.scale(k.charge * k.charge * 0.55 * live))
-    let brass = Skin { color: rgb(0xb88f42).lerp(rgb(0x3e3426), k.dead), glow: rgb(0xb88f42).scale(0.10 * live).add(flash), mottle: 0.45 }
-    let iron = Skin { color: rgb(0x34383a), glow: flash.scale(0.6), mottle: 0.3 }
+    let brass = Skin { color: rgb(0xa87c38).lerp(rgb(0x3e3426), k.dead), glow: v3(0.020, 0.014, 0.006).scale(live).add(flash), mottle: 0.22, stuff: BRONZE }
+    let iron = Skin { glow: flash.scale(0.6), ..steel(0x34383a, 0.0) }
 
     m.tube([
         rib(f.out(v3(0.0, 0.0, -0.78)), 0.03, 0.03), rib(f.out(v3(0.0, 0.0, -0.70)), 0.10, 0.10), rib(f.out(v3(0.0, 0.0, -0.46)), 0.25, 0.25),
         rib(f.out(v3(0.0, 0.0, -0.30)), 0.31, 0.31), rib(f.out(v3(0.0, 0.0, 0.22)), 0.31, 0.31), rib(f.out(v3(0.0, 0.0, 0.34)), 0.27, 0.27), rib(f.out(v3(0.0, 0.0, 0.38)), 0.10, 0.10),
     ], f.up, brass)
+    // Hoops shrunk on over its seams, each bolted down, with straps along the hull between them.
+    let axis = Frame { at: f.at, side: f.side, up: f.ahead, ahead: f.up.scale(-1.0) }
     for z in [-0.32f32, -0.06, 0.20] {
-        m.tube([rib(f.out(v3(0.0, 0.0, z - 0.035)), 0.31, 0.31), rib(f.out(v3(0.0, 0.0, z - 0.03)), 0.335, 0.335), rib(f.out(v3(0.0, 0.0, z + 0.03)), 0.335, 0.335), rib(f.out(v3(0.0, 0.0, z + 0.035)), 0.31, 0.31)], f.up, iron)
-        for i in 0..5 {
-            let (s, c) = std.f32.sin_cos((i.to_f32() - 2.0) * 0.62)
-            m.lump(f, v3(s * 0.335, c * 0.335, z), v3(0.022, 0.022, 0.022), brass)
+        m.turned(axis, [(z - 0.034, 0.300), (z - 0.034, 0.330), (z - 0.026, 0.340), (z + 0.026, 0.340), (z + 0.034, 0.330), (z + 0.034, 0.300)], 28, iron)
+        for i in 0..8 {
+            let (s, c) = std.f32.sin_cos((i.to_f32() + 0.5) * 0.7853982)
+            let out = f.turn(v3(s, c, 0.0))
+            m.turned(Frame { at: f.out(v3(s * 0.336, c * 0.336, z)), side: f.ahead, up: out, ahead: f.ahead.cross(out) }, [(0.0, 0.024), (0.018, 0.024), (0.022, 0.016), (0.022, 0.0)], 6, iron)
         }
+    }
+    for i in 0..4 {
+        let (s, c) = std.f32.sin_cos((i.to_f32() + 0.5) * 1.5707963)
+        m.slab(Frame { at: f.out(v3(s * 0.312, c * 0.312, -0.06)), side: f.turn(v3(c, -s, 0.0)), up: f.turn(v3(s, c, 0.0)), ahead: f.ahead }, v3(0.030, 0.012, 0.26), iron)
+    }
+    // Its tail cone ends in a boss with four vanes.
+    m.turned(axis, [(-0.80, 0.0), (-0.80, 0.055), (-0.74, 0.085), (-0.70, 0.085), (-0.69, 0.10)], 16, iron)
+    for i in 0..4 {
+        let (s, c) = std.f32.sin_cos((i.to_f32() + 0.5) * 1.5707963)
+        m.slab(Frame { at: f.out(v3(s * 0.215, c * 0.215, -0.60)), side: f.turn(v3(c, -s, 0.0)), up: f.turn(v3(s, c, 0.0)), ahead: f.ahead }, v3(0.008, 0.075, 0.095), brass)
     }
     // A lamp on its back for each section of the hull still whole.
     for i in 0..rules.SECTIONS {
         let whole = d.hull.ceil() > i.to_f64()
         let lit = if whole { v3(1.5, 0.85, 0.25) } else { math.Vec3.ZERO }
-        m.lump(f, v3(0.0, 0.33, 0.07 - i.to_f32() * 0.26), v3(0.05, 0.045, 0.05), Skin { color: rgb(if whole { 0xffc860 } else { 0x15110c }), glow: lit })
+        let seat = f.out(v3(0.0, 0.318, 0.07 - i.to_f32() * 0.26))
+        m.turned(Frame { at: seat, ..f }, [(0.0, 0.066), (0.022, 0.066), (0.030, 0.052), (0.030, 0.040)], 14, iron)
+        m.lump(Frame { at: seat, ..f }, v3(0.0, 0.026, 0.0), v3(0.043, 0.036, 0.043), Skin { color: rgb(if whole { 0xffc860 } else { 0x15110c }), glow: lit, stuff: if whole { 0.0 } else { WET } })
     }
 
     // The works behind its plates, dark red until they are open.
     let beat = 0.8 + std.f32.sin(k.clock * 11.0) * 0.2
     let works = EMBER.scale((k.gape * 2.2 * beat + 0.12) * live)
     let core = 0.21 + 0.08 * k.gape * live
-    m.lump(f, v3(0.0, 0.0, 0.40), v3(core, core, 0.17), Skin { color: rgb(0x8a3c14), glow: works })
+    m.lump(f, v3(0.0, 0.0, 0.40), v3(core, core, 0.17), Skin { color: rgb(0x8a3c14).lerp(rgb(0x120c08), k.dead), glow: works })
     for i in 0..3 {
         let (s, c) = std.f32.sin_cos(i.to_f32() * 2.0944 + k.clock * 2.0 * live)
-        m.lump(f, v3(s * core * 0.65, c * core * 0.65, 0.51), v3(0.06, 0.06, 0.05), Skin { color: rgb(0xffb050), glow: works.scale(1.2) })
+        m.lump(f, v3(s * core * 0.65, c * core * 0.65, 0.51), v3(0.06, 0.06, 0.05), Skin { color: rgb(0xffb050).lerp(rgb(0x1c1610), k.dead), glow: works.scale(1.2) })
     }
     let alert: f32 = if d.wrecked() { 0.0 } else if d.roused() { 2.2 + std.f32.sin(k.clock * 14.0) * 0.6 } else { 1.0 }
-    m.lump(f, v3(0.0, 0.02, 0.68), v3(0.075, 0.075, 0.05), Skin { color: rgb(0xff4a28), glow: v3(2.4, 0.35, 0.16).scale(alert) })
-    m.tube([rib(f.out(v3(0.0, 0.02, 0.45)), 0.05, 0.05), rib(f.out(v3(0.0, 0.02, 0.66)), 0.085, 0.085)], f.up, iron)
+    m.lump(f, v3(0.0, 0.02, 0.68), v3(0.075, 0.075, 0.05), Skin { color: rgb(0xff4a28).lerp(rgb(0x1c0806), k.dead), glow: v3(2.4, 0.35, 0.16).scale(alert) })
+    let snout = Frame { at: f.out(v3(0.0, 0.02, 0.0)), ..axis }
+    m.turned(snout, [(0.45, 0.050), (0.60, 0.062), (0.62, 0.094), (0.675, 0.098), (0.69, 0.080)], 18, iron)
+    // Bars over the lens.
+    for i in 0..2 {
+        let (s, c) = std.f32.sin_cos(0.7853982 + i.to_f32() * 1.5707963)
+        m.tube([rib(snout.out(v3(s * 0.090, 0.66, c * 0.090)), 0.008, 0.008), rib(snout.out(v3(s * 0.055, 0.735, c * 0.055)), 0.008, 0.008), rib(snout.out(v3(0.0, 0.750, 0.0)), 0.008, 0.008), rib(snout.out(v3(-s * 0.055, 0.735, -c * 0.055)), 0.008, 0.008), rib(snout.out(v3(-s * 0.090, 0.66, -c * 0.090)), 0.008, 0.008)], f.up, iron)
+    }
 
     // Each plate curves from its hinge round to the nose, and swings out and back about the hinge.
-    let plate = Skin { color: rgb(0x4e4636).lerp(rgb(0xd0a552), k.gape * live), glow: rgb(0xd0a552).scale(0.02 + 0.2 * k.gape * live).add(flash), mottle: 0.5 }
+    let plate = Skin { color: rgb(0x4e4636).lerp(rgb(0xd0a552), k.gape * live), glow: rgb(0xd0a552).scale(0.004 + 0.12 * k.gape * live).add(flash), mottle: 0.10 + 0.55 * k.gape * live, stuff: BRONZE }
     let swing = k.gape * 1.75 + k.dead * 0.7
     let (ss, sc) = std.f32.sin_cos(swing)
     for side in [-1.0f32, 1.0] {
@@ -241,8 +263,9 @@ fn Mesh.machine(mut m: Mesh, mut k: Machine, d: rules.Drone) {
     // Its cables, which a wreck lets hang.
     for side in [-1.0f32, 1.0] {
         let end = f.out(v3(side * 0.10, -0.25, -0.75)).add(v3(0.0, -0.35 - k.dead * 0.25, 0.0))
-        m.tube([rib(f.out(v3(side * 0.08, -0.26, -0.1)), 0.02, 0.02), rib(f.out(v3(side * 0.13, -0.36, -0.42)), 0.02, 0.02), rib(end, 0.016, 0.016)], f.side, Skin.plain(0x16181a))
+        m.tube([rib(f.out(v3(side * 0.08, -0.26, -0.1)), 0.02, 0.02), rib(f.out(v3(side * 0.13, -0.36, -0.42)), 0.02, 0.02), rib(end, 0.016, 0.016)], f.side, Skin { color: rgb(0x0e0f10), glow: math.Vec3.ZERO, stuff: WET })
     }
+    m.near = false
     m.volts(mut k, d)
     for x in k.flecks {
         let size = 0.022 * std.f32.min(x.left * 4.0, 1.0)
