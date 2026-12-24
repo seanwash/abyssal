@@ -338,6 +338,7 @@ fn Dive.carries(d: Dive, me: u64, b: Beast) -> bool {
         .Lingcod(_) => true
         .Sealion(_) => true
         .Octopus(_) => true
+        .Ray(_) => true
     }
 }
 

@@ -55,6 +55,21 @@ fn Mesh.slug(mut m: Mesh, f: Frame, wide: f32, long: f32, skin: Skin) {
     ], f.up, skin)
 }
 
+/// A recorder in a clear tube with two bands of `band`, its float line coiled by it and a red lamp still lit.
+fn Mesh.recorder(mut m: Mesh, f: Frame, band: u32, tint: u32, lit: f32) {
+    let shell = Skin { color: rgb(0x2a3238), glow: rgb(0x6090a8).scale(0.10 + lit * 0.5) }
+    m.tube([rib(f.out(v3(-0.24, 0.10, 0.0)), 0.03, 0.03), rib(f.out(v3(-0.22, 0.10, 0.0)), 0.09, 0.09), rib(f.out(v3(0.12, 0.10, 0.0)), 0.09, 0.09), rib(f.out(v3(0.14, 0.10, 0.0)), 0.05, 0.05), rib(f.out(v3(0.27, 0.10, 0.0)), 0.045, 0.045), rib(f.out(v3(0.30, 0.10, 0.0)), 0.0, 0.0)], f.up, shell)
+    for x in [-0.17f32, 0.07] { m.tube([rib(f.out(v3(x - 0.02, 0.10, 0.0)), 0.098, 0.098), rib(f.out(v3(x + 0.02, 0.10, 0.0)), 0.098, 0.098)], f.up, shiny(band, tint, lit)) }
+    m.lump(f, v3(-0.05, 0.19, 0.0), v3(0.022, 0.018, 0.022), Skin { color: rgb(0xff5040), glow: v3(1.6, 0.25, 0.15) })
+    let line: Vec<Rib> = []
+    for i in 0..26 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 0.62)
+        let r = 0.15 - i.to_f32() * 0.003
+        line.push(rib(f.out(v3(-0.10 + s * r, 0.03 + i.to_f32() * 0.0016, 0.22 + c * r)), 0.012, 0.012))
+    }
+    m.tube(line, f.up, shiny(0xd8c890, 0xfff0c0, lit * 0.6))
+}
+
 fn Mesh.look(mut m: Mesh, item: rules.Item, f: Frame, lit: f32) {
     match item {
         .UrchinTest => {
@@ -149,6 +164,7 @@ fn Mesh.look(mut m: Mesh, item: rules.Item, f: Frame, lit: f32) {
         .LingcodSwab => m.vial(f, 0xc8c0a0, lit)
         .CabezonSwab => m.vial(f, 0xa8b888, lit)
         .SealionSwab => m.vial(f, 0xe0b8a8, lit)
+        .BatRaySwab => m.vial(f, 0xb0a88c, lit)
         .SardineTin => {
             m.block(Frame { at: f.out(v3(0.0, 0.07, 0.0)), ..f }, v3(0.25, 0.06, 0.17), shiny(0xa8aca4, 0xd8f0f0, lit * 0.8))
             m.block(Frame { at: f.out(v3(0.0, 0.135, 0.0)), ..f }, v3(0.21, 0.006, 0.13), shiny(0xb8482c, 0xff9060, lit))
@@ -165,20 +181,8 @@ fn Mesh.look(mut m: Mesh, item: rules.Item, f: Frame, lit: f32) {
             for i in 0..9 { m.tube([rib(f.out(v3(-0.225 + i.to_f32() * 0.05, 0.09, 0.0)), 0.09, 0.09), rib(f.out(v3(-0.20 + i.to_f32() * 0.05, 0.09, 0.0)), 0.09, 0.09)], f.up, shiny(0x5c5442, 0xc0b890, lit * 0.5)) }
             for x in [-0.28f32, 0.28] { m.lump(f, v3(x, 0.09, 0.0), v3(0.035, 0.10, 0.10), shiny(0xb38a3c, 0xffe0a0, lit)) }
         }
-        .ShudderRecording => {
-            // A recorder in a clear tube, its float line coiled by it and a red lamp still lit.
-            let shell = Skin { color: rgb(0x2a3238), glow: rgb(0x6090a8).scale(0.10 + lit * 0.5) }
-            m.tube([rib(f.out(v3(-0.24, 0.10, 0.0)), 0.03, 0.03), rib(f.out(v3(-0.22, 0.10, 0.0)), 0.09, 0.09), rib(f.out(v3(0.12, 0.10, 0.0)), 0.09, 0.09), rib(f.out(v3(0.14, 0.10, 0.0)), 0.05, 0.05), rib(f.out(v3(0.27, 0.10, 0.0)), 0.045, 0.045), rib(f.out(v3(0.30, 0.10, 0.0)), 0.0, 0.0)], f.up, shell)
-            for x in [-0.17f32, 0.07] { m.tube([rib(f.out(v3(x - 0.02, 0.10, 0.0)), 0.098, 0.098), rib(f.out(v3(x + 0.02, 0.10, 0.0)), 0.098, 0.098)], f.up, shiny(0xe8c040, 0xffe080, lit)) }
-            m.lump(f, v3(-0.05, 0.19, 0.0), v3(0.022, 0.018, 0.022), Skin { color: rgb(0xff5040), glow: v3(1.6, 0.25, 0.15) })
-            let line: Vec<Rib> = []
-            for i in 0..26 {
-                let (s, c) = std.f32.sin_cos(i.to_f32() * 0.62)
-                let r = 0.15 - i.to_f32() * 0.003
-                line.push(rib(f.out(v3(-0.10 + s * r, 0.03 + i.to_f32() * 0.0016, 0.22 + c * r)), 0.012, 0.012))
-            }
-            m.tube(line, f.up, shiny(0xd8c890, 0xfff0c0, lit * 0.6))
-        }
+        .ShudderRecording => m.recorder(f, 0xe8c040, 0xffe080, lit)
+        .HeartbeatRecording => m.recorder(f, 0x4fb8a8, 0xa0ffe8, lit)
         .BrokenSensor => {
             let steel = shiny(0x8c969a, 0xc8e0f0, lit * 0.8)
             // A squat drum with its lid stove in, a brass plate on it, and a cable torn off short.

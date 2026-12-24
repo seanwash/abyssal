@@ -80,7 +80,7 @@ fn slough_bed(p: Uv) -> f64 {
     h + (1.6 - h) * wall * smooth(TUNNEL_HALF + 0.4, TUNNEL_HALF + 0.9, off) * smooth(WALL_HALF, WALL_HALF - 6.0, off)
 }
 
-fn slough_animals(_reef: Reef) -> Vec<Beast> { [] }
+fn slough_animals(reef: Reef) -> Vec<Beast> { [batray(reef.floor_at(PITS[3].at))] }
 
 fn slough_reef() -> Reef {
     let mounds: Vec<Mound> = [mound(shape(50.0, 0.0, 400.0, 400.0), 0.0, .Mud)]

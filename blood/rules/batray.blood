@@ -1,0 +1,576 @@
+/// The bat ray of the mudflats, shaken ill and afraid of whatever swims at her. She glides from one
+/// feeding pit to the next, and every other animal's rule is turned round: go to her and she leaves,
+/// keep still in one of her pits and she comes.
+///
+/// - A diver swimming near makes her rear up on her wingtips. If they stop in time she thinks better of
+///   it, and if not she bolts in a cloud of mud. She never attacks, but one who swims into her as she
+///   rears feels her tail.
+/// - She goes round and round over a diver resting in a pit, and sings one phrase of her song each time.
+///   With a diver in each of two pits she goes from one to the other.
+/// - A leopard shark crosses the flats each time the tide turns. It minds nobody, but she shies from it.
+namespace rules
+
+const BATRAY: Nature = Nature { hull: Hull { r: 0.8, h: 0.22 }, notice: 0.0, earshot: 6.5, forgets: 0.0012 }
+/// Calm for a whole phrase, so that six calm her with a wrong note or two.
+const PHRASE: f64 = 0.19
+const PHRASES: u64 = 3
+
+/// How far from the middle of a pit a diver is still in it, and the highest they can be.
+const PIT_ROUND: f64 = 2.2
+const PIT_CEILING: f64 = -2.4
+/// How near a swimmer makes her rear, and how near makes her uneasy.
+const SPOOKS: f64 = 5.0
+const UNEASY: f64 = 9.0
+/// How near one makes her rear while somebody rests in a pit. A still diver is company, and she is braver for it.
+const BRAVER: f64 = 2.6
+/// Seconds of swimming that count as more than a nudge of the keys, and of stillness she trusts.
+const STIRS: f64 = 0.2
+const TRUSTS: f64 = 0.2
+/// Seconds she rears, how far into it her tail is ready, how near it reaches, and the air it costs.
+pub const REARS: f64 = 0.9
+const TAIL_READY: f64 = 0.4
+const TAIL: f64 = 1.4
+/// How fast a diver has to be coming at her for it. One who only starts to swim under her is not.
+const TAIL_FROM: f64 = 1.5
+const TAIL_AIR: f64 = 6.0
+/// Seconds before her tail would touch anyone again. One warning is enough.
+const TAIL_RESTS: f64 = 40.0
+/// Seconds she stays away once she bolts, how many of them she dashes, and before a chaser can spook her again.
+const FLEES: f64 = 6.0
+pub const DASHES: f64 = 1.2
+const WINDED: f64 = 4.0
+/// How fast she roams, comes to a diver, goes round for the next pass, crosses over them, and dashes.
+const ROAMS_AT: f64 = 2.2
+const COMES_AT: f64 = 2.7
+/// How fast she goes from one diver to a buddy in another pit, so that a pair is quicker than one alone.
+const CROSSES_TO: f64 = 5.6
+const ROUNDS_AT: f64 = 3.0
+const CROSSES_AT: f64 = 0.55
+const DASHES_AT: f64 = 8.0
+/// How fast she goes on after the dash: faster than any diver swims, so nobody keeps up with her.
+const FLEES_AT: f64 = 4.8
+/// How far over a diver she passes.
+const OVERHEAD: f64 = 1.7
+/// Seconds over a diver who does not answer, and the most she waits for one who is still playing.
+const STAYS: f64 = 6.0
+const WAITS: f64 = 15.0
+/// How far out she goes before she turns back for the next pass, and the longest she takes.
+const ROUND_OUT: f64 = 6.0
+const ROUND_TIME: f64 = 4.0
+/// How far off she notices a still diver outside a pit, how near she comes to look, for how long, and
+/// how long before she looks again.
+const LOOKS_FROM: f64 = 14.0
+const LOOKS_TO: f64 = 3.6
+const LOOKS_FOR: f64 = 7.0
+const LOOKS_AGAIN: f64 = 9.0
+/// How near a medic keeps her calm from slipping while she is off on her round.
+const TENDED_FROM: f64 = 20.0
+/// How near a pit a diver has to be to be on her flats.
+const FLATS: f64 = 14.0
+/// Bolts before the plate says what she shies from, and then what to do, or the seconds of trying.
+const HINT_SHY: u64 = 2
+const HINT_PIT: u64 = 4
+const HINT_TIME: f64 = 45.0
+
+/// The leopard shark: how fast it swims, how much of its way lies either side of the middle of the
+/// flats, how near it spooks her, for how long, and how near a harpoon turns it.
+const SHARK_SPEED: f64 = 2.2
+const SHARK_WAY: f64 = 26.0
+const SHARK_SPOOKS: f64 = 6.5
+/// How far to her side it means to pass.
+const SHARK_BY: f64 = 3.0
+const SHIES: f64 = 6.0
+const SHARK_SHOT: f64 = 13.0
+
+/// What the bat ray is doing.
+@derive(Copy) pub enum Glide {
+    /// On her way to feed in a pit.
+    Roam { pit: u64 },
+    /// Going to look at a diver who keeps still, but not in a pit.
+    Look { who: u64, gone: f64 },
+    Come { who: u64 },
+    /// Crossing over a diver, and singing to them.
+    Over { who: u64, gone: f64 },
+    /// Out and back for the next pass.
+    Round { gone: f64, way: f64 },
+    Rear { who: u64, gone: f64 },
+    Bolt { pit: u64, gone: f64 },
+    /// Keeping away from the shark.
+    Shy { gone: f64 },
+}
+
+/// The leopard shark, `gone` metres along its way across the flats and `off` metres to the side of their
+/// middle. A harpoon turns it farther off.
+@derive(Copy) pub struct Shark { pub gone: f64 = 0.0, pub off: f64 = 0.0, pub shooed: bool = false }
+
+@derive(Copy) pub struct Ray {
+    pub doing: Glide = Glide.Roam { pit: 0 }
+    /// Which phrase of her song comes next.
+    pub phrase: u64 = 0
+    /// How often she has bolted, and the seconds divers have tried without resting in a pit.
+    pub bolts: u64 = 0
+    pub tried: f64 = 0.0
+    /// How frightened she is, 0 to 1.
+    pub fear: f64 = 0.0
+    pub shark: Option<Shark> = Option<Shark>.None
+    /// Whether this crossing's shark has spooked her already, and whether the tide ran a step ago.
+    shied: bool = false
+    ran: bool = false
+    /// Seconds each diver has been swimming, up to one, and keeping still.
+    stir: [f64; 2] = [0.0, 0.0]
+    still: [f64; 2] = [0.0, 0.0]
+    /// The diver she last passed over, and the pit they were in.
+    last: Option<u64> = Option<u64>.None
+    round: u64 = 0
+    /// A phrase was just finished, and she is singing it back.
+    echoes: bool = false
+    /// Who has played a part of her song this time through.
+    singers: [bool; 2] = [false, false]
+    /// Pits she has been to, and the seconds before she looks at a still diver again.
+    fed: u64 = 0
+    looked: f64 = 0.0
+    /// Seconds before her tail is ready again.
+    tailed: f64 = 0.0
+    /// Where she lies down once she is calm.
+    bed: Option<P3> = Option<P3>.None
+}
+
+fn batray(home: P3) -> Beast {
+    Beast { home, body: Body { at: home.plus(P3 { x: 0.0, y: 1.0, z: 0.0 }), vel: P3.ZERO, yaw: 0.8 }, mind: .Ray(Ray {}) }
+}
+
+/// In the rhythm of her wings, the same in every phrase: down, up, and a glide.
+pub fn batray_phrase(i: u64) -> Vec<Note> {
+    match i {
+        0 => [hold(0.0), hold(5.0), tap(7.0)]
+        1 => [hold(5.0), hold(3.0), tap(7.0)]
+        _ => [hold(5.0), hold(0.0), tap(0.0)]
+    }
+}
+
+/// All three phrases.
+pub fn batray_song() -> Vec<Note> {
+    let all: Vec<Note> = []
+    for i in 0..PHRASES { for n in batray_phrase(i) { all.push(n) } }
+    all
+}
+
+pub fn Ray.busy(r: Ray) -> bool { r.doing is .Rear { .. } || r.doing is .Bolt { .. } || r.doing is .Shy { .. } }
+/// Whether she hears what is played to her: only as she passes over, and until she has sung it back.
+fn Ray.listens(r: Ray) -> bool { r.doing is .Over { .. } || r.echoes }
+/// Whether she keeps her song to herself for now.
+fn Ray.mute(r: Ray) -> bool { !(r.doing is .Over { .. }) }
+/// How far she has reared up, 0 to 1.
+pub fn Ray.reared(r: Ray) -> f64 { if r.doing is .Rear { gone, .. } { std.f64.min(1.0, gone / TAIL_READY) } else { 0.0 } }
+/// The seconds left of her dash away.
+pub fn Ray.dashing(r: Ray) -> f64 { if r.doing is .Bolt { gone, .. } { std.f64.max(0.0, DASHES - gone) } else { 0.0 } }
+
+/// Drops what she is doing over a diver, and goes round.
+fn Ray.let_go(r: Ray, yaw: f64) -> Ray {
+    if r.doing is .Over { .. } { Ray { doing: .Round { gone: 0.0, way: yaw + (if r.fed % 2 == 0 { 0.8 } else { -0.8 }) }, fed: r.fed + 1, ..r } } else { r }
+}
+
+/// Notes who played a phrase. Returns who has now helped her through her whole song.
+fn Ray.credit(mut r: Ray, players: [bool; 2]) -> [bool; 2] {
+    for i in 0u64..2 { r.singers[i] = r.singers[i] || players[i] }
+    r.echoes = true
+    if r.phrase + 1 < PHRASES { return [false, false] }
+    let all = r.singers
+    r.singers = [false, false]
+    all
+}
+
+/// How far `p` is from the middle of pit `i`, across the water.
+fn Dive.off_pit(d: Dive, i: u64, p: P3) -> f64 {
+    let at = PITS[i].at.at_height(0.0)
+    hyp2(at.x - p.x, at.z - p.z)
+}
+
+fn Dive.nearest_pit(d: Dive, p: P3) -> u64 {
+    let best: u64 = 0
+    for i in 1..PITS.len() { if d.off_pit(i, p) < d.off_pit(best, p) { best = i } }
+    best
+}
+
+/// The pit diver `i` is over or in.
+fn Dive.over_pit(d: Dive, i: u64) -> Option<u64> {
+    let at = d.divers[i].body.at
+    let pit = d.nearest_pit(at)
+    if d.off_pit(pit, at) < PIT_ROUND { .Some(pit) } else { .None }
+}
+
+/// Whether diver `i` swims. Pressing the action key never counts.
+fn Diver.moves(v: Diver) -> bool { v.swimming() && (v.stroke.x != 0.0 || v.stroke.y != 0.0 || v.stroke.z != 0.0) }
+
+/// Whether diver `i` keeps still in a pit, and whether they do but too high over it for her to pass over them.
+pub fn Dive.rests(d: Dive, i: u64) -> bool { d.divers[i].swimming() && !d.divers[i].moves() && d.over_pit(i).is_some() && d.divers[i].body.at.y < PIT_CEILING }
+pub fn Dive.rests_high(d: Dive, i: u64) -> bool { d.divers[i].swimming() && !d.divers[i].moves() && d.over_pit(i).is_some() && d.divers[i].body.at.y >= PIT_CEILING }
+
+fn Dive.on_flats(d: Dive, i: u64) -> bool { d.divers[i].swimming() && d.off_pit(d.nearest_pit(d.divers[i].body.at), d.divers[i].body.at) < FLATS }
+
+/// How much the plate has to say to diver `me` about her: nothing, what she shies from, or what to do.
+/// The world shows it first. Once they know her song it never says so again.
+pub fn Dive.ray_hint(d: Dive, me: u64) -> u64 {
+    for b in d.beasts {
+        let .Ray(r) = b.mind else { continue }
+        if b.calm || b.known[me] || !d.on_flats(me) || d.rests(me) { return 0 }
+        return if r.bolts >= HINT_PIT || r.tried > HINT_TIME { 2 } else if r.bolts >= HINT_SHY { 1 } else { 0 }
+    }
+    0
+}
+
+/// Where the shark is across the water, and which way it is heading.
+pub fn shark_at(s: Shark) -> (P3, f64) {
+    // Along the longest way between two pits.
+    let from = PITS[0].at
+    let to = from
+    for p in PITS { if hyp2(p.at.u - from.u, p.at.v - from.v) > hyp2(to.u - from.u, to.v - from.v) { to = p.at } }
+    let way = uv(to.u - from.u, to.v - from.v).at_height(0.0).unit()
+    // Through the middle of them all, so that it is seen from any.
+    let mid = P3.ZERO
+    for p in PITS { mid = mid.plus(p.at.at_height(0.0).times(1.0 / PITS.len().to_f64())) }
+    let aside = P3 { x: way.z, y: 0.0, z: -way.x }
+    let at = mid.plus(way.times(s.gone - SHARK_WAY)).plus(aside.times(std.f64.sin(s.gone * 0.22) * 1.5 + s.off))
+    let heads = way.plus(aside.times(std.f64.cos(s.gone * 0.22) * 0.33 + (if s.shooed { 2.0 } else { 0.0 })))
+    (at, std.f64.atan2(heads.x, heads.z))
+}
+
+/// The shark, if diver `i`'s harpoon could turn it before it spooks her.
+pub fn Dive.shark_near(d: Dive, i: u64) -> bool {
+    let at = d.divers[i].body.at
+    for b in d.beasts {
+        let .Ray(r) = b.mind else { continue }
+        let .Some(s) = r.shark else { return false }
+        return !b.calm && !r.shied && !s.shooed && shark_at(s).0.dist(P3 { y: 0.0, ..at }) < SHARK_SHOT
+    }
+    false
+}
+
+/// Flies toward `goal`, always forward and in curves, as something with wings has to. `turn` is how
+/// fast it can come about, in radians a second.
+fn Beast.fly(mut b: Beast, reef: Reef, goal: P3, speed: f64, turn: f64, dt: f64) {
+    let to = goal.less(b.body.at)
+    let flat = hyp2(to.x, to.z)
+    let off = if flat > 0.05 { wrap_angle(std.f64.atan2(to.x, to.z) - b.body.yaw) } else { 0.0 }
+    b.body.yaw = wrap_angle(b.body.yaw + std.f64.clamp(off * 4.0, -turn, turn) * dt)
+    // It slows to come about, or it would circle what it is after.
+    let pace = speed * std.f64.max(0.45, std.f64.cos(off)) * std.f64.min(1.0, 0.15 + flat / 1.2)
+    let ahead = b.body.at.plus(P3 { x: std.f64.sin(b.body.yaw), y: 0.0, z: std.f64.cos(b.body.yaw) }.times(1.0 + speed * 0.3))
+    let floor = std.f64.max(reef.ground.height_at(ahead.x, ahead.z), reef.ground.height_at(b.body.at.x, b.body.at.z)) + 0.55
+    let high = std.f64.max(std.f64.min(goal.y, -1.0), std.f64.min(floor, -1.0))
+    let climb = std.f64.clamp((high - b.body.at.y) * 1.4, -1.3, 1.3)
+    let v = P3 { x: std.f64.sin(b.body.yaw) * pace, y: climb, z: std.f64.cos(b.body.yaw) * pace }
+    b.body.vel = b.body.vel.toward(v, ease(3.5, dt))
+    b.pitch += (std.f64.atan2(-b.body.vel.y, std.f64.max(1.0, pace)) * 0.7 - b.pitch) * ease(3.0, dt)
+}
+
+/// Whether she would keep off a place because somebody is swimming near it.
+fn Dive.crowded(d: Dive, r: Ray, p: P3, near: f64) -> bool {
+    for i in 0u64..2 { if r.stir[i] > STIRS && hyp2(d.divers[i].body.at.x - p.x, d.divers[i].body.at.z - p.z) < near { return true } }
+    false
+}
+
+/// The pit she goes to after `from`. Every other time it is the flounder's, the first, if nobody is swimming there.
+fn Dive.next_pit(d: Dive, r: Ray, from: u64) -> u64 {
+    let n = PITS.len()
+    if from != 0 && r.fed % 2 == 0 && !d.crowded(r, PITS[0].at.at_height(0.0), UNEASY) { return 0 }
+    for k in 1..n {
+        let i = (from + (r.fed / 2) % (n - 1) + k) % n
+        if i != from && !d.crowded(r, PITS[i].at.at_height(0.0), UNEASY) { return i }
+    }
+    (from + 1) % n
+}
+
+/// The pit farthest from `p`, for her to bolt to.
+fn Dive.far_pit(d: Dive, p: P3) -> u64 {
+    let best: u64 = 0
+    for i in 1..PITS.len() { if d.off_pit(i, p) > d.off_pit(best, p) { best = i } }
+    best
+}
+
+/// The diver she goes to next: one resting in a pit, and not the one she last passed over if another
+/// rests in a different pit.
+fn Dive.awaits(d: Dive, r: Ray) -> Option<u64> {
+    let found = Option<u64>.None
+    for i in 0u64..2 {
+        if !d.rests(i) || r.still[i] < TRUSTS { continue }
+        if found.is_none() || r.last != .Some(i) && d.over_pit(0) != d.over_pit(1) { found = .Some(i) }
+    }
+    found
+}
+
+/// The nearest diver swimming within `near` of her.
+fn Dive.swims_near(d: Dive, r: Ray, b: Beast, near: f64) -> Option<u64> {
+    let best = Option<u64>.None
+    let reach = near
+    for i in 0u64..2 {
+        if r.stir[i] <= STIRS || d.away(i, b) >= reach { continue }
+        best = .Some(i)
+        reach = d.away(i, b)
+    }
+    best
+}
+
+/// `goal`, bent away from any diver swimming near her.
+fn Dive.shunning(d: Dive, r: Ray, b: Beast, goal: P3) -> P3 {
+    let .Some(i) = d.swims_near(r, b, UNEASY) else { return goal }
+    let away = P3 { y: 0.0, ..b.body.at.less(d.divers[i].body.at) }
+    let near = 1.0 - std.f64.clamp((away.length() - SPOOKS) / (UNEASY - SPOOKS), 0.0, 1.0)
+    let to = P3 { y: 0.0, ..goal.less(b.body.at) }.unit().plus(away.unit().times(0.6 + near * 2.0)).unit()
+    P3 { y: goal.y, ..b.body.at.plus(to.times(6.0)) }
+}
+
+/// Counts how long each diver has been swimming and still, and how long they have tried without her trick.
+fn Dive.watch(d: Dive, mut r: Ray, dt: f64) {
+    let rests = false
+    let tries = false
+    for i in 0u64..2 {
+        let moves = d.divers[i].moves()
+        r.stir[i] = if moves { std.f64.min(1.0, r.stir[i] + dt) } else { std.f64.max(0.0, r.stir[i] - dt * 3.0) }
+        r.still[i] = if d.divers[i].swimming() && !moves { r.still[i] + dt } else { 0.0 }
+        rests = rests || d.rests(i)
+        tries = tries || d.on_flats(i)
+    }
+    if tries && !rests { r.tried += dt }
+    r.looked = std.f64.max(0.0, r.looked - dt)
+    r.tailed = std.f64.max(0.0, r.tailed - dt)
+}
+
+/// One step of the shark, which comes each time the tide turns.
+fn Dive.shark_step(d: Dive, mut r: Ray, b: Beast, dt: f64) {
+    let runs = d.tide.now(d.clock).run != Run.Slack
+    if r.ran && !runs {
+        // It comes by close enough to her that whoever she is with sees it too.
+        let (mid, heads) = shark_at(Shark { gone: SHARK_WAY })
+        let to = b.body.at.less(mid)
+        let side = to.x * std.f64.cos(heads) - to.z * std.f64.sin(heads)
+        r.shark = .Some(Shark { off: std.f64.clamp(side, -10.0, 10.0) + SHARK_BY })
+        r.shied = false
+    }
+    r.ran = runs
+    let .Some(s) = r.shark else { return }
+    s.gone += SHARK_SPEED * dt
+    if s.shooed { s.off += SHARK_SPEED * 2.0 * dt }
+    r.shark = if s.gone > SHARK_WAY * 2.0 || s.off > 26.0 { .None } else { .Some(s) }
+    if b.calm || r.shied || s.shooed || r.busy() { return }
+    if shark_at(s).0.dist(P3 { y: 0.0, ..b.body.at }) < SHARK_SPOOKS {
+        r.shied = true
+        r.doing = .Shy { gone: 0.0 }
+    }
+}
+
+/// Diver `by`'s harpoon crosses the shark's nose, and it goes another way.
+fn Dive.shoo(mut d: Dive, by: u64) {
+    if !d.fire(by, REEL) { return }
+    for i in 0..d.beasts.len() {
+        let .Ray(r) = d.beasts[i].mind else { continue }
+        let .Some(s) = r.shark else { continue }
+        s.shooed = true
+        r.shark = .Some(s)
+        d.beasts[i].mind = .Ray(r)
+        d.events.push(Event.Shooed { beast: i, by })
+    }
+}
+
+/// Lies down in the pit she was singing over, beside whoever rests there.
+fn Dive.ray_rests(mut d: Dive, mut b: Beast, mut r: Ray, reef: Reef, dt: f64) {
+    if r.bed.is_none() {
+        let pit = PITS[d.nearest_pit(b.body.at)].at.at_height(0.0)
+        // Off to the side the camera looks from, so that nobody in the middle hides her.
+        let aside = P3 { x: 0.96, y: 0.0, z: -0.29 }
+        for i in 0u64..2 {
+            let off = P3 { y: 0.0, ..pit.less(d.divers[i].body.at) }
+            if d.divers[i].swimming() && off.length() < PIT_ROUND && off.dot(aside) < -0.6 { aside = aside.times(-1.0) }
+        }
+        let at = pit.plus(aside.times(1.45))
+        r.bed = .Some(P3 { y: reef.ground.height_at(at.x, at.z) + BATRAY.hull.h + 0.06, ..at })
+    }
+    r.fear += (0.0 - r.fear) * ease(1.0, dt)
+    let bed = r.bed ?? b.home
+    let to = bed.less(b.body.at)
+    if hyp2(to.x, to.z) > 1.0 { b.fly(reef, P3 { y: bed.y + 0.9, ..bed }, 1.4, 1.5, dt) } else {
+        b.body.vel = b.body.vel.toward(to.times(0.9), ease(2.5, dt))
+        b.pitch += (0.0 - b.pitch) * ease(2.0, dt)
+    }
+}
+
+/// One step of what she does.
+fn Dive.ray_step(mut d: Dive, mut b: Beast, was: Ray, reef: Reef, dt: f64) {
+    let r = was
+    d.watch(mut r, dt)
+    d.shark_step(mut r, b, dt)
+    if b.calm {
+        d.ray_rests(mut b, mut r, reef, dt)
+        b.mind = .Ray(r)
+        return
+    }
+    if r.echoes && !b.song.replying() {
+        r.echoes = false
+        r.phrase = (r.phrase + 1) % PHRASES
+    }
+    let nervous = d.swims_near(r, b, UNEASY).is_some()
+    r.fear += ((if r.busy() { 1.0 } else if nervous { 0.7 } else { 0.0 }) - r.fear) * ease(5.0, dt)
+    if d.swims_near(r, b, if d.awaits(r).is_some() { BRAVER } else { SPOOKS }) is .Some(who) {
+        let settled = r.doing is .Rear { .. } || r.doing is .Bolt { gone, .. } && gone < WINDED || r.doing is .Shy { .. }
+        if !settled { r.doing = .Rear { who, gone: 0.0 } }
+    }
+    match r.doing {
+        .Roam { pit } => {
+            if d.awaits(r) is .Some(who) { r.doing = .Come { who } } else {
+                for i in 0u64..2 {
+                    if r.looked <= 0.0 && r.still[i] >= TRUSTS && d.over_pit(i).is_none() && d.away(i, b) < LOOKS_FROM { r.doing = .Look { who: i, gone: 0.0 } }
+                }
+                let at = reef.floor_at(PITS[pit].at)
+                b.fly(reef, d.shunning(r, b, P3 { y: at.y + 0.8, ..at }), ROAMS_AT * (1.0 + r.fear * 0.5), 1.4, dt)
+                if d.off_pit(pit, b.body.at) < 1.5 || nervous && d.crowded(r, at, SPOOKS + 1.0) {
+                    r.fed += 1
+                    r.doing = .Roam { pit: d.next_pit(r, pit) }
+                }
+            }
+        }
+        .Look { who, gone } => {
+            let at = d.divers[who].body.at
+            if d.awaits(r) is .Some(i) { r.doing = .Come { who: i } }
+            else if r.still[who] <= 0.0 { r.doing = .Roam { pit: d.next_pit(r, d.nearest_pit(at)) } }
+            else if gone > LOOKS_FOR || d.away(who, b) < LOOKS_TO {
+                // From them to the nearest pit, as if to say where to wait for her.
+                r.looked = LOOKS_AGAIN
+                r.doing = .Roam { pit: d.nearest_pit(at) }
+            } else {
+                r.doing = .Look { who, gone: gone + dt }
+                b.fly(reef, P3 { y: at.y + 0.8, ..at }, ROAMS_AT * 0.8, 1.8, dt)
+            }
+        }
+        .Come { who } => {
+            let at = d.divers[who].body.at
+            let over = P3 { y: at.y + OVERHEAD, ..at }
+            let far = hyp2(at.x - b.body.at.x, at.z - b.body.at.z)
+            if !d.rests(who) { r.doing = .Roam { pit: d.nearest_pit(at) } }
+            else if far < 2.2 {
+                r.last = .Some(who)
+                r.round = d.nearest_pit(at)
+                r.doing = .Over { who, gone: 0.0 }
+            }
+            let handed = r.last.is_some() && r.last != .Some(who)
+            b.fly(reef, over, if far < (if handed { 2.8 } else { 4.0 }) { COMES_AT * 0.6 } else if handed { CROSSES_TO } else { COMES_AT }, if handed { 2.6 } else { 1.9 }, dt)
+        }
+        .Over { who, gone } => {
+            let at = d.divers[who].body.at
+            let now = gone + dt
+            // She waits for a diver who is still playing, at whatever tempo is theirs.
+            let playing = b.song.answered > 0 && b.song.listening > 0.0
+            if d.over_pit(who).is_none() || !d.divers[who].swimming() || now > WAITS || now > STAYS && !playing {
+                r = r.let_go(b.body.yaw)
+            } else {
+                r.doing = .Over { who, gone: now }
+            }
+            // Slowly across, and then she hangs there.
+            let ahead = P3 { x: std.f64.sin(b.body.yaw), y: 0.0, z: std.f64.cos(b.body.yaw) }
+            let past = P3 { y: 0.0, ..b.body.at.less(at) }.dot(ahead)
+            let goal = if past < 0.9 { at.plus(ahead.times(1.6)) } else { at.plus(ahead.times(0.6)) }
+            b.fly(reef, P3 { y: at.y + OVERHEAD, ..goal }, if past < 0.9 { CROSSES_AT + std.f64.max(0.0, -past - 0.8) } else { 0.15 }, 0.5, dt)
+        }
+        .Round { gone, way } => {
+            let from = PITS[r.round].at.at_height(0.0)
+            let out = from.plus(P3 { x: std.f64.sin(way), y: 0.0, z: std.f64.cos(way) }.times(ROUND_OUT))
+            let goal = P3 { y: reef.ground.height_at(out.x, out.z) + 1.6, ..out }
+            b.fly(reef, d.shunning(r, b, goal), ROUNDS_AT, 2.2, dt)
+            r.doing = .Round { gone: gone + dt, way }
+            let next = d.awaits(r)
+            // Straight on to a buddy in another pit.
+            let handed = next.is_some() && next != r.last
+            if handed || gone + dt > ROUND_TIME || hyp2(out.x - b.body.at.x, out.z - b.body.at.z) < 1.6 {
+                r.doing = match next { .Some(who) => .Come { who }, .None => .Roam { pit: d.next_pit(r, r.round) } }
+            }
+        }
+        .Rear { who, gone } => {
+            let now = gone + dt
+            let to = d.divers[who].body.at.less(b.body.at)
+            b.face(P3 { y: 0.0, ..to }, 7.0, dt)
+            b.pitch += (-0.55 - b.pitch) * ease(9.0, dt)
+            b.body.vel = b.body.vel.toward(to.unit().times(-0.5).plus(P3 { x: 0.0, y: 0.25, z: 0.0 }), ease(7.0, dt))
+            r.doing = .Rear { who, gone: now }
+            let near = d.swims_near(r, b, SPOOKS + 1.0).is_some()
+            let comes = P3 { y: 0.0, ..d.divers[who].body.vel }.dot(P3 { y: 0.0, ..to }.unit()) < -TAIL_FROM
+            let touched = comes && now > TAIL_READY && r.tailed <= 0.0 && r.stir[who] > STIRS && to.length() < TAIL
+            if touched {
+                r.tailed = TAIL_RESTS
+                b.mind = .Ray(r)
+                d.divers[who].body.vel = d.divers[who].body.vel.plus(P3 { y: 0.0, ..to }.unit().times(3.0))
+                d.wound(mut b, who, TAIL_AIR)
+            }
+            if touched || now >= REARS && near {
+                r.bolts += 1
+                r.doing = .Bolt { pit: d.far_pit(d.divers[who].body.at), gone: 0.0 }
+            } else if now >= REARS || now > 0.35 && !near {
+                // They stopped in time.
+                r.doing = match d.awaits(r) { .Some(i) => .Come { who: i }, .None => .Look { who, gone: 0.0 } }
+            }
+        }
+        .Bolt { pit, gone } => {
+            let at = reef.floor_at(PITS[pit].at)
+            let goal = P3 { y: at.y + 1.0, ..at }
+            if gone < DASHES {
+                let from = b.body.at
+                for i in 0u64..2 { if r.stir[i] > 0.0 { from = d.divers[i].body.at } }
+                let away = P3 { y: 0.0, ..b.body.at.less(from) }.unit().plus(P3 { y: 0.0, ..goal.less(b.body.at) }.unit().times(0.7)).unit()
+                b.body.vel = b.body.vel.toward(away.times(DASHES_AT * (1.0 - 0.4 * gone / DASHES)), ease(9.0, dt))
+                b.face(b.body.vel, 9.0, dt)
+            } else { b.fly(reef, d.shunning(r, b, goal), FLEES_AT, 2.4, dt) }
+            r.doing = if gone + dt > FLEES || gone > DASHES + 0.8 && d.awaits(r).is_some() && !nervous { .Roam { pit } } else { .Bolt { pit, gone: gone + dt } }
+        }
+        .Shy { gone } => {
+            let away = P3.ZERO
+            if r.shark is .Some(s) { away = P3 { y: 0.0, ..b.body.at.less(shark_at(s).0) }.unit() }
+            b.fly(reef, b.body.at.plus(away.times(6.0)), if gone < 2.0 { ROUNDS_AT * 1.6 } else { ROAMS_AT }, 2.6, dt)
+            r.doing = if gone + dt > SHIES { .Roam { pit: d.next_pit(r, d.nearest_pit(b.body.at)) } } else { .Shy { gone: gone + dt } }
+        }
+    }
+    b.mind = .Ray(r)
+}
+
+fn Ray.write(r: Ray, mut p: Pen) {
+    let (doing, gone): (u8, f64) = match r.doing {
+        .Roam { .. } => (0, 0.0)
+        .Look { gone, .. } => (1, gone)
+        .Come { .. } => (2, 0.0)
+        .Over { gone, .. } => (3, gone)
+        .Round { gone, .. } => (4, gone)
+        .Rear { gone, .. } => (5, gone)
+        .Bolt { gone, .. } => (6, gone)
+        .Shy { gone } => (7, gone)
+    }
+    p.byte(doing)
+    p.num(gone)
+    p.byte((r.phrase + (if r.echoes { 4u64 } else { 0 }) + (if r.shied { 8u64 } else { 0 })).to_u8())
+    p.byte(std.num.min(r.bolts, 255).to_u8())
+    p.num(r.tried)
+    p.num(r.fear)
+    let s = r.shark ?? Shark {}
+    p.byte(if r.shark.is_none() { 0 } else if s.shooed { 2 } else { 1 })
+    p.num(s.gone)
+    p.num(s.off)
+}
+
+fn read_batray(mut r: std.bytes.Reader) -> Option<Ray> {
+    let doing = r.u8()?
+    let gone = read_num(mut r)?
+    let flags = r.u8()?.to_u64()
+    if flags % 4 >= PHRASES { return .None }
+    let ray = Ray { phrase: flags % 4, echoes: flags & 4 != 0, shied: flags & 8 != 0, bolts: r.u8()?.to_u64(), tried: read_num(mut r)?, fear: read_num(mut r)? }
+    let shark = r.u8()?
+    let s = Shark { gone: read_num(mut r)?, off: read_num(mut r)?, shooed: shark == 2 }
+    if shark > 0 { ray.shark = .Some(s) }
+    ray.doing = match doing {
+        0 => .Roam { pit: 0 }
+        1 => .Look { who: 0, gone }
+        2 => .Come { who: 0 }
+        3 => .Over { who: 0, gone }
+        4 => .Round { gone, way: 0.0 }
+        5 => .Rear { who: 0, gone }
+        6 => .Bolt { pit: 0, gone }
+        7 => .Shy { gone }
+        _ => return .None
+    }
+    .Some(ray)
+}

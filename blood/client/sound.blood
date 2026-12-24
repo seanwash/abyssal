@@ -103,7 +103,9 @@ fn chord(pitches: [f64], apart: f64, len: f64, gain: f64) -> Vec<f32> {
 
 /// A song played through by voice and bell together, opening from minor into major.
 fn whole_song(notes: [rules.Note]) -> Vec<f32> {
-    let calmed = Tape.new(6.6)
+    let whole: f64 = 0.0
+    for n in notes { whole += if n.beat == rules.Beat.Long { 0.62 } else { 0.27 } }
+    let calmed = Tape.new(std.f64.max(6.6, whole + 3.4))
     let when: f64 = 0.0
     for n in notes {
         let long: f64 = if n.beat == rules.Beat.Long { 0.62 } else { 0.27 }

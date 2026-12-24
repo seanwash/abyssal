@@ -1,0 +1,215 @@
+/// What divers can rely on when they meet the bat ray.
+namespace rules
+
+fn Dive.ray(d: Dive) -> Ray { match d.beasts[0].mind { .Ray(r) => r, _ => Ray {} } }
+
+/// Diver 0 with `kit` in pit `pit`, `since` seconds after a slack began, and the ray in another pit. The
+/// hammer is wrecked, so that its blows break no song here.
+fn on_flats(reef: Reef, kit: Kit, since: f64, pit: u64) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    d.clock = since
+    for h in 0..d.hammers.len() { d.hammers[h].weight = .Down }
+    d.put_in_pit(reef, 0, kit, pit)
+    d.beasts[0].body.at = reef.floor_at(PITS[(pit + 2) % PITS.len()].at).plus(P3 { x: 0.0, y: 1.0, z: 0.0 })
+    d
+}
+
+fn Dive.put_in_pit(mut d: Dive, reef: Reef, i: u64, kit: Kit, pit: u64) {
+    d.divers[i].here = true
+    d.divers[i].kit = .Some(kit)
+    d.divers[i].body = Body { at: reef.floor_at(PITS[pit].at).plus(P3 { x: 0.4, y: 0.6, z: 0.0 }), vel: P3.ZERO, yaw: 0.0 }
+}
+
+/// What came of `most` seconds or less of divers who keep still and answer her, note after note.
+struct Sung { took: f64, passes: u64, by: [u64; 2], shooed: bool }
+
+/// `wrong` plays every fourth note wrong.
+fn Dive.sing_with(mut d: Dive, reef: Reef, most: f64, wrong: bool) -> Sung {
+    let s = Sung { took: 0.0, passes: 0, by: [0, 0], shooed: false }
+    let wait: f64 = 0.0
+    let notes: u64 = 0
+    let was = false
+    while s.took < most && !d.beasts[0].calm {
+        let strokes = [Stroke {}, Stroke {}]
+        let b = d.beasts[0]
+        wait -= DT
+        for i in 0u64..2 {
+            d.divers[i].air = AIR_MAX
+            if !(d.target(i) is .Calm { .. }) || b.song.replying() || wait > 0.0 { continue }
+            notes += 1
+            let right = b.notes()[b.song.answered].beat
+            let beat = if wrong && notes % 4 == 0 { if right == Beat.Long { Beat.Short } else { Beat.Long } } else { right }
+            strokes[i] = Stroke { beat, act: true }
+            s.by[i] += 1
+            wait = 0.8
+        }
+        d.tick(reef, strokes)
+        for e in d.events { if e is .Shooed { .. } { s.shooed = true } }
+        let over = d.ray().doing is .Over { .. }
+        if over && !was { s.passes += 1 }
+        was = over
+        s.took += DT
+    }
+    s
+}
+
+test "the bat ray comes to a diver who keeps still in any pit, whatever the tide does, and six phrases calm her with any kit" {
+    let reef = Zone.ElkhornSlough.reef()
+    for kit in Kit.values() {
+        for (pit, since) in [(0u64, 0.0f64), (1, 30.0), (2, 75.0), (3, 105.0), (4, 140.0)] {
+            let d = on_flats(reef, kit, since, pit)
+            let s = d.sing_with(reef, 150.0, false)
+            assert d.beasts[0].calm && d.beasts[0].known[0]
+            assert s.passes >= 6 && s.passes <= 8
+        }
+    }
+}
+
+test "wrong notes slow a diver down but the bat ray can still be calmed" {
+    let reef = Zone.ElkhornSlough.reef()
+    let well = on_flats(reef, .Harpoon, 0.0, 1)
+    let clean = well.sing_with(reef, 200.0, false)
+    let d = on_flats(reef, .Harpoon, 0.0, 1)
+    let s = d.sing_with(reef, 200.0, true)
+    assert d.beasts[0].calm && s.took > clean.took + 2.0
+}
+
+test "with a diver in each of two pits the bat ray goes from one to the other, and it takes less time than alone" {
+    let reef = Zone.ElkhornSlough.reef()
+    let alone = on_flats(reef, .Harpoon, 20.0, 0)
+    let one = alone.sing_with(reef, 150.0, false)
+    let d = on_flats(reef, .Harpoon, 20.0, 0)
+    d.put_in_pit(reef, 1, .Medic, 1)
+    let two = d.sing_with(reef, 150.0, false)
+    assert d.beasts[0].calm && two.took < one.took * 0.85
+    assert two.by[0] >= 6 && two.by[1] >= 6
+    assert d.beasts[0].known[0] && d.beasts[0].known[1]
+}
+
+test "the bat ray bolts from a diver who keeps swimming at her, and loses no calm by it" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = on_flats(reef, .Harpoon, 0.0, 1)
+    d.beasts[0].meter = 0.5
+    d.divers[0].body.at = d.beasts[0].body.at.plus(P3 { x: 4.0, y: 0.0, z: 0.0 })
+    let steps: u64 = 0
+    while !(d.ray().doing is .Bolt { .. }) && steps < 90 {
+        d.tick(reef, [Stroke { x: -0.3, act: true }, Stroke {}])
+        steps += 1
+    }
+    let at = d.beasts[0].body.at
+    let meter = d.beasts[0].meter
+    assert d.ray().doing is .Bolt { .. }
+    for _i in 0..90 { d.tick(reef, [Stroke { x: -0.3 }, Stroke {}]) }
+    assert d.beasts[0].body.at.dist(at) > 8.0
+    assert d.beasts[0].meter == meter && meter > 0.49
+}
+
+test "a diver who lets go as the bat ray rears keeps her from bolting" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = on_flats(reef, .Harpoon, 0.0, 1)
+    d.divers[0].body.at = d.beasts[0].body.at.plus(P3 { x: 4.5, y: 0.0, z: 0.0 })
+    let steps: u64 = 0
+    while !(d.ray().doing is .Rear { .. }) && steps < 90 {
+        d.tick(reef, [Stroke { x: -0.3 }, Stroke {}])
+        steps += 1
+    }
+    assert d.ray().doing is .Rear { .. }
+    for _i in 0..90 { d.tick(reef, [Stroke {}, Stroke {}]) }
+    assert d.ray().bolts == 0
+}
+
+test "the bat ray never costs air to a diver who keeps still, even with the key held" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = on_flats(reef, .Harpoon, 0.0, 2)
+    for _i in 0..1800 {
+        d.divers[0].air = AIR_MAX
+        d.tick(reef, [Stroke { act: true }, Stroke {}])
+        for e in d.events { assert !(e is .Bite { .. }) }
+    }
+    assert d.ray().bolts == 0
+}
+
+test "the bat ray's tail costs air to a diver who swims into her, and none to one who swims out from under her" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (from, hit) in [(4.0f64, true), (0.0, false)] {
+        let d = on_flats(reef, .Harpoon, 0.0, 1)
+        let at = d.beasts[0].body.at
+        d.divers[0].body.at = P3 { x: at.x + from, ..at }
+        if !hit { d.divers[0].body.at.y -= 1.0 }
+        let bitten = false
+        for _i in 0..60 {
+            d.beasts[0].body.at = if hit { at } else { d.beasts[0].body.at }
+            d.tick(reef, [Stroke { x: -1.0 }, Stroke {}])
+            for e in d.events { if e is .Bite { .. } { bitten = true } }
+        }
+        assert bitten == hit
+    }
+}
+
+test "a diver who has not found the trick is told what she shies from, then what to do, and nothing once they know her song" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = on_flats(reef, .Harpoon, 0.0, 1)
+    d.divers[0].body.at = uv(30.0, 20.0).at_height(-3.0)
+    for (bolts, tried, says) in [(0u64, 0.0f64, 0u64), (1, 0.0, 0), (2, 0.0, 1), (4, 0.0, 2), (0, 46.0, 2)] {
+        d.beasts[0].mind = .Ray(Ray { bolts, tried })
+        assert d.ray_hint(0) == says
+    }
+    d.beasts[0].known[0] = true
+    assert d.ray_hint(0) == 0
+}
+
+test "a harpoon turns the leopard shark before it spooks the bat ray" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = on_flats(reef, .Harpoon, 79.0, 1)
+    let shooed = false
+    let spooked = false
+    for _i in 0..900 {
+        d.divers[0].air = AIR_MAX
+        let fires = !shooed && d.shark_near(0) && d.kit_answers(0)
+        d.tick(reef, [Stroke { act: fires }, Stroke {}])
+        for e in d.events { if e is .Shooed { .. } { shooed = true } }
+        spooked = spooked || d.ray().doing is .Shy { .. }
+    }
+    assert shooed && !spooked
+}
+
+test "the calmed bat ray leaves her swab, the recording and gear, and lies down in the pit" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = on_flats(reef, .Harpoon, 0.0, 1)
+    d.sing_with(reef, 150.0, false)
+    let (swab, heart, gear) = (false, false, false)
+    for l in d.haul {
+        if l.lot != Lot.Lying || l.at.dist(d.beasts[0].body.at) > 4.0 { continue }
+        match l.thing {
+            .Find { item } => {
+                swab = swab || item == .BatRaySwab
+                heart = heart || item == .HeartbeatRecording
+            }
+            .Gear { .. } => gear = true
+        }
+    }
+    assert swab && heart && gear
+    for _i in 0..300 { d.tick(reef, [Stroke {}, Stroke {}]) }
+    let at = d.beasts[0].body.at
+    assert d.off_pit(d.nearest_pit(at), at) < PITS[0].r
+    assert at.y - reef.ground.height_at(at.x, at.z) < 0.6
+}
+
+test "a buddy's page sees the bat ray do what she does" {
+    let glides: [Glide] = [.Roam { pit: 0 }, .Look { who: 0, gone: 1.5 }, .Come { who: 0 }, .Over { who: 0, gone: 2.5 }, .Round { gone: 1.0, way: 0.0 }, .Rear { who: 0, gone: 0.5 }, .Bolt { pit: 0, gone: 0.75 }, .Shy { gone: 2.0 }]
+    for doing in glides {
+        let r = Ray { doing, phrase: 2, bolts: 3, tried: 12.0, fear: 0.5, shark: .Some(Shark { gone: 20.0, off: 1.0 }) }
+        let p = Pen { out: [] }
+        r.write(mut p)
+        let back = read_batray(mut std.bytes.Reader.new(p.out))
+        assert back is .Some(_)
+        let .Some(b) = back else { continue }
+        assert b.phrase == 2 && b.bolts == 3 && (b.fear - 0.5).abs() < 0.01 && (b.tried - 12.0).abs() < 0.01
+        assert b.reared() == r.reared() && (b.dashing() - r.dashing()).abs() < 0.01 && b.busy() == r.busy()
+        let .Some(s) = b.shark else {
+            assert false
+            continue
+        }
+        assert (s.gone - 20.0).abs() < 0.01 && (s.off - 1.0).abs() < 0.01
+    }
+}

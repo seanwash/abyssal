@@ -132,6 +132,19 @@ fn ridge_clue() -> Facts {
         note: "Fine silt from beside the machine. It lies in even ridges, a finger apart."
     }
 }
+/// What the calmed bat ray leaves, for the page after. They say what was found, and not what it means.
+fn ray_clue() -> Facts {
+    Facts {
+        latin: "Myliobatis californica, mucus", name: "Swab from the calmed bat ray", rank: .Sample
+        note: "Taken once she settled. No wound, no parasite and no domoic acid."
+    }
+}
+fn heartbeat_clue() -> Facts {
+    Facts {
+        latin: "Hydrophone, 60 s", name: "Recording of a bat ray’s heart", rank: .Sample
+        note: "Taken beside her in the pit. Quick and uneven when the recording starts, slow and even by the time it ends."
+    }
+}
 
 /// Every question, in the order they stand on their pages. To add one, give it a line here, its page and
 /// its puzzle below, and its figure in `client/board.blood`. Saves hold these by name.

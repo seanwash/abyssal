@@ -78,6 +78,8 @@ pub fn Dive.kit_answers(d: Dive, me: u64) -> bool {
     if d.target(me) is .Drone { return d.drone_answers(me) }
     if d.target(me) is .Bolt { hammer, .. } { return d.hammer_answers(me, hammer) }
     if d.waits || v.reload > 0.0 { return false }
+    // The shark is there for a moment, so the harpoon goes for it before a note.
+    if v.swimming() && v.carries(.Harpoon) && d.shark_near(me) { return true }
     match d.target(me) {
         .Calm { beast } => d.beasts[beast].deaf() && (v.carries(.Sonar) || v.carries(.Harpoon) && d.beasts[beast].turns())
         .Nothing => v.swimming() && v.carries(.Sonar)
@@ -90,6 +92,7 @@ fn Dive.use_kit(mut d: Dive, i: u64) {
     if d.target(i) is .Drone { d.meet_drone(i) }
     else if d.divers[i].carries(.Sonar) { d.ping(i) }
     else if d.target(i) is .Bolt { hammer, bolt, .. } { d.shoot_bolt(hammer, bolt, i) }
+    else if d.shark_near(i) { d.shoo(i) }
     else if d.target(i) is .Calm { beast } { d.turn_aside(beast, i) }
 }
 
@@ -143,7 +146,7 @@ fn Dive.ping(mut d: Dive, by: u64) {
 
 /// Whether a medic is near enough to animal `b` to keep its calm from slipping.
 pub fn Dive.tended(d: Dive, b: Beast) -> bool {
-    for i in 0u64..2 { if d.divers[i].swimming() && d.divers[i].carries(.Medic) && d.heard_by(i, b) { return true } }
+    for i in 0u64..2 { if d.divers[i].swimming() && d.divers[i].carries(.Medic) && (d.heard_by(i, b) || b.tended_from(d.away(i, b))) { return true } }
     false
 }
 

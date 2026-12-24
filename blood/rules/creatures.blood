@@ -10,6 +10,7 @@ namespace rules
     Cabezon { is: Cabezon },
     Sealion { doing: Sealion },
     Octopus { is: Octopus },
+    Ray { is: Ray },
 }
 
 /// The same animal as it was before anyone came.
@@ -19,6 +20,7 @@ fn Beast.fresh(b: Beast) -> Beast {
         .Cabezon(c) => cabezon(b.home, b.calm || c.hidden())
         .Sealion(_) => sealion(b.home)
         .Octopus(o) => octopus(b.home, b.calm || o.hidden())
+        .Ray(_) => batray(b.home)
     }
 }
 
@@ -28,6 +30,7 @@ pub fn Beast.nature(b: Beast) -> Nature {
         .Cabezon(_) => CABEZON
         .Sealion(_) => SEALION
         .Octopus(_) => OCTOPUS
+        .Ray(_) => BATRAY
     }
 }
 
@@ -38,6 +41,7 @@ pub fn Beast.notes(b: Beast) -> Vec<Note> {
         .Cabezon(_) => cabezon_song()
         .Sealion(_) => sealion_song()
         .Octopus(o) => o.song()
+        .Ray(r) => batray_phrase(r.phrase)
     }
 }
 
@@ -48,6 +52,7 @@ pub fn Beast.kind(b: Beast) -> str {
         .Cabezon(_) => "cabezon"
         .Sealion(_) => "sealion"
         .Octopus(_) => "octopus"
+        .Ray(_) => "batray"
     }
 }
 
@@ -58,6 +63,7 @@ fn Beast.leaves(b: Beast) -> Vec<Item> {
         .Cabezon(_) => [.CabezonSwab]
         .Sealion(_) => [.SealionSwab]
         .Octopus(_) => [.ShudderRecording, .BrokenSensor]
+        .Ray(_) => [.BatRaySwab, .HeartbeatRecording]
     }
 }
 
@@ -68,6 +74,7 @@ fn Beast.reward(b: Beast) -> Option<Power> {
         .Cabezon(_) => .None
         .Sealion(_) => .None
         .Octopus(_) => .Some(.Octopus)
+        .Ray(_) => .None
     }
 }
 
@@ -78,6 +85,32 @@ fn Beast.awaited(b: Beast) -> bool { !(b.mind is .Octopus(_)) }
 /// whoever plays it and however well.
 fn Beast.verse_ends(b: Beast) -> Option<f64> { if b.mind is .Octopus(o) { .Some((o.verse + 1).to_f64() / 3.0) } else { .None } }
 
+/// The calm a whole song is worth. The bat ray's phrases count one by one.
+fn Beast.worth(b: Beast) -> f64 { if b.mind is .Ray(_) { PHRASE } else { SONG } }
+
+/// The most a note can calm it. Only the end of a phrase calms the bat ray for good.
+fn Beast.most(b: Beast, ends: bool) -> f64 { if b.mind is .Ray(_) && !ends { 0.99 } else { 1.0 } }
+
+/// Who has learned its song, now that `players` finished it.
+fn Beast.credit(mut b: Beast, players: [bool; 2]) -> [bool; 2] {
+    let .Ray(r) = b.mind else { return players }
+    let learned = r.credit(players)
+    b.mind = .Ray(r)
+    learned
+}
+
+/// Whether it can hear anyone at all. The bat ray listens only as she passes over.
+fn Beast.listens(b: Beast) -> bool { if b.mind is .Ray(r) { r.listens() } else { true } }
+
+/// Whether it does not sing for now, though it is not too worked up to.
+fn Beast.mute(b: Beast) -> bool { b.mind is .Ray(r) && r.mute() }
+
+/// The calm it loses each second that nobody is calming it. Fright never costs the bat ray any.
+fn Beast.forgets(b: Beast) -> f64 { if b.mind is .Ray(r) && r.busy() { 0.0 } else { b.nature().forgets } }
+
+/// Whether a medic at `far` keeps its calm from slipping without being in earshot.
+fn Beast.tended_from(b: Beast, far: f64) -> bool { b.mind is .Ray(_) && far < TENDED_FROM }
+
 /// Whether it could get at a diver at `at`. One that does not go for singers hears them anywhere.
 fn Beast.threatens(b: Beast, at: P3) -> bool {
     match b.mind {
@@ -85,6 +118,7 @@ fn Beast.threatens(b: Beast, at: P3) -> bool {
         .Cabezon(_) => true
         .Sealion(_) => true
         .Octopus(_) => at.dist(b.body.at) < ARMS
+        .Ray(_) => true
     }
 }
 
@@ -95,11 +129,13 @@ pub fn Beast.busy(b: Beast) -> bool {
         .Cabezon(c) => c.busy()
         .Sealion(doing) => doing.busy()
         .Octopus(o) => o.busy()
+        .Ray(r) => r.busy()
     }
 }
 
-/// Whether the key plays to it even with a find nearer. The octopus sings at its door, among what it has gathered.
-fn Beast.comes_first(b: Beast) -> bool { b.mind is .Octopus(o) && o.awake() }
+/// Whether the key plays to it even with a find nearer. The octopus sings at its door, among what it has gathered, and
+/// the bat ray over a pit where something may lie.
+fn Beast.comes_first(b: Beast) -> bool { b.mind is .Octopus(o) && o.awake() || b.mind is .Ray(_) }
 
 /// Whether it blends into the reef, so that no diver has found it yet. The key and the plate pass over it.
 pub fn Beast.hidden(b: Beast) -> bool {
@@ -108,6 +144,7 @@ pub fn Beast.hidden(b: Beast) -> bool {
         .Cabezon(c) => c.hidden()
         .Sealion(_) => false
         .Octopus(o) => o.hidden()
+        .Ray(_) => false
     }
 }
 
@@ -118,6 +155,7 @@ fn Beast.find(mut b: Beast) {
         .Cabezon(c) => .Cabezon(c.found())
         .Sealion(doing) => .Sealion(doing)
         .Octopus(o) => .Octopus(o.found())
+        .Ray(r) => .Ray(r)
     }
 }
 
@@ -135,6 +173,7 @@ fn Beast.break_off(mut b: Beast) {
         .Cabezon(c) => .Cabezon(c.broken_off())
         .Sealion(doing) => .Sealion(doing.held_off())
         .Octopus(o) => .Octopus(o.let_go())
+        .Ray(r) => .Ray(r.let_go(b.body.yaw))
     }
 }
 
@@ -145,6 +184,7 @@ fn Dive.think(mut d: Dive, mut b: Beast, reef: Reef, prey: Option<P3>, dt: f64) 
         .Cabezon(c) => d.cabezon_step(mut b, c, reef, prey, dt)
         .Sealion(doing) => d.sealion_step(mut b, doing, dt)
         .Octopus(o) => d.octopus_step(mut b, o, reef, dt)
+        .Ray(r) => d.ray_step(mut b, r, reef, dt)
     }
 }
 
@@ -167,6 +207,10 @@ fn Mind.write(m: Mind, mut p: Pen) {
             p.byte(3)
             o.write(mut p)
         }
+        .Ray(r) => {
+            p.byte(4)
+            r.write(mut p)
+        }
     }
 }
 
@@ -177,6 +221,7 @@ fn read_mind(mut r: std.bytes.Reader, at: P3) -> Option<Mind> {
         1 => .Some(.Cabezon(read_cabezon(mut r, at)?))
         2 => .Some(.Sealion(read_sealion(mut r)?))
         3 => .Some(.Octopus(read_octopus(mut r)?))
+        4 => .Some(.Ray(read_batray(mut r)?))
         _ => .None
     }
 }

@@ -127,8 +127,8 @@ fn Beast.singer(b: Beast, divers: [Diver; 2]) -> Option<u64> {
 fn Dive.live(mut d: Dive, i: u64, reef: Reef, dt: f64) {
     let b = d.beasts[i]
     let listening = b.song.listening > 0.0
-    b.song.step(b.notes(), b.busy() || b.calm || b.hidden(), dt)
-    if !b.calm && !b.kept && !listening && !d.tended(b) { b.meter = std.f64.max(0.0, b.meter - b.nature().forgets * dt) }
+    b.song.step(b.notes(), b.busy() || b.calm || b.hidden() || b.mute() && !listening, dt)
+    if !b.calm && !b.kept && !listening && !d.tended(b) { b.meter = std.f64.max(0.0, b.meter - b.forgets() * dt) }
     b.cooldown = std.f64.max(0.0, b.cooldown - dt)
     for k in 0u64..2 { b.sang[k] = std.f64.max(0.0, b.sang[k] - dt) }
     b.prey = if b.calm { .None } else { choose_prey(b, d.divers) }
@@ -237,7 +237,7 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     b.song.players[by] = true
     let players = b.song.players
     if at + 1 == notes.len() {
-        calm += (SONG - RIGHT * notes.len().to_f64()) * share
+        calm += (b.worth() - RIGHT * notes.len().to_f64()) * share
         // An octopus pours itself away as its verse ends, and stays for no reply.
         b.song = Song { listening: if b.verse_ends().is_some() { SETTLED } else { LISTENS + REPLIES } }
         b.back_off(2.6)
@@ -245,11 +245,12 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     }
     b.meter = match b.verse_ends() {
         .Some(end) => std.f64.max(b.meter, if at + 1 == notes.len() { end } else { std.f64.min(end, b.meter + calm) })
-        .None => std.f64.min(1.0, b.meter + calm)
+        .None => std.f64.min(b.most(at + 1 == notes.len()), b.meter + calm)
     }
     let done = b.meter >= 0.9999
     if done { b.meter = 1.0 }
+    let learned = if at + 1 == notes.len() { b.credit(players) } else { [false, false] }
     d.beasts[i] = b
-    if at + 1 == notes.len() { d.teach(i, players) }
+    d.teach(i, learned)
     if done { d.calm_for_good(i, by) }
 }

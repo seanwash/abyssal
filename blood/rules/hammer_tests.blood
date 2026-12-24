@@ -220,7 +220,7 @@ test "in the slough a blow breaks a song anywhere in the nearest pit, and in no 
             let b = lingcod(at)
             b.body.at = at
             b.song.answered = 1
-            d.beasts.push(b)
+            d.beasts = [b]
             d.hammers[0].weight = .Climb { up: 0.999 }
             d.live_hammers(reef, DT)
             assert (d.beasts[0].song.answered == 0) == (i == 0)
@@ -249,6 +249,8 @@ test "its wreck leaves a plate, a core and gear on the mud, and the plate only o
     assert gear == 1 && d.lies(.HammerPlate).is_some() && d.lies(.RidgeCore).is_some()
     assert d.until_blow(reef, 6.0) == 6.0
     d.log.finds.push(Find { item: .HammerPlate, by: [], trip: 1 })
+    // A new evening waits for every animal to be calm.
+    for b in mut d.beasts { b.calm = true }
     d.divers[0].aboard = true
     d.choose(reef, 0, .Evening)
     assert !d.hammers[0].wrecked() && d.hammers[0].gone() == 0

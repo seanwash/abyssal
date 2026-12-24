@@ -335,6 +335,7 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>, sounded: boo
         let (act, alarm) = calm_act(d, me, n)
         return Caption { kick: "SICK ANIMAL", title: latin, sub: name, act, alarm }
     }
+    if ray_hint(d, me) is .Some(says) { return Caption { act: says.clone() } }
     if diver.air < 25.0 { return Caption { act: "Air is low: rise to the surface to refill.", alarm: true } }
     if line_caption(d, me) is .Some(c) { return c }
     if share_caption(d, me) is .Some(c) { return c }
