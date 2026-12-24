@@ -658,23 +658,23 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         let vel = to_v3(bodies[i].vel)
         let drive = rules.hyp3(d.stroke.x, d.stroke.y * 0.7, d.stroke.z).to_f32()
         let acting = g.poses[i].glow > 0.1 || d.stroke.act && !(g.dive.target(i) is rules.Target.Nothing)
-        g.poses[i].step(bodies[i], std.f32.min(drive, 1.0), acting, d.down, dt)
+        let fires = (match g.gadgets.shots[i] { .Some(_) => true, .None => false }) || (match g.gadgets.waves[i] { .Some(w) => w.age < 0.8, .None => false }) || g.dive.on_harpoon(i).is_some()
+        g.poses[i].step(bodies[i], Doing { drive: std.f32.min(drive, 1.0), down: d.down, acting, to: g.reaches_for(i), grips: both_hands(g.dive, i), fires }, dt)
         let frame = g.poses[i].frame(bodies[i])
         frames[i] = frame
-        g.flesh.tool(frame, d)
-        g.flesh.diver(frame, g.poses[i], i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
+        g.flesh.diver(frame, g.poses[i], d, i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
         movers.push(Mover { at: to_v3(bodies[i].at), vel, r: 0.45, girth: 0.30, nose: frame.out(v3(0.0, 0.05, 0.62)), tail: frame.out(v3(0.0, -0.05, -1.45)) })
         g.poses[i].glow *= std.f32.exp(-(if d.stroke.act { 0.6f32 } else { 5.0 }) * dt)
-        if !d.down { g.breathe(i, frame.out(MOUTH), vel, g.poses[i].effort, dt) }
+        if !d.down { g.breathe(i, g.poses[i].mouth(frame), vel, g.poses[i].effort, dt) }
         lamps[i] = Lamp {
-            at: frame.out(LAMP)
+            at: g.poses[i].lamp(frame)
             aim: frame.turn(v3(0.0, -0.30, 1.0)).normalize_or_zero()
             strength: if d.down { 2.0 } else { 9.0 * sight(d) * sight(d) }
         }
     }
-    g.flesh.gadgets(g.gadgets, g.dive, frames, clock.to_f32())
+    g.flesh.gadgets(g.gadgets, g.dive, frames, g.poses, clock.to_f32())
     g.flats.mud.data.clear()
-    g.flesh.flights(g.takes, [frames[0].out(HAND), frames[1].out(HAND)])
+    g.flesh.flights(g.takes, [g.poses[0].palm(frames[0]), g.poses[1].palm(frames[1])])
     let beasts: Vec<math.Vec3> = []
     for i in 0..g.stage.creatures.len() {
         let b = g.dive.beasts[i]
