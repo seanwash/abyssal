@@ -1,0 +1,339 @@
+/// What divers can rely on when they meet the ebb pump.
+namespace rules
+
+/// Diver 0 with `kit` in the pump's basin, at `at`, as it wakes on a slack tide. Diver 1 is not here.
+fn by_the_pump(reef: Reef, kit: Option<Kit>, at: P3) -> Dive {
+    let d = in_slough(reef, 0.0, PUMP, -2.0)
+    d.divers[0].kit = kit
+    d.pump.breath = .Wakes
+    for l in mut d.haul { if l.of_tide() { l.lot = .Away } }
+    d.floats(0, at)
+    d
+}
+
+/// Puts diver `i` still at `at`.
+fn Dive.floats(mut d: Dive, i: u64, at: P3) {
+    d.divers[i].here = true
+    d.divers[i].body = Body { at, vel: P3.ZERO, yaw: 0.0 }
+}
+
+/// Puts the pump at the start of `breath`, with mouth `live` the one that draws.
+fn Dive.breathes(mut d: Dive, breath: Breath, live: u64 = 1) {
+    d.pump.breath = breath
+    d.pump.gone = 0.0
+    d.pump.live = live
+}
+
+/// Runs the dive for `seconds` with both divers' keys held as they are.
+fn Dive.runs(mut d: Dive, reef: Reef, seconds: f64, strokes: [Stroke; 2] = [Stroke {}, Stroke {}]) { for _i in 0..(seconds / DT).round().to_u64() { d.tick(reef, strokes) } }
+
+/// The keys to swim to `to`.
+fn Dive.makes_for(d: Dive, i: u64, to: P3) -> Stroke {
+    let way = to.less(d.divers[i].body.at)
+    let far = std.f64.max(1.0, hyp2(way.x, way.z))
+    Stroke { x: way.x / far, y: std.f64.clamp(way.y * 2.0, -1.0, 1.0), z: way.z / far }
+}
+
+/// A diver who knows the pump: at the ropes of the mouth that draws next, cutting the last of them only once
+/// it draws, then at the works. They pay the mites no heed, and go up for air when they need it.
+fn Dive.knows_pump(d: Dive, i: u64, mut rises: bool) -> Stroke {
+    let m = d.pump
+    let v = d.divers[i]
+    rises = v.air < (if rises { 95.0f64 } else { 30.0 })
+    if rises { return Stroke { y: 1.0 } }
+    if m.breath == Breath.Chokes { return if d.target(i) is .Works { Stroke { act: true } } else { d.makes_for(i, by_pump(0.0, 1.0, WORKS_HIGH)) } }
+    let first = m.live * 2 + i
+    let rope = if m.ropes[first] < 1.0 { first } else { m.live * 2 + 1 - i }
+    if !(m.nets[m.live] is .Hung) { return d.makes_for(i, by_pump(mouth_u(m.live) - PUMP.u, NET_OUT, LANE_TOP + 1.0)) }
+    let there = rope_at(rope)
+    let waits = m.breath != Breath.Draws && m.ropes[rope] > 0.8
+    if d.target(i) is .Rope { rope: got, by_hand } { if got == rope && by_hand { return Stroke { act: !waits } } }
+    // Over the lane, not through it.
+    let level = to_map(there.x, there.z).u - to_map(v.body.at.x, v.body.at.z).u
+    d.makes_for(i, if level.abs() > 1.5 { P3 { y: PUMP_FLOOR + LANE_TOP + 0.8, ..there } } else { there })
+}
+
+/// Seconds `n` divers who know it take to stop the pump, or a thousand if they do not.
+fn Dive.stops_pump(mut d: Dive, reef: Reef, n: u64) -> f64 {
+    let rises = [false, false]
+    for k in 0..(240.0 / DT).to_u64() {
+        let strokes = [Stroke {}, Stroke {}]
+        for i in 0..n { strokes[i] = d.knows_pump(i, mut rises[i]) }
+        d.tick(reef, strokes)
+        if d.pump.wrecked() { return k.to_f64() * DT }
+        if d.divers[0].down { break }
+    }
+    1000.0
+}
+
+test "a lone diver can stop it with any kit or none, whatever the tide is doing as they come" {
+    let reef = Zone.ElkhornSlough.reef()
+    for since in [0.0f64, 40.0, 115.0] {
+        for kit in [Option<Kit>.None, .Some(.Harpoon), .Some(.Sonar), .Some(.Medic)] {
+            let d = by_the_pump(reef, kit, by_pump(0.0, 14.0, 3.0))
+            d.tide.began = -since
+            let took = d.stops_pump(reef, 1)
+            assert took > 45.0 && took < 200.0
+        }
+    }
+}
+
+test "two divers with no kit can stop it together" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = by_the_pump(reef, .None, by_pump(-2.0, 14.0, 3.0))
+    d.floats(1, by_pump(2.0, 14.0, 3.0))
+    let took = d.stops_pump(reef, 2)
+    assert took > 40.0 && took < 150.0
+}
+
+test "a stroke to the side gets a diver out of the pull from anywhere in it, even against the bars" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (out, side) in [(0.5f64, 1.0f64), (0.5, -1.0), (2.0, 1.0), (4.0, -1.0), (7.0, 1.0), (11.0, 1.0)] {
+        let d = by_the_pump(reef, .None, by_pump(0.0, out, MOUTH_HIGH))
+        d.breathes(.Draws)
+        d.runs(reef, 1.5)
+        let air = d.divers[0].air
+        let way = uv(side, 0.0).at_height(0.0)
+        d.runs(reef, 1.5, [Stroke { x: way.x, z: way.z }, Stroke {}])
+        assert d.pump.push(d.divers[0].body.at).length() < 0.1
+        assert air - d.divers[0].air < 15.0
+    }
+}
+
+test "a diver who does nothing in the pull is held at the bars and loses air there" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = by_the_pump(reef, .None, by_pump(0.0, NET_OUT, MOUTH_HIGH))
+    d.breathes(.Draws)
+    d.runs(reef, 6.0)
+    assert PUMP.v - d.map_of(0).v < 1.0
+    assert d.divers[0].air < 88.0
+}
+
+test "the water over the lanes never moves, and neither does a lane's while its mouth is still" {
+    let d = by_the_pump(Zone.ElkhornSlough.reef(), .None, by_pump(0.0, 9.0, 5.0))
+    for breath in Breath.values() {
+        d.breathes(breath, 0)
+        for _i in 0..20 {
+            d.pump.gone += 0.25
+            for i in 0..MOUTHS { for out in [0.5f64, 4.0, 7.0, 12.0] {
+                let aside = mouth_u(i) - PUMP.u
+                assert d.pump.push(by_pump(aside, out, LANE_TOP + 0.4)).length() == 0.0
+                let speed = d.pump.push(by_pump(aside, out, MOUTH_HIGH)).length()
+                if breath == Breath.Draws && i != 0 || breath == Breath.Blows && i == 0 { assert speed == 0.0 }
+            } }
+        }
+    }
+}
+
+test "the mouth that stays quiet through a blast draws next, and once two parts are gone never twice running" {
+    let reef = Zone.ElkhornSlough.reef()
+    for broken in 0u64..3 {
+        let d = by_the_pump(reef, .None, by_pump(0.0, 15.0, 6.0))
+        d.pump.broken = broken
+        let quiet: u64 = 9
+        let drew: Vec<u64> = []
+        for _i in 0..(150.0 / DT).to_u64() {
+            let was = d.pump.breath
+            d.divers[0].air = AIR_MAX
+            d.floats(0, by_pump(0.0, 15.0, 6.0))
+            d.runs(reef, DT)
+            if d.pump.breath == Breath.Blows { for i in 0..MOUTHS { if !d.pump.vents(i) { quiet = i } } }
+            if d.pump.breath == Breath.Draws && was != Breath.Draws {
+                assert d.pump.live == quiet
+                drew.push(d.pump.live)
+            }
+        }
+        assert drew.len() > 4
+        for i in 1..drew.len() { assert if broken < 2 { drew[i] == 1 } else { drew[i] != drew[i - 1] } }
+    }
+}
+
+test "a net cut while its mouth draws chokes the pump, and one cut at any other time sinks until the next blast" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (breath, net, chokes) in [(Breath.Draws, 1u64, true), (Breath.Fills, 1, true), (Breath.Draws, 0, false), (Breath.Coughs, 1, false)] {
+        let d = by_the_pump(reef, .None, by_pump(9.0, 12.0, 6.0))
+        d.breathes(breath)
+        d.runs(reef, 1.0)
+        for rope in [net * 2, net * 2 + 1] { d.cut_rope(rope, 0, 1.0) }
+        let choked = false
+        for _i in 0..(9.0 / DT).to_u64() {
+            d.runs(reef, DT)
+            if d.pump.breath == Breath.Chokes { choked = true }
+        }
+        assert choked == chokes
+        assert d.pump.nets[net] is .Gone || d.pump.nets[net] is .Hung
+        d.runs(reef, 20.0)
+        assert d.pump.nets[net] is .Hung && d.pump.ropes[net * 2] == 0.0
+    }
+}
+
+test "a rope keeps its cuts from breath to breath, and the works keep what was done to them" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = by_the_pump(reef, .None, rope_at(2))
+    d.breathes(.Coughs)
+    d.runs(reef, 2.0, [Stroke { act: true }, Stroke {}])
+    let cut = d.pump.ropes[2]
+    assert cut > 0.5 && cut < 0.8
+    d.floats(0, by_pump(0.0, 15.0, 6.0))
+    d.runs(reef, 25.0)
+    assert d.pump.ropes[2] == cut
+    d.breathes(.Chokes)
+    d.floats(0, by_pump(0.0, 1.0, WORKS_HIGH))
+    d.runs(reef, 3.0, [Stroke { act: true }, Stroke {}])
+    let done = d.pump.works
+    assert done > 0.4 && done < 0.6
+    d.floats(0, by_pump(0.0, 15.0, 6.0))
+    d.runs(reef, 15.0)
+    assert d.pump.breath != Breath.Chokes && d.pump.works == done
+}
+
+test "it calls no mites at first, then one for each diver" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (divers, broken, sent) in [(1u64, 0u64, 0u64), (1, 1, 1), (2, 1, 2), (2, 0, 0)] {
+        let d = by_the_pump(reef, .None, by_pump(-9.0, 15.0, 6.0))
+        if divers == 2 { d.floats(1, by_pump(9.0, 15.0, 6.0)) }
+        d.pump.broken = broken
+        d.breathes(.Blows)
+        d.runs(reef, BLOWS + 0.2)
+        let out: u64 = 0
+        for k in d.pump.mites { if k.flies() { out += 1 } }
+        assert out == sent
+    }
+}
+
+test "a mite winds up in plain sight, so a diver who swims off is missed and one who stays is thrown" {
+    let reef = Zone.ElkhornSlough.reef()
+    for leaves in [true, false] {
+        let d = by_the_pump(reef, .None, by_pump(0.0, 11.0, 5.5))
+        d.breathes(.Fills)
+        d.pump.mites[0] = Mite { body: Body { at: by_pump(0.0, 10.0, 5.5), vel: P3.ZERO, yaw: 0.0 }, doing: .Winds { ready: 0.0 }, hull: MITE_TOUGH }
+        d.runs(reef, 0.3)
+        let way = uv(0.0, -1.0).at_height(0.0)
+        d.runs(reef, MITE_WINDS, [if leaves { Stroke { x: way.x, z: way.z } } else { Stroke {} }, Stroke {}])
+        assert (d.divers[0].air > 90.0) == leaves
+    }
+}
+
+test "a tap hits a mite even with a hand on a rope, and three taps wreck it" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = by_the_pump(reef, .None, rope_at(2))
+    d.breathes(.Fills)
+    d.pump.mites[0] = Mite { body: Body { at: rope_at(2).plus(P3 { x: 0.0, y: 0.9, z: 0.0 }), vel: P3.ZERO, yaw: 0.0 }, doing: .Cools { left: 9.0 }, hull: MITE_TOUGH }
+    assert d.target(0) is .Rope { .. }
+    for _i in 0..3 {
+        assert d.pump.mites[0].flies()
+        d.pump.mites[0].body.at = rope_at(2).plus(P3 { x: 0.0, y: 0.9, z: 0.0 })
+        d.tick(reef, [Stroke { beat: Beat.Short }, Stroke {}])
+        d.runs(reef, 0.4)
+    }
+    assert !d.pump.mites[0].flies()
+}
+
+test "when everyone is out of air it starts afresh, and says what undid them" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (breath, aside, up, why) in [(Breath.Draws, 0.0f64, MOUTH_HIGH, Harm.Bars), (Breath.Blows, MOUTH_APART, MOUTH_HIGH, Harm.Blast), (Breath.Draws, 9.5, 6.0, Harm.Breathing)] {
+        let d = by_the_pump(reef, .None, by_pump(aside, 1.0, up))
+        d.pump.broken = 2
+        d.breathes(breath)
+        d.divers[0].air = 5.0
+        while d.wiped <= 0.0 { d.runs(reef, DT) }
+        assert d.pump.undid[0] == why
+        d.runs(reef, WIPE_RESET + 0.1)
+        assert !d.divers[0].down && d.pump.broken == 0 && d.pump.breath == Breath.Sleeps
+    }
+}
+
+/// The slough with its pump just stopped by diver 0.
+fn after_the_pump(reef: Reef) -> Dive {
+    let d = by_the_pump(reef, .None, by_pump(0.0, 1.0, WORKS_HIGH))
+    d.pump.broken = PUMP_PARTS - 1
+    d.breathes(.Chokes)
+    while !d.pump.wrecked() { d.runs(reef, DT, [Stroke { act: true }, Stroke {}]) }
+    d
+}
+
+test "the way through the pump opens only once it has stopped, and ends at the grille" {
+    let reef = Zone.ElkhornSlough.reef()
+    for stopped in [false, true] {
+        let d = if stopped { after_the_pump(reef) } else { by_the_pump(reef, .None, by_pump(0.0, 3.0, 1.0)) }
+        d.floats(0, by_pump(0.0, 3.0, 1.2))
+        for _i in 0..(20.0 / DT).to_u64() {
+            d.divers[0].air = AIR_MAX
+            d.tick(reef, [d.makes_for(0, by_pump(0.0, -40.0, -1.0)), Stroke {}])
+        }
+        let past = d.map_of(0).v - PUMP.v
+        assert if stopped { past > GRILLE - 1.0 && past < GRILLE } else { past < 0.0 }
+    }
+}
+
+test "once it has stopped no hammer strikes, though its bolts can still be loosened, and the log keeps that it stopped" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = after_the_pump(reef)
+    for _i in 0..(30.0 / DT).to_u64() {
+        d.divers[0].air = AIR_MAX
+        d.runs(reef, DT)
+        for e in d.events { assert !(e is .Hammered { .. }) }
+    }
+    d.turn_bolt(0, 0, 0, 1.0)
+    assert d.hammers[0].out(0)
+    assert d.quiet() && d.log.stilled
+    let kept = Log.read(d.log.write())
+    assert kept is .Some(l) && l.stilled
+    assert !Log.new().stilled
+}
+
+test "it leaves Leopard Shark's Tide and its grit, once each" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = after_the_pump(reef)
+    d.runs(reef, 0.1)
+    let (fins, grit) = (false, false)
+    for l in d.haul {
+        if l.from != .Some(d.pump_mark()) { continue }
+        assert l.lot == Lot.Lying
+        match l.thing { .Gear { piece } => fins = piece.title == (Title.Named { power: .LeopardShark }), .Find { item } => grit = item == Item.BlackGrit }
+    }
+    assert fins && grit
+}
+
+test "with Leopard Shark's Tide a current carries a diver who goes with it, and never slows one who goes against it" {
+    let reef = Zone.ElkhornSlough.reef()
+    let gone: Vec<f64> = []
+    for (worn, way) in [(false, 1.0f64), (true, 1.0), (false, -1.0), (true, -1.0)] {
+        // The ebb, out in the channel by Kirby Park, runs toward lower u.
+        let d = in_slough(reef, 40.0, uv(126.0, 8.0), -4.0)
+        if worn { d.divers[0].build.powers[Power.LeopardShark.tag()] = true }
+        let to = uv(way, 0.0).at_height(0.0)
+        d.runs(reef, 3.0, [Stroke { x: to.x, z: to.z }, Stroke {}])
+        gone.push((d.map_of(0).u - 126.0).abs())
+    }
+    assert gone[1] > gone[0] + 2.0
+    assert (gone[3] - gone[2]).abs() < 0.2
+}
+
+test "what a browser reads of the pump is what the server wrote" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = by_the_pump(reef, .None, by_pump(0.0, 9.0, 5.0))
+    d.breathes(.Draws, 2)
+    d.pump.gone = 3.25
+    d.pump.broken = 2
+    d.pump.works = 0.5
+    d.pump.nets = [.Gone, .Hung, .Loose { out: 3.5, up: 1.25 }]
+    d.pump.ropes = [1.0, 1.0, 0.0, 0.6, 1.0, 1.0]
+    d.pump.undid = [.Mite, .Blast]
+    d.pump.mites[1] = Mite { body: Body { at: P3 { x: 1.0, y: -2.0, z: 3.0 }, vel: P3.ZERO, yaw: 0.5 }, doing: .Winds { ready: 0.25 }, hull: 2.0 }
+    d.log.stilled = true
+    d.events = [.PartBroken { by: 1, left: 2 }, .RopeCut { rope: 5, by: 1 }, .MiteHit { mite: 1, by: 0 }]
+    let e = Dive.new(reef, Log.new())
+    assert e.read(d.write(0, 0, false)).is_some()
+    let m = e.pump
+    assert m.here && m.breath == Breath.Draws && m.gone == 3.25 && m.live == 2 && m.broken == 2 && m.works == 0.5
+    assert m.nets[0] is .Gone && m.nets[1] is .Hung
+    assert m.nets[2] is .Loose { out, up } && out == 3.5 && up == 1.25
+    assert m.ropes[1] == 1.0 && (m.ropes[3] - 0.6).abs() < 0.01
+    assert m.undid[0] == Harm.Mite && m.undid[1] == Harm.Blast
+    assert m.mites[0].doing is .Home && m.mites[1].winding() == 0.25 && m.mites[1].hull == 2.0
+    assert e.log.stilled
+    assert e.events[0] is .PartBroken { by: 1, left: 2 }
+    assert e.events[1] is .RopeCut { rope: 5, by: 1 }
+    assert e.events[2] is .MiteHit { mite: 1, by: 0 }
+}

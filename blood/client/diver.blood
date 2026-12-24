@@ -534,7 +534,8 @@ fn Mesh.arm(mut m: Mesh, f: Frame, p: Pose, side: f32, carries: bool, o: Outfit)
 fn both_hands(d: rules.Dive, i: u64) -> bool {
     d.divers[i].stroke.act && match d.target(i) {
         .Hold { .. } | .Rung { .. } | .Wheel | .Valve | .Lever { .. } => true
-        .Bolt { by_hand, .. } => by_hand
+        .Bolt { by_hand, .. } | .Rope { by_hand, .. } => by_hand
+        .Works => true
         .Bag { find } => d.haul[find].thing.pry()
         _ => false
     }
@@ -556,6 +557,9 @@ fn Game.reaches_for(g: Game, i: u64) -> Option<math.Vec3> {
         .Bolt { hammer, bolt, .. } => .Some(to_v3(d.hammers[hammer].bolt_at(bolt)))
         .Lever { hammer } => .Some(to_v3(d.hammers[hammer].lever_at()))
         .Pup { .. } => .Some(g.cove.pup.at)
+        .Rope { rope, .. } => .Some(to_v3(rules.rope_at(rope)))
+        .Works => .Some(to_v3(rules.works_at()))
+        .Mite { mite } => .Some(to_v3(d.pump.mites[mite].body.at))
         .Climb | .Nothing => .None
     }
 }

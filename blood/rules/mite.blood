@@ -1,0 +1,211 @@
+/// Mites, the small machines the ebb pump calls once a part of it is wrecked. A mite flies to the nearest
+/// diver, stops, winds up in plain sight and lets go a shock that throws whoever is near, off a rope or the
+/// works too. It has no plating: a tap of the key hits it, and a few hits break it. The pump calls another
+/// with its next breath.
+namespace rules
+
+const MITE_HULL: Hull = Hull { r: 0.3, h: 0.25 }
+/// Hits by hand that break one, and what a bolt and a cut count as in them.
+pub const MITE_TOUGH: f64 = 3.0
+const MITE_BOLT: f64 = 3.0
+const MITE_CUT: f64 = 1.5
+/// How far a hand and a bolt reach one. Height counts half for a hand, as it does for the drone.
+const MITE_GRASP: f64 = 2.1
+const MITE_SHOT: f64 = 7.0
+const MITE_REEL: f64 = 1.6
+/// How fast it flies, how near its prey it stops, and the seconds it takes to wind up.
+const MITE_FLIES: f64 = 2.3
+const MITE_NEAR: f64 = 1.3
+pub const MITE_WINDS: f64 = 1.1
+/// How far its shock reaches, and what that costs.
+pub const MITE_REACH: f64 = 1.9
+const MITE_AIR: f64 = 12.0
+const MITE_THROW: f64 = 3.2
+/// Seconds it hangs limp after a shock, after a hit and after a ping, and that a wreck is seen.
+const MITE_COOLS: f64 = 3.0
+const MITE_STUNNED: f64 = 0.7
+const MITE_PINGED: f64 = 4.0
+const MITE_SINKS: f64 = 3.0
+
+@derive(Copy) pub enum Whirr {
+    /// In the pump.
+    Home,
+    Hunts,
+    /// Winding up, 0 to 1.
+    Winds { ready: f64 },
+    Cools { left: f64 },
+    /// Wrecked, and sinking.
+    Dead { ago: f64 },
+}
+
+@derive(Copy) pub struct Mite {
+    pub body: Body = Body { at: P3 { x: 0.0, y: 0.0, z: 0.0 }, vel: P3 { x: 0.0, y: 0.0, z: 0.0 }, yaw: 0.0 }
+    pub doing: Whirr = Whirr.Home
+    /// Hits left in it.
+    pub hull: f64 = 0.0
+    /// Seconds before each diver can hit it by hand again.
+    swings: [f64; 2] = [0.0, 0.0]
+    prey: Option<u64> = Option<u64>.None
+}
+
+pub fn Mite.flies(k: Mite) -> bool { !(k.doing is .Home) && !(k.doing is .Dead { .. }) }
+pub fn Mite.winding(k: Mite) -> f64 { if k.doing is .Winds { ready } { ready } else { 0.0 } }
+
+/// Where mite `n` comes out of the pump: a hatch to each side of its works.
+pub fn hatch_at(n: u64) -> P3 { by_pump(if n == 0 { -3.0 } else { 3.0 }, 0.8, 4.8) }
+
+/// Sends out as many mites as it should have: none until a part is wrecked, then one for each diver here.
+fn Dive.call_mites(mut d: Dive) {
+    if d.pump.broken == 0 { return }
+    let want: u64 = 0
+    for v in d.divers { if v.swimming() && in_basin(v.body.at) { want += 1 } }
+    let sent = false
+    for n in 0u64..2 {
+        if n >= want || !(d.pump.mites[n].doing is .Home) { continue }
+        d.pump.mites[n] = Mite { body: Body { at: hatch_at(n), vel: P3.ZERO, yaw: 0.0 }, doing: .Hunts, hull: MITE_TOUGH }
+        sent = true
+    }
+    if sent { d.events.push(Event.MitesCalled) }
+}
+
+/// The nearest mite that diver `me` can hit, and how far off it is.
+fn Dive.mite_near(d: Dive, me: u64) -> Option<(u64, f64)> {
+    let best = Option<(u64, f64)>.None
+    let near: f64 = 1.0e9
+    let v = d.divers[me]
+    for n in 0u64..2 {
+        let k = d.pump.mites[n]
+        if !k.flies() { continue }
+        let to = k.body.at.less(v.body.at)
+        let far = to.length()
+        if !(if v.carries(.Harpoon) { far < MITE_SHOT } else { hyp3(to.x, to.y * 0.5, to.z) < v.reach(MITE_GRASP) }) || far >= near { continue }
+        best = .Some((n, far))
+        near = far
+    }
+    best
+}
+
+/// Whether a press of diver `me`'s key would hit a mite now.
+fn Dive.can_swat(d: Dive, me: u64, n: u64) -> bool { if d.divers[me].carries(.Harpoon) { d.divers[me].reload <= 0.0 } else { d.pump.mites[n].swings[me] <= 0.0 } }
+
+/// Diver `by` hits mite `n`.
+fn Dive.swat(mut d: Dive, n: u64, by: u64) {
+    if !d.can_swat(by, n) { return }
+    let v = d.divers[by]
+    let bolt = v.carries(.Harpoon)
+    if bolt { if !d.fire(by, MITE_REEL) { return } } else { d.pump.mites[n].swings[by] = SWING }
+    let k = d.pump.mites[n]
+    let way = k.body.at.less(v.body.at)
+    d.divers[by].body.yaw = std.f64.atan2(way.x, way.z)
+    k.hull -= if bolt { MITE_BOLT } else if v.carries(.Medic) { MITE_CUT } else { 1.0 }
+    k.body.vel = k.body.vel.plus(way.unit().times(2.4))
+    if k.hull > 0.0 {
+        k.doing = .Cools { left: MITE_STUNNED }
+        d.pump.mites[n] = k
+        d.events.push(Event.MiteHit { mite: n, by })
+        return
+    }
+    k.doing = .Dead { ago: 0.0 }
+    d.pump.mites[n] = k
+    d.events.push(Event.MiteWrecked { mite: n, by })
+}
+
+/// A ping from diver `by` stuns every mite in reach.
+fn Dive.stun_mites(mut d: Dive, by: u64) {
+    let more = 1.0 + d.divers[by].build.share(.Ping)
+    for k in mut d.pump.mites { if k.flies() && k.body.at.dist(d.divers[by].body.at) < PING_REACH * more { k.doing = .Cools { left: MITE_PINGED * more } } }
+}
+
+/// The diver mite `n` goes for: the nearest, unless its fellow has them and there is another.
+fn Dive.mite_prey(d: Dive, n: u64) -> Option<u64> {
+    let k = d.pump.mites[n]
+    let fellow = d.pump.mites[1 - n]
+    let best = Option<u64>.None
+    let near: f64 = 1.0e9
+    for i in 0u64..2 {
+        let v = d.divers[i]
+        if !v.swimming() || !in_basin(v.body.at) { continue }
+        let far = v.body.at.dist(k.body.at)
+        if fellow.flies() && fellow.prey == .Some(i) { far += 6.0 }
+        if v.build.has(.Killdeer) { far -= DRAWS }
+        if k.prey == .Some(i) { far -= 2.0 }
+        if far < near {
+            best = .Some(i)
+            near = far
+        }
+    }
+    best
+}
+
+/// One step of both mites.
+fn Dive.live_mites(mut d: Dive, reef: Reef, dt: f64) {
+    for n in 0u64..2 {
+        let k = d.pump.mites[n]
+        if k.doing is .Home { continue }
+        for i in 0u64..2 { k.swings[i] = std.f64.max(0.0, k.swings[i] - dt) }
+        k.prey = if k.flies() { d.mite_prey(n) } else { .None }
+        let goal = P3.ZERO
+        match k.doing {
+            .Home => {}
+            .Hunts => if k.prey is .Some(i) {
+                let to = d.divers[i].body.at.less(k.body.at)
+                k.body.yaw += wrap_angle(std.f64.atan2(to.x, to.z) - k.body.yaw) * ease(6.0, dt)
+                goal = steer(reef, k.body, d.divers[i].body.at.plus(P3 { x: 0.0, y: 0.3, z: 0.0 }), MITE_FLIES, MITE_HULL, 0.3)
+                if to.length() < MITE_NEAR { k.doing = .Winds { ready: 0.0 } }
+            }
+            .Winds { ready } => {
+                let wound = ready + dt / MITE_WINDS
+                k.doing = if wound < 1.0 { .Winds { ready: wound } } else { .Cools { left: MITE_COOLS } }
+                if wound >= 1.0 {
+                    d.pump.mites[n] = k
+                    d.mite_shocks(n)
+                    k = d.pump.mites[n]
+                }
+            }
+            .Cools { left } => {
+                goal = P3 { x: 0.0, y: -0.15, z: 0.0 }
+                k.doing = if left > dt { .Cools { left: left - dt } } else { .Hunts }
+            }
+            .Dead { ago } => {
+                goal = P3 { x: 0.0, y: -1.4, z: 0.0 }
+                k.doing = if ago + dt < MITE_SINKS { .Dead { ago: ago + dt } } else { .Home }
+            }
+        }
+        k.body.vel = k.body.vel.toward(goal, ease(3.5, dt))
+        drift(reef, mut k.body, MITE_HULL, dt)
+        // It keeps out of the machine that sent it.
+        let at = to_map(k.body.at.x, k.body.at.z)
+        if at.v > PUMP.v - 0.6 { k.body.at = uv(at.u, PUMP.v - 0.6).at_height(k.body.at.y) }
+        d.pump.mites[n] = k
+    }
+}
+
+/// Mite `n` lets its charge go.
+fn Dive.mite_shocks(mut d: Dive, n: u64) {
+    d.events.push(Event.MiteShocked { mite: n })
+    let from = d.pump.mites[n].body.at
+    for i in 0u64..2 {
+        let to = d.divers[i].body.at.less(from)
+        if !d.divers[i].swimming() || to.length() > MITE_REACH { continue }
+        d.divers[i].body.vel = d.divers[i].body.vel.plus(to.unit().times(MITE_THROW))
+        d.pump_hurts(i, MITE_AIR, .Mite)
+    }
+}
+
+fn Mite.write(k: Mite, mut p: Pen) {
+    let (doing, x): (u8, f64) = match k.doing { .Home => (0, 0.0), .Hunts => (1, 0.0), .Winds { ready } => (2, ready), .Cools { left } => (3, left), .Dead { ago } => (4, ago) }
+    p.byte(doing)
+    if doing == 0 { return }
+    p.body(k.body)
+    for n in [x, k.hull, k.swings[0], k.swings[1]] { p.num(n) }
+}
+
+fn read_mite(mut r: std.bytes.Reader) -> Option<Mite> {
+    let doing = r.u8()?
+    if doing == 0 { return .Some(Mite {}) }
+    let body = read_body(mut r)?
+    let x = read_num(mut r)?
+    let k = Mite { body, hull: read_num(mut r)?, swings: [read_num(mut r)?, read_num(mut r)?] }
+    k.doing = match doing { 1 => .Hunts, 2 => .Winds { ready: x }, 3 => .Cools { left: x }, 4 => .Dead { ago: x }, _ => return .None }
+    .Some(k)
+}

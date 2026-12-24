@@ -10,7 +10,7 @@ namespace rules
 @derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Stat { Air, Depth, Guard, Swim, Calm, Reload, Harpoon, Ping, Medic, Light, Luck, Bag, Aura }
 
 /// The rule of the dive that a named piece changes.
-@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Power { ElephantSeal, Siphonophore, Killdeer, Mola, Midshipman, Dolphin, Otter, Oystercatcher, Octopus }
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Power { ElephantSeal, Siphonophore, Killdeer, Mola, Midshipman, Dolphin, Otter, Oystercatcher, Octopus, LeopardShark }
 
 /// One line on a piece: percent of a stat, or whole bag slots.
 @derive(Copy, Eq) pub struct Perk { pub stat: Stat, pub amount: i32 }
@@ -37,8 +37,8 @@ fn Stat.facts(s: Stat) -> StatFacts {
     }
 }
 
-/// Whether only calming its own animal gives it, and never chance.
-fn Power.given(p: Power) -> bool { p is .Octopus }
+/// Whether only calming its own animal or stopping the pump gives it, and never chance.
+fn Power.given(p: Power) -> bool { p is .Octopus | .LeopardShark }
 
 /// The line in words, such as "12% faster calming".
 pub fn Perk.words(p: Perk) -> str {
@@ -133,6 +133,12 @@ pub fn Power.facts(p: Power) -> PowerFacts {
             note: "A giant Pacific octopus can spread its arms more than four metres across, and tastes what its suckers touch."
             lost: "less reach to calm, bag and buddy-breathe"
         }
+        .LeopardShark => PowerFacts {
+            name: "Leopard Shark’s Tide", slot: .Fins, perks: [Perk { stat: .Swim, amount: 6 }]
+            power: "Currents carry you, but never push you back."
+            note: "Leopard sharks ride the flood into the slough to feed over the mud, and leave with the ebb."
+            lost: "currents push you back again"
+        }
     }
 }
 
@@ -202,7 +208,7 @@ fn Rng.perk(mut r: Rng, stat: Stat) -> Perk {
 /// A new piece, without its id. `luck` raises the odds of the finer tiers, as a share of the usual
 /// ones, and a `fine` one, such as a machine's salvage, is never tuned. A named piece is one the
 /// party does not have, by `owned`, until it has them all.
-fn roll(mut rng: Rng, luck: f64, fine: bool, owned: [bool; 9]) -> Piece {
+fn roll(mut rng: Rng, luck: f64, fine: bool, owned: [bool; 10]) -> Piece {
     let better = 1.0 + std.f64.max(luck, 0.0)
     let most = std.f64.min(MOST_FINE, FINE_CHANCE * better)
     // Rolling only among the tiers allowed keeps named against rare at the same odds.
@@ -253,7 +259,7 @@ pub fn Family.found(f: Family, logged: [Item]) -> u64 {
 }
 
 /// Everything a diver wears and the party's boons, added up.
-@derive(Copy) pub struct Build { sums: [i32; 13] = [0; 13], powers: [bool; 9] = [false; 9] }
+@derive(Copy) pub struct Build { sums: [i32; 13] = [0; 13], powers: [bool; 10] = [false; 10] }
 
 fn Build.add(mut b: Build, p: Perk) { b.sums[p.stat.tag()] += p.amount }
 fn Build.put_on(mut b: Build, p: Piece) {
@@ -319,6 +325,13 @@ fn Diver.refill(mut d: Diver, dt: f64) {
 /// How much of the air a bite or shock would cost a diver it still does.
 fn Build.felt(b: Build) -> f64 { spared(b.share(.Guard)) * (if b.has(.Killdeer) { 0.6666666666666666 } else { 1.0 }) }
 
+/// What a current of `water` does to this diver. With Leopard Shark's Tide, none of it runs against the way they swim.
+fn Diver.borne(v: Diver, water: P3) -> P3 {
+    let way = P3 { x: v.stroke.x, y: 0.0, z: v.stroke.z }
+    if !v.build.has(.LeopardShark) || way.length() < 0.1 { return water }
+    water.less(way.unit().times(std.f64.min(0.0, water.dot(way.unit()))))
+}
+
 /// How many times farther Octopus's Reach reaches.
 const LONGER: f64 = 1.5
 
@@ -378,6 +391,7 @@ fn Dive.lay_gear(mut d: Dive, left: [Loot]) {
     for i in 0..d.beasts.len() { if d.beasts[i].leaves().len() > 0 { d.haul.push(Loot { from: .Some(i), ..none }) } }
     if d.drone.here { d.haul.push(Loot { from: .Some(d.beasts.len()), ..none }) }
     for h in 0..d.hammers.len() { d.haul.push(Loot { from: .Some(d.hammer_mark(h)), ..none }) }
+    if d.pump.here { d.haul.push(Loot { from: .Some(d.pump_mark()), ..none }) }
 }
 
 /// The better finds of the luckier diver.
@@ -393,7 +407,7 @@ fn Dive.roll_piece(mut d: Dive, luck: f64, fine: bool, reward: Option<Power>) ->
     let had: Vec<Piece> = []
     for p in d.log.locker.pieces { had.push(p) }
     for l in d.haul { if l.thing is .Gear { piece } && l.lot != Lot.Away { had.push(piece) } }
-    let owned: [bool; 9] = [false; 9]
+    let owned: [bool; 10] = [false; 10]
     for p in had { if p.title is .Named { power } { owned[power.tag()] = true } }
     let piece = match reward {
         .Some(p) if !owned[p.tag()] => p.piece(d.chance.below(3))

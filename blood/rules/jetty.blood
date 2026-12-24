@@ -1,0 +1,48 @@
+/// The jetty, the slough's last stop: a basin under old piles where the ebb pump stands, and behind it the
+/// cut that its pipe runs down, out to sea. Where it all lies hangs off `PUMP`, in pump.blood.
+namespace rules
+
+/// How far the basin reaches to each side and south of the pump, and how wide the way into it is.
+const BASIN_HALF: f64 = 12.0
+const BASIN_LONG: f64 = 18.0
+const BASIN_DOOR: f64 = 4.5
+/// The cut behind the pump: how far to each side, how deep where a grille closes it, and how far on that is.
+const CUT_HALF: f64 = 4.6
+const CUT_DEEP: f64 = -11.4
+pub const GRILLE: f64 = 24.0
+/// The pipe's middle, east of the way through the pump, and half how thick it is.
+pub const PIPE_ASIDE: f64 = -2.2
+pub const PIPE_THICK: f64 = 0.9
+
+/// How far north of the pump's face `p` is.
+fn north_of_pump(p: Uv) -> f64 { p.v - PUMP.v }
+
+/// How high the cut's floor lies, `on` metres past the pump.
+pub fn cut_floor(on: f64) -> f64 { PUMP_FLOOR + (CUT_DEEP - PUMP_FLOOR) * smooth(PUMP_DEEP, GRILLE + 4.0, on) }
+
+/// How high the floor lies at `p` once the jetty has been cut into `bed`.
+fn jetty_bed(p: Uv, bed: f64) -> f64 {
+    let (off, on) = ((p.u - PUMP.u).abs(), north_of_pump(p))
+    if off > BASIN_HALF + 4.0 || on < -BASIN_LONG - 8.0 || on > 60.0 { return bed }
+    // The basin, with rock banked up its sides, and the way in from the south.
+    let basin = smooth(BASIN_HALF + 1.6, BASIN_HALF - 1.4, off) * smooth(-BASIN_LONG - 0.2, -BASIN_LONG + 2.6, on) * smooth(PUMP_DEEP + 1.2, PUMP_DEEP + 0.2, on)
+    let door = smooth(BASIN_DOOR + 2.4, BASIN_DOOR - 0.6, off) * smooth(-BASIN_LONG - 8.0, -BASIN_LONG - 5.0, on) * smooth(-BASIN_LONG + 6.0, -BASIN_LONG + 3.0, on)
+    let cut = smooth(CUT_HALF + 1.8, CUT_HALF - 0.4, off) * smooth(PUMP_DEEP - 1.0, PUMP_DEEP, on)
+    let h = bed
+    h += (std.f64.min(bed, -7.0 - 1.4 * smooth(-BASIN_LONG, -BASIN_LONG + 5.0, on)) - h) * door
+    h += (PUMP_FLOOR - h) * basin
+    h + (cut_floor(on) - h) * cut
+}
+
+/// Keeps a diver this side of the grille across the cut. The pipe goes on through it, and nobody else does.
+fn stop_at_grille(mut s: Body) {
+    let at = to_map(s.at.x, s.at.z)
+    let end = PUMP.v + GRILLE - DIVER.r
+    if at.v <= end || (at.u - PUMP.u).abs() > CUT_HALF + 2.0 { return }
+    s.at = uv(at.u, end).at_height(s.at.y)
+    s.vel = uv(to_map(s.vel.x, s.vel.z).u, 0.0).at_height(s.vel.y)
+}
+
+/// The jetty's areas: the basin, and the cut behind the pump.
+fn basin_area() -> Area { area("The Jetty", "Dark water under old piles", uv(PUMP.u, PUMP.v - 8.0), 14.0, 0x2c4a4c, 0.93, 0.95, 0.45) }
+fn cut_area() -> Area { area("Behind the Pump", "A pipe, going on into the dark", uv(PUMP.u, PUMP.v + 16.0), 12.0, 0x0c1c26, 0.97, 0.62, 0.10) }

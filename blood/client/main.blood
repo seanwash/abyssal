@@ -558,6 +558,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             }
             .Struck { .. } | .Cracked { .. } | .Wrecked { .. } | .Glanced { .. } | .Shocked | .Opened { .. } => g.hear_drone(e)
             .Hammered { .. } | .Caught { .. } | .Knocked { .. } | .BoltOut { .. } | .Toppled { .. } | .BoltsFound { .. } | .SongBroken { .. } | .Shaken { .. } | .Jarred { .. } => g.hear_hammer(e)
+            .PumpWoke | .Choked { .. } | .PartBroken { .. } | .PumpStopped { .. } | .Sliced { .. } | .RopeCut { .. } | .NetSunk { .. } | .MitesCalled | .MiteShocked { .. } | .MiteHit { .. } | .MiteWrecked { .. } => g.hear_pump(e)
             .Again => {
                 g.was = g.dive.bodies()
                 g.focus = to_v3(g.dive.divers[g.me].body.at)
