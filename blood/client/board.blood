@@ -722,7 +722,7 @@ fn Hud.board_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
         .Loose { .. } => "[F] Pick up this clue"
         .Asked { question } => if b.carrying() { "[F] Pin it here    [Esc] Put it back" } else if first_open(s, question).is_some() { "[F] Choose an answer" } else { "" }
         .Answer { question, answer } => if d.divers[1 - me].here && s.case.marked(question, true) == .Some(answer) { "" } else { "[F] Mark this answer" }
-        .Turn { page } => "[F] Turn to ${page.words().name}"
+        .Turn { .. } => "[F] Turn the page"
         .Pinned { .. } => ""
     }, p)
 }

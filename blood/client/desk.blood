@@ -254,7 +254,7 @@ fn whose(e: rules.Entry) -> str { if e.yours && e.theirs { "both of you" } else 
 /// The shelf: every find by rank, what the last trip brought marked, and how many are still down there.
 fn Hud.shelf(mut h: Hud, d: rules.Dive, s: rules.Shelf, k: Desk, p: Spread) {
     let picked = k.picked(s)
-    let all = rules.Item.values()
+    let all = [i for i in rules.Item.values() if s.expects(i)]
     let most: u64 = 0
     for side in sides() {
         let n: u64 = 0
@@ -499,7 +499,7 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
             // A low window has room for only the chosen find's own family beside its drawing.
             let low = p.foot - p.top < 470.0
             let all: Vec<rules.Family> = []
-            for f in move rules.families() { if !low || (picked is .Some(e) && f.items.contains(e.item)) { all.push(move f) } }
+            for f in move rules.families() { if f.items.any({ i => s.expects(i) }) && (!low || (picked is .Some(e) && f.items.contains(e.item))) { all.push(move f) } }
             let foot = if all.len() > 0 { p.foot - 38.0 - 23.0 * all.len().to_f32() } else { p.foot }
             let size = h.fit(foot - 24.0 - DRAWING, { mut g, size => g.shelf_card(d, me, s, k, x, top, width, size) })
             let end = h.shelf_card(d, me, s, k, x, top, width, size) + 14.0

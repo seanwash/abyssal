@@ -104,5 +104,8 @@ pub fn Item.once(i: Item) -> bool {
     rank == Rank.Fossil || rank == Rank.Evidence
 }
 
+/// The zone a find is from. Until that zone is open the shelf does not count it as missing.
+pub fn Item.zone(i: Item) -> Zone { match i { _ => .CanneryRow } }
+
 /// Where a find lies on the reef.
 @derive(Copy) pub struct Spot { pub item: Item, pub at: Uv }

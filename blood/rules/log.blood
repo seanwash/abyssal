@@ -136,6 +136,9 @@ pub struct Shelf {
     pub heading: [Option<Zone>; 2]
 }
 
+/// Whether the shelf has a place for this find yet.
+pub fn Shelf.expects(s: Shelf, item: Item) -> bool { s.zones.contains(item.zone()) }
+
 pub fn Dive.shelf(d: Dive, seat: u64) -> Shelf {
     let l = d.log
     let s = Shelf { entries: [], trips: l.trips, fresh: [], yours: l.climber == seat, kept: l.kept, gear: d.rack(seat), case: d.case(seat), zones: l.open_zones(), heading: [d.heading[seat], d.heading[1 - seat]] }
