@@ -52,7 +52,11 @@ void main() {
 /// One piece on the card, in a ball `r` wide.
 @derive(Copy) struct Piece { mesh: u32, at: math.Vec3, r: f32 }
 
-pub struct Built { pieces: Vec<Piece> }
+pub struct Built {
+    pieces: Vec<Piece>
+    /// The Tide Gate's flap, the one thing built that moves.
+    flap: Option<u32> = Option<u32>.None
+}
 
 fn made_of(color: u32, kind: f32) -> Skin { Skin { mottle: kind, ..Skin.plain(color) } }
 

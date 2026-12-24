@@ -24,7 +24,11 @@ Then give it a line in these lists:
 
 The station offers the zone once it is open, and the server and saves need nothing more. A zone has no drone unless it has a `patrol`, and no Surge Gate unless it is `gated`; both are where Cannery Row has them.
 
-A zone keeps its own evening while the party is elsewhere: animals, drone, finds, gate and line. If your zone has something else that belongs to an evening, such as another machine, add it to `Evening` in `rules/travel.blood` and to both halves of `Dive.travel`. The compiler does not notice if `Dive.travel` forgets it. What the log holds goes along by itself.
+Elkhorn Slough's tide runs in any zone whose `Place` is `tidal`. `d.tide.now(d.clock)` says which tide runs and how long is left, and `d.stream(p, d.clock)` how fast the water moves at a point; both are in `rules/tide.blood`. The current follows the slough's own channel, so another tidal zone needs a channel of its own there. Grass is planted in `client/meadow.blood`.
+
+To look at any zone without a party, open the page with `?at=u,v,height&zone=elkhorn_slough`. Add `&tide=40` to start 40 seconds into the tide's turn.
+
+A zone keeps its own evening while the party is elsewhere: animals, drone, finds, gate, tide and line. If your zone has something else that belongs to an evening, such as another machine, add it to `Evening` in `rules/travel.blood` and to both halves of `Dive.travel`. The compiler does not notice if `Dive.travel` forgets it. What the log holds goes along by itself.
 
 Kits go along too, and climbing out at any zone's exit lets a diver change theirs. So a party can leave a zone part way, swap kits at another zone's exit and come back. That is meant: each zone swum to its exit is a dive of its own.
 

@@ -91,19 +91,19 @@ test "a dive nobody is in starts at slack, and a buddy drops into the tide that 
 
 test "the channel can be swum end to end in any tide, both ways, by a diver alone" {
     let reef = Zone.ElkhornSlough.reef()
-    let out: Vec<Uv> = [p for p in CHANNEL if p.u < 160.0 && p.u > -60.0]
+    let out: Vec<Uv> = [p for p in CHANNEL if p.u < 160.0 && p.u > -50.0]
     let back = out.clone()
     back.reverse()
     for k in 0..5 {
         let since = k.to_f64() * 30.0 + 5.0
         assert swim_out(reef, since, uv(159.0, 1.0), out, -4.3, 190.0) < 185.0
-        assert swim_out(reef, since, uv(-52.0, 4.0), back, -4.3, 220.0) < 215.0
+        assert swim_out(reef, since, uv(-46.0, 59.0), back, -4.3, 220.0) < 215.0
     }
 }
 
 test "the shut flap stops a diver on either side, and the ebb lets them through" {
     let reef = Zone.ElkhornSlough.reef()
-    let (inland, seaward) = (uv(-16.0, 0.0), uv(-34.0, 0.0))
+    let (inland, seaward) = (uv(-26.0, 26.0), uv(-26.0, 44.0))
     for y in [-1.0f64, -4.0, -6.0] {
         assert swim_out(reef, 105.0, inland, [seaward], y, 40.0) == 40.0
         assert swim_out(reef, 105.0, seaward, [inland], y, 40.0) == 40.0
@@ -111,19 +111,19 @@ test "the shut flap stops a diver on either side, and the ebb lets them through"
     assert swim_out(reef, 105.0, inland, [seaward], -4.3, 90.0) < 75.0
     assert swim_out(reef, 40.0, inland, [seaward], -4.3, 20.0) < 8.0
     // Over the wall, or off to one side of the tunnel, there is no way.
-    assert swim_out(reef, 40.0, inland, [uv(-34.0, 0.0)], -1.0, 15.0) == 15.0
-    assert swim_out(reef, 40.0, uv(-16.0, 5.0), [uv(-34.0, 5.0)], -4.0, 15.0) == 15.0
+    assert swim_out(reef, 40.0, inland, [seaward], -1.0, 15.0) == 15.0
+    assert swim_out(reef, 40.0, uv(-21.0, 26.0), [uv(-21.0, 44.0)], -4.0, 15.0) == 15.0
 }
 
 test "a diver who holds the wheel lifts the flap for their buddy on the flood, and letting go drops it" {
     let reef = Zone.ElkhornSlough.reef()
-    let d = in_slough(reef, 105.0, uv(-16.0, 0.0), -4.0)
+    let d = in_slough(reef, 105.0, uv(-26.0, 26.0), -4.0)
     d.divers[1].here = true
-    d.divers[1].body.at = flap_wheel_at(reef).plus(uv(0.0, -0.8).at_height(0.0))
+    d.divers[1].body.at = flap_wheel_at(reef).plus(uv(0.0, 0.8).at_height(0.0))
     let steps: u64 = 0
-    while d.map_of(0).u > -33.0 && steps < 600 {
+    while d.map_of(0).v < 43.0 && steps < 600 {
         for i in 0u64..2 { d.divers[i].air = AIR_MAX }
-        d.tick(reef, [d.steers_for(0, uv(-34.0, 0.0), -4.3), Stroke { act: true }])
+        d.tick(reef, [d.steers_for(0, uv(-26.0, 44.0), -4.3), Stroke { act: true }])
         steps += 1
     }
     assert steps < 400 && d.tide.lift == 1.0
@@ -133,7 +133,7 @@ test "a diver who holds the wheel lifts the flap for their buddy on the flood, a
 
 test "a diver holds a rung by the gate against the ebb" {
     let reef = Zone.ElkhornSlough.reef()
-    let d = in_slough(reef, 15.0, uv(RUNGS[0].u + 0.9, RUNGS[0].v), -4.0)
+    let d = in_slough(reef, 15.0, uv(RUNGS[0].u, RUNGS[0].v - 0.9), -4.0)
     assert d.target(0) is .Rung { .. }
     for _i in 0..600 { d.tick(reef, [Stroke { act: true }, Stroke {}]) }
     let at = d.map_of(0)
@@ -165,6 +165,6 @@ test "every find and every place gear turns up in the slough lies in water a div
     for at in place.tide { spots.push(at) }
     for at in spots {
         let floor = reef.floor_at(at)
-        assert floor.y < -2.5 && !in_dike(at.u, 0.5)
+        assert floor.y < -2.5 && !(in_dike(at.v, 0.5) && (at.u - TUNNEL_U).abs() < WALL_HALF)
     }
 }

@@ -17,12 +17,36 @@ struct Gardener { beds: Vec<Bed>, rng: rules.Rng }
 
 fn Gardener.some(mut g: Gardener) -> f32 { g.rng.next().to_f32() }
 
-/// Roots a tuft of `n` fronds at `at`, standing off along `out`.
-fn Gardener.tuft(mut g: Gardener, at: math.Vec3, out: math.Vec3, n: u32, size: f32) {
+/// Which patch a point is in.
+fn bed_at(at: math.Vec3) -> u64 {
     let half = PATCHES.to_f64() * 0.5
     let i = std.f64.clamp(at.x.to_f64() / PATCH + half, 0.0, PATCHES.to_f64() - 1.0).to_u64()
     let j = std.f64.clamp(at.z.to_f64() / PATCH + half, 0.0, PATCHES.to_f64() - 1.0).to_u64()
-    let k = j * PATCHES + i
+    j * PATCHES + i
+}
+
+fn empty_beds() -> Vec<Bed> {
+    let beds: Vec<Bed> = []
+    for _i in 0..PATCHES * PATCHES { beds.push(Bed { data: [], count: 0, sum: math.Vec3.ZERO }) }
+    beds
+}
+
+/// Hands each bed to the card as `leaf` drawn many times over, with the attributes `layout` tells of.
+fn keep_beds(beds: [Bed], layout: [u8], leaf: Mesh) -> Vec<Patch> needs { Gpu } {
+    let patches: Vec<Patch> = []
+    for b in beds {
+        if b.count == 0 { continue }
+        let mesh = Gpu.mesh([2u8])
+        Gpu.fill(mesh, leaf.verts, leaf.index)
+        Gpu.instances(mesh, layout, b.data)
+        patches.push(Patch { mesh, count: b.count, at: b.sum.scale(1.0 / b.count.to_f32()) })
+    }
+    patches
+}
+
+/// Roots a tuft of `n` fronds at `at`, standing off along `out`.
+fn Gardener.tuft(mut g: Gardener, at: math.Vec3, out: math.Vec3, n: u32, size: f32) {
+    let k = bed_at(at)
     // A tuft is all one weed, anywhere from red to brown. The blade shader reads that from below 0.
     let hue = -0.05 - g.some() * 0.95
     for _i in 0..n {
@@ -75,20 +99,10 @@ fn Gardener.floor(mut g: Gardener, ground: rules.Ground) {
 }
 
 pub fn Growth.plant(reef: rules.Reef) -> Growth needs { Gpu } {
-    let g = Gardener { beds: [], rng: rules.Rng.new(53) }
-    for _i in 0..PATCHES * PATCHES { g.beds.push(Bed { data: [], count: 0, sum: math.Vec3.ZERO }) }
+    let g = Gardener { beds: empty_beds(), rng: rules.Rng.new(53) }
     for b in reef.boulders { if b.stone != rules.Stone.Built { g.boulder(b) } }
     g.floor(reef.ground)
-    let leaf = leaf_mesh(4)
-    let patches: Vec<Patch> = []
-    for b in g.beds {
-        if b.count == 0 { continue }
-        let mesh = Gpu.mesh([2u8])
-        Gpu.fill(mesh, leaf.verts, leaf.index)
-        Gpu.instances(mesh, [3u8, 3, 4], b.data)
-        patches.push(Patch { mesh, count: b.count, at: b.sum.scale(1.0 / b.count.to_f32()) })
-    }
-    Growth { patches }
+    Growth { patches: keep_beds(g.beds, [3u8, 3, 4], leaf_mesh(4)) }
 }
 
 pub fn Growth.draw(g: Growth, cam: Camera) needs { Gpu } {

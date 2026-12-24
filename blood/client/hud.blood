@@ -321,6 +321,7 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>, sounded: boo
     if d.target(me) is rules.Target.Bag { find } { return bag_caption(d, me, find) }
     if d.target(me) is rules.Target.Climb { return line_caption(d, me) ?? Caption {} }
     if gate_caption(d, me, sounded) is .Some(c) { return c }
+    if flap_caption(d, me) is .Some(c) { return c }
     if drone_caption(d, me) is .Some(c) { return c }
     if near is .Some(n) {
         let (latin, name) = (n.words.latin.clone(), n.words.name.clone())

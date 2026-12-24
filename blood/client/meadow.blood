@@ -1,0 +1,103 @@
+/// Eelgrass. Every blade goes to the graphics card once, when the zone is built, with which way the ebb runs
+/// where it grows and how hard. The card then lays it over with the tide, so a frame sends nothing.
+namespace client
+
+/// Lengths along a blade, and metres from one place grass may root to the next.
+const LENGTHS: u32 = 5
+const SPACING: f64 = 0.5
+/// How far from a pit's rim the grass grows thick.
+const RING: f64 = 1.3
+
+pub const GRASS_VS: str = r#"
+layout(location = 0) in vec2 uv;
+layout(location = 8) in vec3 root; layout(location = 9) in vec3 ebb; layout(location = 10) in vec4 leaf;
+out vec3 p, n; out vec2 skin; out float tone;
+void main() {
+  float u = uv.x, run = G[15].w * ebb.z, pull = abs(run) / (abs(run) + 0.16);
+  // It stands in slack water and lies over in a current, and shivers along its length the faster it runs.
+  float shiver = sin(TIME * (0.9 + 2.6 * pull) - dot(root.xz, ebb.xy) * sign(run) * 0.9 + leaf.z) * (0.10 + 0.14 * pull);
+  float bend = sign(run) * pull * (1.35 + 0.25 * sin(leaf.z * 5.0)) + shiver + (fract(leaf.z * 1.7) - 0.5) * 0.30;
+  bend = abs(bend) < 0.02 ? 0.02 : bend;
+  vec3 way = vec3(ebb.x, 0.0, ebb.y), across = vec3(-ebb.y, 0.0, ebb.x);
+  // A diver among it parts it.
+  vec3 mid = root + vec3(0.0, leaf.x * 0.5, 0.0), a = mid - DIVER, b = mid - G[11].xyz;
+  vec3 parted = vec3(a.x, 0.0, a.z) * smoothstep(1.3, 0.2, length(a)) + vec3(b.x, 0.0, b.z) * smoothstep(1.3, 0.2, length(b)) * G[11].w;
+  float t = bend * u, lean = sin(TIME * 0.8 + leaf.z * 3.0) * 0.10 + (fract(leaf.z * 2.9) - 0.5) * 0.35;
+  p = root + leaf.x * (way * (1.0 - cos(t)) / bend + vec3(0.0, 1.0, 0.0) * sin(t) / bend + across * lean * u * u * 0.6 + parted * u * 0.7);
+  float turn = leaf.z * 7.0 + u * 1.1;
+  vec3 tangent = way * sin(t) + vec3(0.0, cos(t), 0.0);
+  vec3 side = normalize(across * cos(turn) + cross(tangent, across) * sin(turn));
+  p += side * uv.y * leaf.y * (1.0 - 0.75 * u * u);
+  n = cross(side, tangent);
+  skin = vec2(u * leaf.x, uv.y); tone = leaf.w;
+  gl_Position = project(p);
+}"#
+
+pub const GRASS_FS: str = r#"
+in vec3 p, n; in vec2 skin; in float tone;
+void main() {
+  cutaway(p);
+  float worn = noise(vec3(skin.x * 9.0, skin.y * 1.5, tone * 90.0));
+  vec3 base = mix(vec3(0.075, 0.170, 0.030), vec3(0.300, 0.480, 0.095), clamp(skin.x * 0.9 + tone * 0.4, 0.0, 1.0));
+  // Old blades wear a brown fuzz.
+  base = mix(base, vec3(0.170, 0.130, 0.055), smoothstep(0.55, 0.80, worn * 0.7 + tone * 0.35) * 0.8);
+  vec3 k = normalize(n); if (dot(k, BACK) < 0.0) k = -k;
+  color = seen(light(p, k, base, 1.0, 0.10), p);
+}"#
+
+/// A zone's grass, in patches, with the shader that draws it. A zone without any has no patches.
+pub struct Meadow { program: u32, patches: Vec<Patch> }
+
+/// How thick the grass is at a map point where the floor lies at `y`, 0 to 1.
+fn thick_at(p: rules.Uv, y: f64) -> f64 {
+    if y > -1.6 || rules.hyp2(p.u - rules.HAMMER.u, p.v - rules.HAMMER.v) < rules.HAMMER_PATCH { return 0.0 }
+    if (p.u - rules.TUNNEL_U).abs() < 4.0 && p.v > rules.DIKE[0] - 2.5 && p.v < rules.DIKE[1] + 2.0 { return 0.0 }
+    let clump = rules.fbm(p.u * 0.16, p.v * 0.16, 3, 91)
+    // Little light reaches the channel's bed, and Seal Bend is where it grows best.
+    let bright = rules.smooth(-7.1, -5.4, y)
+    let lush = rules.smooth(40.0, 47.0, p.v) * rules.smooth(-16.0, -22.0, p.u)
+    let k = rules.smooth(0.45 - 0.14 * lush, 0.58 - 0.14 * lush, clump) * std.f64.max(bright, lush * 0.8)
+    for pit in rules.PITS {
+        let rim = rules.hyp2(p.u - pit.at.u, p.v - pit.at.v) - pit.r
+        if rim < 0.15 { return 0.0 }
+        if rim < RING { k = std.f64.max(k, 0.75) }
+    }
+    k
+}
+
+pub fn Meadow.plant(reef: rules.Reef) -> Meadow needs { Gpu } {
+    if reef.zone != rules.Zone.ElkhornSlough { return Meadow { program: 0, patches: [] } }
+    let beds = empty_beds()
+    let rng = rules.Rng.new(61)
+    let b = reef.bounds
+    for j in 0..((b.v1 - b.v0) / SPACING).to_u64() {
+        for i in 0..((b.u1 - b.u0) / SPACING).to_u64() {
+            let map = rules.uv(b.u0 + (i.to_f64() + rng.next()) * SPACING, b.v0 + (j.to_f64() + rng.next()) * SPACING)
+            let floor = reef.floor_at(map)
+            let k = thick_at(map, floor.y)
+            if rng.next() > k { continue }
+            let (way, share) = rules.ebb_at(map)
+            let flow = way.at_height(0.0)
+            let bed = bed_at(to_v3(floor))
+            for _blade in 0..4 {
+                let (s, c) = std.f64.sin_cos(rng.next() * 6.283)
+                let off = rng.next() * 0.16
+                let at = v3((floor.x + s * off).to_f32(), floor.y.to_f32() - 0.03, (floor.z + c * off).to_f32())
+                let long = std.f64.min(0.60 + rng.next() * 0.75, -floor.y - 1.2)
+                for x in [at.x, at.y, at.z, flow.x.to_f32(), flow.z.to_f32(), share.to_f32(), long.to_f32(), (0.017 + rng.next() * 0.013).to_f32(), (rng.next() * 6.283).to_f32(), rng.next().to_f32()] { beds[bed].data.push(x) }
+                beds[bed].count += 1
+                beds[bed].sum = beds[bed].sum.add(at)
+            }
+        }
+    }
+    let strap = Mesh.new()
+    for i in 0..=LENGTHS { for side in [-1.0f32, 1.0] { for x in [i.to_f32() / LENGTHS.to_f32(), side] { strap.verts.push(x) } } }
+    strap.grid(0, LENGTHS + 1, 2)
+    Meadow { program: Gpu.program("${HEAD}${GRASS_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${GRASS_FS}"), patches: keep_beds(beds, [3u8, 3, 4], strap) }
+}
+
+pub fn Meadow.draw(m: Meadow, globals: [f32], cam: Camera) needs { Gpu } {
+    if m.patches.len() == 0 { return }
+    Gpu.use_program(m.program, globals)
+    for p in m.patches { if cam.sees(p.at, 9.5) { Gpu.draw(p.mesh, p.count) } }
+}

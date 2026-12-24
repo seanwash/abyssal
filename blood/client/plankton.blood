@@ -29,16 +29,24 @@ pub fn Plankton.new() -> Plankton needs { Gpu } {
 
 fn wrap(x: f32, mid: f32, size: f32) -> f32 { x - ((x - mid) / size + 0.5).floor() * size }
 
-pub fn Plankton.step(mut p: Plankton, focus: math.Vec3, movers: [Mover], gate: rules.Gate, clock: f64, dt: f32) {
+pub fn Plankton.step(mut p: Plankton, focus: math.Vec3, movers: [Mover], d: rules.Dive, clock: f64, dt: f32) {
     let settle = 1.0 - std.f32.exp(-0.9 * dt)
     let fade = std.f32.exp(-0.75 * dt)
-    let swell = water_at(gate, focus, clock)
+    // One reading serves all of it, taken outside the pit when there is one near, where the water lies still.
+    let (pit, from) = pit_by(d, focus)
+    let swell = water_at(d, from, clock)
+    let still = rules.PIT_LEE.to_f32()
     // All of it is slowly falling.
     let water = v3(swell.x, swell.y - 0.025, swell.z)
     p.data.clear()
     for s in mut p.specks {
         s.at = v3(wrap(s.at.x, focus.x, BOX.x), wrap(s.at.y, focus.y, BOX.y), wrap(s.at.z, focus.z, BOX.z))
-        s.vel = s.vel.lerp(water, settle)
+        let lee = false
+        if pit is .Some(at) {
+            let (x, z) = (s.at.x - at.x, s.at.z - at.z)
+            lee = x * x + z * z < still * still
+        }
+        s.vel = s.vel.lerp(if lee { v3(0.0, -0.025, 0.0) } else { water }, settle)
         s.glow *= fade
         for m in movers {
             let away = s.at.sub(m.at)

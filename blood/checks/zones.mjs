@@ -172,6 +172,8 @@ check("nobody goes while the buddy is in the water", zone(a) === TRIAL);
 await swim(b, LINE);
 await tap(b, "Space");
 await until(() => body(b).aboard);
+// `a` already asked for the slough, which comes after the trial reef, and going round again is Cannery Row.
+await tap(a, "KeyF");
 await tap(b, "KeyF");
 await until(() => zone(a) === CANNERY && zone(b) === CANNERY);
 check(

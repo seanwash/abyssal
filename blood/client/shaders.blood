@@ -20,6 +20,8 @@ uniform vec4 G[21];
 #define SUN G[13].x
 #define SIZE G[13].yz
 #define BED G[9].w
+// How much of the usual silt hangs over the floor.
+#define SILT (1.0 - G[18].w)
 vec4 project(vec3 p) {
   vec4 q = vec4(p, 1.0);
   if (G[19].x > 0.5) return vec4(dot(G[4], q), dot(G[5], q), dot(G[6], q), dot(G[7], q));
@@ -124,7 +126,7 @@ float thick(vec3 p) {
   float d = min(length(a), G[11].w > 0.0 ? length(b) : 1e4);
   float cloud = noise(p * vec3(0.23, 0.40, 0.23) + vec3(TIME * 0.05, 0.0, TIME * 0.03));
   float way = (d * 0.72 + max(-dot(a, BACK), 0.0) * 0.55) * (0.62 + 0.76 * cloud);
-  way += smoothstep(1.5, 7.0, d) * exp(-abs(p.y - BED) * 0.9) * cloud * 3.4;
+  way += smoothstep(1.5, 7.0, d) * exp(-abs(p.y - BED) * 0.9) * cloud * 3.4 * SILT;
   // Whatever stands this side of the diver has less water before it.
   way /= 1.0 + max(dot(a, BACK), 0.0) * 0.2;
   float k = (1.0 - exp(-pow(way / (REACH * 1.45), 1.7))) * DARK;
@@ -217,6 +219,8 @@ void main() {
   if (high > -0.6) {
     float wall = cover(p - DIVER, 1.7, 4.2) * smoothstep(0.86, 0.72, normalize(n).y) * smoothstep(-0.6, 0.2, high);
     if (max(wall, cover(p - DIVER, 0.8, 1.7) * smoothstep(0.1, 0.6, high)) > dither()) discard;
+    // A mud bank between the camera and the channel would hide half the plate, so all of it above the diver goes.
+    if (m.w > 0.5 && smoothstep(3.0, 6.0, dot(p - DIVER, BACK)) * smoothstep(-0.6, 0.5, high) > dither()) discard;
   }
   float rock = max(m.x, max(m.y, m.z)), up = normalize(n).y;
   float broad = fbm(vec3(p.xz * 0.16, 1.0)), fine = noise(vec3(p.xz * 7.0, 2.0)), grain = noise(vec3(p.xz * 31.0, 7.0));
@@ -414,7 +418,7 @@ void main() {
       vec3 p = mid + BACK * (from - (float(i) + begin) * len);
       if (p.y > 0.0) continue;
       // What the light catches on comes in clouds, and lies thickest over the floor.
-      float stuff = noise(p * 0.9 - TIME * vec3(0.10, 0.03, 0.07)), silt = 1.0 + 2.2 * exp(-abs(p.y - BED) * 1.1);
+      float stuff = noise(p * 0.9 - TIME * vec3(0.10, 0.03, 0.07)), silt = 1.0 + 2.2 * SILT * exp(-abs(p.y - BED) * 1.1);
       vec3 way; vec3 b = beam(p, G[8], G[9], way);
       if (b.g > 0.002) sum += lamps * b * vec3(0.86, 1.0, 0.80) * shadow(p) * (0.06 + 2.0 * stuff * stuff + 0.42 * noise(p * 4.1 - TIME * 0.2)) * silt * 0.0085 * len;
       sum += lamps * beam(p, G[14], G[15], way) * vec3(0.86, 1.0, 0.80) * silt * 0.009 * len;

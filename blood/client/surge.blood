@@ -19,10 +19,10 @@ pub fn Surge.open() -> Surge needs { Speaker } {
     s
 }
 
-/// Water at `p` as the browser draws it: the swell, and the gate's surge.
-pub fn water_at(gate: rules.Gate, p: math.Vec3, clock: f64) -> math.Vec3 {
+/// Water at `p` as the browser draws it: the swell, and what the zone adds to it.
+pub fn water_at(d: rules.Dive, p: math.Vec3, clock: f64) -> math.Vec3 {
     let at = rules.P3 { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64() }
-    to_v3(rules.swell(at, clock).plus(gate.surge(at, clock)))
+    to_v3(rules.swell(at, clock).plus(d.stream(at, clock)))
 }
 
 /// Sounds the surge `loud`, from `side`, as it starts to run.
@@ -38,10 +38,10 @@ fn Surge.some(mut s: Surge, from: f64, to: f64) -> f64 { from + (to - from) * s.
 fn Surge.somewhere(mut s: Surge) -> math.Vec3 { to_v3(rules.uv(rules.GATE.u + s.some(-9.0, 9.0), rules.GATE.v + s.some(-3.2, 3.2)).at_height(s.some(-11.5, -0.5))) }
 
 /// Carries the streaks on the water and draws them, each as long as it is fast.
-pub fn Surge.streak(mut s: Surge, mut m: Mesh, gate: rules.Gate, clock: f64, dt: f32) {
+pub fn Surge.streak(mut s: Surge, mut m: Mesh, d: rules.Dive, clock: f64, dt: f32) {
     for i in 0..s.streaks.len() {
         let at = s.streaks[i]
-        let water = water_at(gate, at, clock)
+        let water = water_at(d, at, clock)
         at = at.add(water.scale(dt))
         let map = rules.to_map(at.x.to_f64(), at.z.to_f64())
         if (map.u - rules.GATE.u).abs() > 9.2 || (map.v - rules.GATE.v).abs() > 3.6 { at = s.somewhere() }

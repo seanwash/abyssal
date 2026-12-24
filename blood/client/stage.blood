@@ -9,18 +9,20 @@ pub struct Stage {
     forest: Forest
     /// How each animal is drawn and heard, in the dive's order.
     pub creatures: Vec<Creature>
+    /// What the tide does here to see and hear.
+    estuary: Estuary
 }
 
 /// Builds a zone's reef. Its animals come once there is a dive to ask for them.
-fn Stage.build(zone: rules.Zone) -> Stage needs { Gpu } {
+fn Stage.build(zone: rules.Zone) -> Stage needs { Gpu, Speaker } {
     let reef = zone.reef()
     let scenery = Scenery.build(reef)
     let forest = Forest.grow(reef.kelp)
-    Stage { reef, scenery, forest, creatures: [] }
+    Stage { reef, scenery, forest, creatures: [], estuary: Estuary.open(zone) }
 }
 
 /// What people built and left in this zone.
-fn Built.raise(reef: rules.Reef) -> Built needs { Gpu } { match reef.zone { .CanneryRow => cannery_built(reef.ground), .Trial | .ElkhornSlough => Built { pieces: [] } } }
+fn Built.raise(reef: rules.Reef) -> Built needs { Gpu } { match reef.zone { .CanneryRow => cannery_built(reef.ground), .Trial => Built { pieces: [] }, .ElkhornSlough => slough_built(reef) } }
 
 /// Whether the sardines circle here.
 fn has_shoal(zone: rules.Zone) -> bool { match zone { .CanneryRow => true, .Trial | .ElkhornSlough => false } }

@@ -1,0 +1,235 @@
+/// What the slough's tide does to see and hear: water that browns on the ebb and clears on the flood, the
+/// rush of the current, and the Tide Gate's flap, ropes and wheel. What stands still there is in
+/// slough_built.blood, and the grass in meadow.blood.
+namespace client
+
+/// Seconds each rush lasts at its usual pitch. The next begins half way through it, so together they are steady.
+const RUSH_LASTS: f32 = 6.0
+/// How far the Tide Gate and the pup are heard.
+const GATE_CARRIES: f64 = 26.0
+
+/// Colours the water turns: silt on the ebb, and the bay's own on the flood.
+const SILT: u32 = 0x5e5136
+const BAY: u32 = 0x3a9080
+
+/// The tide's sounds and what it moves. A zone without a tide has one that is not `here`.
+pub struct Estuary {
+    here: bool
+    rush: u32
+    shrimp: u32
+    groan: u32
+    slam: u32
+    knock: u32
+    cry: u32
+    /// Seconds until each is played again.
+    next_rush: f32
+    next_shrimp: f32
+    next_knock: f32
+    next_cry: f32
+    /// How far open the flap was a moment ago.
+    flap: f64
+}
+
+fn Estuary.open(zone: rules.Zone) -> Estuary needs { Speaker } {
+    let e = Estuary { here: false, rush: 0, shrimp: 0, groan: 0, slam: 0, knock: 0, cry: 0, next_rush: 0.0, next_shrimp: 0.0, next_knock: 0.0, next_cry: 6.0, flap: 0.0 }
+    if zone != rules.Zone.ElkhornSlough { return e }
+    let rush = Tape.new(RUSH_LASTS.to_f64())
+    rush.hiss(0.0, RUSH_LASTS.to_f64(), 0.006, 0.055, 2.4, 1.0)
+    // Snapping shrimp, near and far.
+    let shrimp = Tape.new(5.0)
+    for _i in 0..70 {
+        let at = shrimp.rng.next() * 4.9
+        let hz = 1900.0 + shrimp.rng.next() * 3600.0
+        let near = shrimp.rng.next()
+        shrimp.tone(at, 0.02, hz, hz * 0.7, 0.012 + 0.07 * near * near * near, 0.6, 0.0, Swell { attack: 0.0006, fade: 320.0 })
+    }
+    let groan = Tape.new(3.6)
+    groan.tone(0.0, 3.2, 74.0, 118.0, 0.20, 1.6, 0.05, Swell { attack: 0.5, hold: 1.8, fade: 2.0 })
+    groan.tone(0.4, 2.8, 183.0, 262.0, 0.07, 1.9, 0.09, Swell { attack: 0.3, hold: 1.2, fade: 2.4 })
+    groan.hiss(0.0, 3.4, 0.01, 0.10, 0.6, 1.4)
+    let slam = Tape.new(1.8)
+    slam.tone(0.0, 1.6, 82.0, 38.0, 0.70, 0.5, 0.0, Swell { attack: 0.003, fade: 4.0 })
+    slam.hiss(0.0, 0.5, 0.02, 0.35, 1.0, 0.5)
+    let knock = Tape.new(0.5)
+    knock.tone(0.0, 0.4, 118.0, 84.0, 0.30, 0.6, 0.0, Swell { attack: 0.003, fade: 15.0 })
+    // The otter pup, far off: two thin rising cries.
+    let cry = Tape.new(1.5)
+    cry.tone(0.0, 0.45, 1450.0, 2250.0, 0.05, 0.25, 0.02, Swell { attack: 0.06, hold: 0.2, fade: 9.0 })
+    cry.tone(0.7, 0.55, 1500.0, 2400.0, 0.06, 0.25, 0.02, Swell { attack: 0.06, hold: 0.3, fade: 9.0 })
+    Estuary {
+        here: true, rush: Speaker.load(rush.s, false), shrimp: Speaker.load(shrimp.s, false), groan: Speaker.load(groan.s, false)
+        slam: Speaker.load(slam.s, false), knock: Speaker.load(knock.s, false), cry: Speaker.load(cry.s, false), ..e
+    }
+}
+
+/// The water's light as the tide leaves it.
+fn Mood.tidal(m: Mood, t: rules.Tide, clock: f64) -> Mood {
+    if !t.here { return m }
+    let murk = t.murk(clock).to_f32()
+    let brown = std.f32.max(murk - 0.35, 0.0) / 0.65
+    let clear = std.f32.max(0.35 - murk, 0.0) / 0.35
+    Mood {
+        color: m.color.lerp(rgb(SILT), brown * 0.75).lerp(rgb(BAY).scale(0.8), clear * 0.6), dark: m.dark + 0.05 * brown - 0.04 * clear
+        reach: m.reach * (1.0 - 0.5 * brown + 1.1 * clear), sun: m.sun * (1.0 - 0.28 * brown + 0.06 * clear), settled: 0.5 * (1.0 - brown) + 0.35 * clear
+    }
+}
+
+/// The feeding pit near `focus`, if there is one in view, and where to read the water that runs past it.
+fn pit_by(d: rules.Dive, focus: math.Vec3) -> (Option<math.Vec3>, math.Vec3) {
+    if !d.tide.here { return (.None, focus) }
+    for pit in rules.PITS {
+        let at = to_v3(pit.at.at_height(focus.y.to_f64()))
+        let far = at.sub(focus).length()
+        if far > 14.0 { continue }
+        return (.Some(at), if far < 3.2 { to_v3(rules.uv(pit.at.u + 3.4, pit.at.v).at_height(focus.y.to_f64())) } else { focus })
+    }
+    (.None, focus)
+}
+
+/// Sounds the current round diver `me`, and the Tide Gate as loud as it is near.
+fn Estuary.sound(mut e: Estuary, d: rules.Dive, me: u64, dt: f32) needs { Speaker } {
+    if !e.here || !d.tide.here { return }
+    let flap = d.tide.flap(d.clock)
+    let was = e.flap
+    e.flap = flap
+    e.next_rush -= dt
+    e.next_shrimp -= dt
+    e.next_knock -= dt
+    e.next_cry -= dt
+    if d.divers[me].aboard { return }
+    let at = d.divers[me].body.at
+    let speed = d.tide.speed(d.clock).to_f32()
+    let map = rules.to_map(at.x, at.z)
+    let share = rules.ebb_at(map).1.to_f32()
+    if e.next_rush <= 0.0 && speed.abs() > 0.05 {
+        // The ebb is a low rush, and the flood a lighter, higher one.
+        let rate: f32 = if speed > 0.0 { 0.75 } else { 1.45 }
+        let loud = std.f32.min(speed.abs() * (0.30 + 0.25 * share), 0.7)
+        Speaker.play(e.rush, loud, rate, 0.0)
+        e.next_rush = RUSH_LASTS * 0.5 / rate
+    }
+    if e.next_shrimp <= 0.0 {
+        Speaker.play(e.shrimp, 0.9 - 0.7 * std.f32.min(speed.abs(), 1.0), 1.0, 0.0)
+        e.next_shrimp = 4.6
+    }
+    let gate = rules.uv(rules.TUNNEL_U, rules.FLAP).at_height(-4.0)
+    let to = gate.less(at)
+    let loud = std.f64.clamp(1.15 - to.length() / GATE_CARRIES, 0.0, 1.0).to_f32()
+    let side = std.f64.clamp((to.x - to.z) * 0.09, -0.8, 0.8).to_f32()
+    if loud > 0.02 {
+        if was < 0.05 && flap >= 0.05 { Speaker.play(e.groan, loud, 1.0, side) }
+        if was > 0.1 && flap <= 0.1 { Speaker.play(e.slam, loud, 1.0, side) }
+        if flap < 0.05 && e.next_knock <= 0.0 {
+            Speaker.play(e.knock, loud * 0.6, 1.0, side)
+            e.next_knock = 2.6 + 1.3 * std.f64.sin(d.clock * 3.1).abs().to_f32()
+        }
+    }
+    if map.v > rules.DIKE[1] && map.u < -16.0 && e.next_cry <= 0.0 {
+        Speaker.play(e.cry, 0.35, 1.0, -0.6)
+        e.next_cry = 11.0
+    }
+}
+
+/// Adds what the tide moves here to the frame's shapes: the ropes and the wheel, and the seals that
+/// swim over Seal Bend.
+fn Mesh.estuary(mut m: Mesh, e: Estuary, d: rules.Dive, cam: Camera, clock: f64) {
+    if !e.here || !d.tide.here { return }
+    let run = (d.tide.speed(clock) / rules.EBB_SPEED).to_f32()
+    if cam.sees(to_v3(rules.uv(rules.TUNNEL_U, 35.0).at_height(-4.3)), 8.0) { m.loose_ropes(run, clock.to_f32()) }
+    let post = rules.FLAP_WHEEL.at_height(-4.8)
+    if cam.sees(to_v3(post), 2.0) {
+        let lit: f32 = if d.divers.any({ v => v.swimming() && v.body.at.dist(post) < 4.0 }) { 0.35 } else { 0.0 }
+        m.wheel(to_v3(post), d.tide.lift.to_f32(), lit)
+    }
+    for i in 0u64..2 {
+        let turn = clock.to_f32() * (0.34 + 0.07 * i.to_f32()) + i.to_f32() * 2.4
+        let (s, c) = std.f32.sin_cos(turn)
+        let at = to_v3(rules.uv(-46.0, 66.0).at_height(-1.4 - 0.4 * i.to_f64())).add(v3(s * (5.0 + i.to_f32() * 1.5), std.f32.sin(turn * 2.3) * 0.35, c * 4.4))
+        if cam.sees(at, 1.5) { m.seal(Frame.new(at, turn + 1.5708, std.f32.cos(turn * 2.3) * -0.18, -0.35), clock.to_f32() * 5.0 + i.to_f32(), Skin { color: rgb(0x55585a), glow: math.Vec3.ZERO, mottle: 0.6 }) }
+    }
+}
+
+/// A harbor seal, `beat` of the way through a stroke of its hind flippers.
+fn Mesh.seal(mut m: Mesh, f: Frame, beat: f32, skin: Skin) {
+    let sway = std.f32.sin(beat) * 0.10
+    m.tube([
+        rib(f.out(v3(sway * 1.6, 0.0, -0.80)), 0.02, 0.02), rib(f.out(v3(sway, 0.0, -0.62)), 0.09, 0.08), rib(f.out(v3(0.0, 0.0, -0.25)), 0.22, 0.21),
+        rib(f.out(v3(0.0, 0.0, 0.10)), 0.26, 0.25), rib(f.out(v3(0.0, 0.01, 0.42)), 0.19, 0.18), rib(f.out(v3(0.0, 0.03, 0.62)), 0.135, 0.13),
+        rib(f.out(v3(0.0, 0.03, 0.76)), 0.10, 0.09), rib(f.out(v3(0.0, 0.02, 0.86)), 0.03, 0.03),
+    ], f.up, skin)
+    for x in [-1.0f32, 1.0] {
+        m.tube([rib(f.out(v3(sway * 1.6 + x * 0.02, 0.0, -0.74)), 0.03, 0.02), rib(f.out(v3(sway * 2.4 + x * 0.10, 0.0, -0.98)), 0.09, 0.015), rib(f.out(v3(sway * 2.8 + x * 0.13, 0.0, -1.06)), 0.02, 0.008)], f.up, skin)
+        m.tube([rib(f.out(v3(x * 0.20, -0.08, 0.26)), 0.05, 0.03), rib(f.out(v3(x * 0.34, -0.16, 0.08)), 0.07, 0.015), rib(f.out(v3(x * 0.38, -0.18, -0.04)), 0.02, 0.008)], f.up, skin)
+        m.lump(f, v3(x * 0.075, 0.09, 0.76), v3(0.022, 0.022, 0.022), Skin { color: rgb(0x08090a), glow: v3(0.05, 0.05, 0.05) })
+    }
+}
+
+/// The Tide Gate's flap: planks on two iron straps, hung by their top edge and swung out to sea.
+fn flap_shape(open: f32, clock: f32) -> Mesh {
+    let m = Mesh.new()
+    let hinge = to_v3(rules.uv(rules.TUNNEL_U, rules.FLAP).at_height(rules.TUNNEL_ROOF))
+    let out = to_v3(rules.uv(0.0, 1.0).at_height(0.0))
+    let across = to_v3(rules.uv(1.0, 0.0).at_height(0.0))
+    // Shut, it knocks against its frame. Open, it rides on the water going under it.
+    let turn = open * 1.32 + std.f32.sin(clock * 1.7) * (if open > 0.02 { 0.012f32 + 0.03 * open } else { 0.006 })
+    let (s, c) = std.f32.sin_cos(turn)
+    let down = out.scale(s).sub(math.Vec3.Y.scale(c))
+    let face = out.scale(c).add(math.Vec3.Y.scale(s))
+    let long = (rules.TUNNEL_ROOF - rules.TUNNEL_FLOOR).to_f32() - 0.1
+    let wide = rules.TUNNEL_HALF.to_f32()
+    let f = Frame { at: hinge, side: across, up: face, ahead: down }
+    for i in 0..7 {
+        let x = (i.to_f32() - 3.0) * wide * 2.0 / 7.0
+        let proud = (i % 2).to_f32() * 0.03
+        m.block(Frame { at: f.out(v3(x, proud, long * 0.5)), ..f }, v3(wide / 7.0 + 0.01, 0.07, long * 0.5), Skin { color: rgb(0x7a5c3c).scale(0.75 + 0.5 * (i * 5 % 7).to_f32() / 7.0), glow: math.Vec3.ZERO, mottle: TIMBER })
+    }
+    for z in [0.16f32, 0.80] { m.block(Frame { at: f.out(v3(0.0, -0.10, long * z)), ..f }, v3(wide - 0.05, 0.03, 0.11), made_of(0x5a3420, IRON)) }
+    m
+}
+
+/// Swings the flap with the tide. It is one of the things built here, so it is drawn as they are.
+fn Stage.swing_flap(s: Stage, d: rules.Dive, cam: Camera, clock: f64) needs { Gpu } {
+    let .Some(flap) = s.scenery.built.flap else { return }
+    if !cam.sees(to_v3(rules.uv(rules.TUNNEL_U, rules.FLAP).at_height(-4.3)), 5.0) { return }
+    let m = flap_shape(d.tide.flap(clock).to_f32(), clock.to_f32())
+    Gpu.fill(flap, m.verts, m.index)
+}
+
+/// Loose rope on the tunnel's walls, streaming the way the water goes.
+fn Mesh.loose_ropes(mut m: Mesh, run: f32, clock: f32) {
+    let out = to_v3(rules.uv(0.0, 1.0).at_height(0.0))
+    let pull = run / (run.abs() + 0.2)
+    for i in 0u64..6 {
+        let side: f64 = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let from = to_v3(rules.uv(rules.TUNNEL_U + side * (rules.TUNNEL_HALF - 0.05), 31.6 + i.to_f64() * 1.35).at_height(-3.0 - (i * 3 % 5).to_f64() * 0.45))
+        let ribs: Vec<Rib> = []
+        let at = from
+        for k in 0..9 {
+            ribs.push(rib(at, 0.022, 0.022))
+            let wave = std.f32.sin(clock * (2.0 + 4.0 * run.abs()) - k.to_f32() * 0.9 + i.to_f32() * 1.9)
+            at = at.add(out.scale(pull * 0.17)).add(v3(0.0, -0.17 * (1.0 - pull.abs() * 0.9) + wave * 0.045, 0.0)).sub(to_v3(rules.uv(side * wave.to_f64() * 0.02, 0.0).at_height(0.0)))
+        }
+        m.tube(ribs, math.Vec3.Y, Skin { color: rgb(0xa89868), glow: rgb(0x8a7a48).scale(0.05) })
+    }
+}
+
+/// What the Tide Gate asks of a diver near it.
+fn flap_caption(d: rules.Dive, me: u64) -> Option<Caption> {
+    if !d.tide.here { return .None }
+    let act = d.divers[me].stroke.act
+    let target = d.target(me)
+    let shut = d.tide.flap(d.clock) < 0.35
+    let at = rules.to_map(d.divers[me].body.at.x, d.divers[me].body.at.z)
+    if target is .Wheel {
+        let buddy = d.divers[1 - me]
+        let waits = buddy.swimming() && rules.to_map(buddy.body.at.x, buddy.body.at.z).v < rules.FLAP
+        let words = if act { if waits { "Hold on. The gate stays up while you do." } else { "The gate is up for as long as you hold on." } } else if waits { "Hold [Space] to lift the gate for your buddy" } else { "Hold [Space] to lift the gate" }
+        return .Some(Caption { kick: "TIDE GATE", title: "The hand wheel", act: words.clone() })
+    }
+    let near = (at.u - rules.TUNNEL_U).abs() < 7.0 && (at.v - rules.FLAP).abs() < 7.0
+    if target is .Rung { .. } {
+        return .Some(Caption { act: if act { if shut { "The gate opens with the ebb." } else { "The gate is open. Let go, and the ebb takes you through." } } else if shut { "The gate opens with the ebb. Hold [Space] to hang on to a rung." } else { "Hold [Space] to hang on to a rung" } })
+    }
+    if near && shut { return .Some(Caption { act: "The gate opens with the ebb." }) }
+    .None
+}

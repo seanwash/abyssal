@@ -13,9 +13,9 @@ fn rock_size(b: rules.Boulder) -> math.Vec3 {
     v3(r, r * b.sy.to_f32(), r * (0.85 + (b.seed % 7).to_f32() / 20.0))
 }
 
-@derive(Copy) struct Chunk { mesh: u32, at: math.Vec3 }
+@derive(Copy) struct Chunk { mesh: u32, at: math.Vec3, r: f32 = 16.0 }
 
-pub struct Scenery { floor: Vec<Chunk>, rocks: [u32; 4], growth: Growth, built: Built, data: Vec<f32> }
+pub struct Scenery { floor: Vec<Chunk>, rocks: [u32; 4], growth: Growth, meadow: Meadow, built: Built, data: Vec<f32> }
 
 fn build_chunk(g: rules.Ground, ci: u64, cj: u64) -> Chunk needs { Gpu } {
     let m = Mesh.new()
@@ -42,6 +42,22 @@ fn build_chunk(g: rules.Ground, ci: u64, cj: u64) -> Chunk needs { Gpu } {
     let mid = (cj + h / 2) * g.nu + ci + w / 2
     let map = rules.uv(g.u0 + (ci + w / 2).to_f64() * g.step, g.v0 + (cj + h / 2).to_f64() * g.step)
     Chunk { mesh, at: to_v3(map.at_height(g.height[mid].to_f64())) }
+}
+
+/// Dark earth under a mud floor. Banks between the camera and the diver are left out, and this shows in the gap.
+fn build_under(b: rules.Bounds) -> Chunk needs { Gpu } {
+    let m = Mesh.new()
+    for v in [b.v0 - 30.0, b.v1 + 30.0] {
+        for u in [b.u0 - 30.0, b.u1 + 30.0] {
+            m.v3(to_v3(rules.uv(u, v).at_height(-9.0)))
+            m.v3(v3(0.0, -1.0, 0.0))
+            for x in [0.0f32, 0.0, 0.0, 1.0] { m.verts.push(x) }
+        }
+    }
+    m.grid(0, 2, 2)
+    let mesh = Gpu.mesh([3u8, 3, 4])
+    Gpu.fill(mesh, m.verts, m.index)
+    Chunk { mesh, at: math.Vec3.ZERO, r: 1000.0 }
 }
 
 /// A point on a boulder's skin in direction `d`: broken by noise at three scales.
@@ -99,12 +115,14 @@ pub fn Scenery.build(reef: rules.Reef) -> Scenery needs { Gpu } {
         }
         cj += CHUNK
     }
-    Scenery { floor, rocks: [build_rock(ROCK_SEEDS[0]), build_rock(ROCK_SEEDS[1]), build_rock(ROCK_SEEDS[2]), build_rock(ROCK_SEEDS[3])], growth: Growth.plant(reef), built: Built.raise(reef), data: [] }
+    // Last, so the card can skip what the floor hides.
+    if g.makeup.any({ k => k.mud > 0.5 }) { floor.push(build_under(reef.bounds)) }
+    Scenery { floor, rocks: [build_rock(ROCK_SEEDS[0]), build_rock(ROCK_SEEDS[1]), build_rock(ROCK_SEEDS[2]), build_rock(ROCK_SEEDS[3])], growth: Growth.plant(reef), meadow: Meadow.plant(reef), built: Built.raise(reef), data: [] }
 }
 
 pub fn Scenery.draw_floor(s: Scenery, cam: Camera) needs { Gpu } {
     for c in s.floor {
-        if cam.sees(c.at, 16.0) { Gpu.draw(c.mesh, 1) }
+        if cam.sees(c.at, c.r) { Gpu.draw(c.mesh, 1) }
     }
 }
 
@@ -130,5 +148,7 @@ pub fn Scenery.draw_rocks(mut s: Scenery, reef: rules.Reef, cam: Camera) needs {
 }
 
 pub fn Scenery.draw_growth(s: Scenery, cam: Camera) needs { Gpu } { s.growth.draw(cam) }
+
+pub fn Scenery.draw_meadow(s: Scenery, globals: [f32], cam: Camera) needs { Gpu } { s.meadow.draw(globals, cam) }
 
 pub fn Scenery.draw_built(s: Scenery, cam: Camera) needs { Gpu } { s.built.draw(cam) }

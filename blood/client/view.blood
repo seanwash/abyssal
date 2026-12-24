@@ -41,8 +41,8 @@ pub fn Camera.sees(c: Camera, p: math.Vec3, r: f32) -> bool {
 
 pub const Lamp.OFF: Lamp = Lamp { at: math.Vec3 { x: 0.0, y: 900.0, z: 0.0 }, aim: math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, strength: 0.0 }
 
-/// The water's light as it is now, easing between areas.
-@derive(Copy) pub struct Mood { pub color: math.Vec3, pub dark: f32, pub reach: f32, pub sun: f32 }
+/// The water's light as it is now, easing between areas, and how much of the silt over the floor has settled.
+@derive(Copy) pub struct Mood { pub color: math.Vec3, pub dark: f32, pub reach: f32, pub sun: f32, pub settled: f32 = 0.0 }
 
 pub fn Mood.of(w: rules.Water) -> Mood {
     Mood { color: rgb(w.color), dark: w.dark.to_f32(), reach: w.reach.to_f32(), sun: w.sun.to_f32() }
@@ -52,6 +52,7 @@ pub fn Mood.ease(mut m: Mood, goal: Mood, k: f32) {
     m.dark += (goal.dark - m.dark) * k
     m.reach += (goal.reach - m.reach) * k
     m.sun += (goal.sun - m.sun) * k
+    m.settled += (goal.settled - m.settled) * k
 }
 
 /// A shader for what the eye sees, and one for its shadow.
@@ -102,6 +103,8 @@ pub struct Moment {
     pub buddy: Option<math.Vec3>
     pub lamp: Lamp
     pub buddy_lamp: Lamp
+    /// How fast the tide runs out, as a share of its fastest. It is below 0 on the flood.
+    pub tide: f32
     pub mood: Mood
     pub hurt: f32
     /// How far your lamp reaches, as a multiple of the usual.
@@ -200,10 +203,10 @@ fn View.set_globals(mut v: View, m: Moment, bed: f32) {
     v.row(m.mood.color, m.mood.dark)
     v.row(v3(m.mood.sun, v.targets.w.to_f32(), v.targets.h.to_f32()), m.hurt)
     v.row(m.buddy_lamp.at, m.buddy_lamp.strength)
-    v.row(m.buddy_lamp.aim, 0.0)
+    v.row(m.buddy_lamp.aim, m.tide)
     v.row(c.right, c.half_w)
     v.row(c.up, c.half_h)
-    v.row(c.at, 0.0)
+    v.row(c.at, m.mood.settled)
     v.row(math.Vec3.ZERO, 0.0)
     v.row(m.beast, if m.ashore { 1.0 } else { -m.parts })
 }
@@ -262,6 +265,7 @@ pub fn View.draw(
     Gpu.use_program(v.blade.seen, v.globals)
     forest.draw_blades()
     scenery.draw_growth(m.camera)
+    scenery.draw_meadow(v.globals, m.camera)
     Gpu.use_program(v.stipe.seen, v.globals)
     forest.draw_stipes()
     Gpu.use_program(v.rock.seen, v.globals)

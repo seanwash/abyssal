@@ -64,6 +64,7 @@ fn option(query: str, name: str) -> Option<str> {
 /// Opens the dive, given the plate's two fonts. `query` is the page address's: `quality` pins the
 /// share of the screen's rows that are drawn, which otherwise follows how fast frames come, and
 /// `at` starts you elsewhere on the chart, such as `at=40,5,-8`, in the zone `zone` names or in Cannery Row.
+/// `tide` sets how many seconds into its turn the tide is then.
 /// `party` is the dive to share. Without it, or starting elsewhere, you dive alone. `chance` is any
 /// number, new each time, so that no two dives alone find the same gear. `dived` says this page was
 /// diving before it was reloaded.
@@ -83,6 +84,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool) ->
         let n: Vec<f64> = []
         for part in place.split(",") { n.push(std.num.parse_f64(part) ?? 0.0) }
         if n.len() == 3 { dive.divers[0].body.at = rules.uv(n[0], n[1]).at_height(n[2]) }
+        dive.tide.began = -(std.num.parse_f64(option(asked, "tide") ?? "") ?? 0.0)
     }
     let start = dive.divers[0].body
     let drone = dive.drone
@@ -308,6 +310,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Gpu, Speaker, Wire } {
         let (loud, side) = g.heard(rules.GATE.at_height(-6.0), 26.0)
         g.surge.sound(g.dive.gate, g.dive.clock, if g.dive.divers[g.me].aboard { 0.0 } else { loud }, side)
     }
+    g.stage.estuary.sound(g.dive, g.me, dt)
     g.listen()
 }
 
@@ -560,7 +563,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let me = bodies[g.me]
     let at = to_v3(me.at)
     let area = rules.area_at(g.dive.place.areas, me.at.x, me.at.z)
-    g.mood.ease(Mood.of(g.dive.place.areas[area].water), 1.0 - std.f32.exp(-1.5 * dt))
+    g.mood.ease(Mood.of(g.dive.place.areas[area].water).tidal(g.dive.tide, clock), 1.0 - std.f32.exp(-1.5 * dt))
     // The camera leads the way the diver is going, and a bite knocks it.
     g.focus = g.focus.lerp(at.add(to_v3(me.vel).scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
     let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10
@@ -639,9 +642,11 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let valve = to_v3(rules.valve_at(g.stage.reef))
     if gated && camera.sees(valve, 2.0) { g.flesh.wheel(valve, g.dive.gate.open.to_f32(), if g.dive.target(g.me) is .Valve { 0.5 + std.f32.sin(clock.to_f32() * 6.0) * 0.2 } else { 0.0 }) }
     if gated && camera.sees(to_v3(rules.GATE.at_height(-6.0)), 11.0) {
-        g.surge.streak(mut g.flesh, g.dive.gate, clock, dt)
+        g.surge.streak(mut g.flesh, g.dive, clock, dt)
         g.flesh.sounding(g.dive.gate, me.at.y.to_f32(), clock, std.f32.min(g.gadgets.sounded, 1.0))
     }
+    g.flesh.estuary(g.stage.estuary, g.dive, camera, clock)
+    g.stage.swing_flap(g.dive, camera, clock)
     for i in 0u64..2 {
         if !g.dive.divers[1 - i].swimming() || !g.dive.on_line(1 - i) || g.dive.holds(1 - i).is_some() { continue }
         g.flesh.lifeline(to_v3(bodies[i].at), to_v3(bodies[1 - i].at), clock.to_f32())
@@ -660,9 +665,9 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.stage.forest.lay_out(me.at, camera)
     g.plankton.ring(g.gadgets)
     g.plankton.jolt(g.machine)
-    g.plankton.step(at, movers, g.dive.gate, clock, dt)
+    g.plankton.step(at, movers, g.dive, clock, dt)
     if gated && camera.sees(to_v3(rules.GATE.at_height(-6.0)), 12.0) { g.surge.step(mut g.bubbles, g.dive.gate, g.stage.reef, clock, dt) }
-    g.bubbles.step(g.dive.gate, clock, dt)
+    g.bubbles.step(g.dive, clock, dt)
     Gpu.fill(g.view.flesh, g.flesh.verts, g.flesh.index)
 
     let other = 1 - g.me
@@ -678,6 +683,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         parts: match near { .Some(i) => g.stage.creatures[i].parts_haze(), .None => 0.0 }
         buddy: if g.dive.divers[other].here && !g.dive.divers[other].aboard { .Some(to_v3(bodies[other].at)) } else { .None }
         buddy_lamp: lamps[other]
+        tide: (g.dive.tide.speed(clock) / rules.EBB_SPEED).to_f32()
         mood: g.mood
         hurt: g.hurt
         sight: sight(g.dive.divers[g.me])
