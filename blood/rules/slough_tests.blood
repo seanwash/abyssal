@@ -151,6 +151,22 @@ test "a diver holds a rung by the gate against the ebb" {
     assert hyp2(at.u - RUNGS[0].u, at.v - RUNGS[0].v) < RUNG_REACH && d.tide.speed(d.clock) == EBB_SPEED
 }
 
+test "the key at a rung or the wheel takes a find close by and then holds on, and leaves one farther off" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (at, y, wheel) in [(uv(RUNGS[1].u, RUNGS[1].v - 0.9), -5.0f64, false), (uv(FLAP_WHEEL.u, FLAP_WHEEL.v + 1.0), -4.6, true)] {
+        for (off, takes) in [(0.5f64, true), (2.2, false)] {
+            let d = in_slough(reef, 105.0, at, y)
+            for l in mut d.haul { l.lot = .Away }
+            d.haul[0].lot = .Lying
+            d.haul[0].at = d.divers[0].body.at.plus(P3 { x: off, y: -0.1, z: 0.0 })
+            d.divers[0].body.yaw = 1.5708
+            for _i in 0..60 { d.tick(reef, [Stroke { act: true }, Stroke {}]) }
+            assert (d.haul[0].lot != Lot.Lying) == takes
+            assert if wheel { d.target(0) is .Wheel } else { d.target(0) is .Rung { .. } }
+        }
+    }
+}
+
 test "a zone keeps its tide while the party is elsewhere, and a browser is told of it" {
     let reef = Reef.cannery_row()
     let slough = Zone.ElkhornSlough.reef()
