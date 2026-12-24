@@ -239,6 +239,7 @@ pub fn View.draw(
     )
     v.set_globals(m, reef.ground.height_at(m.diver.x.to_f64(), m.diver.z.to_f64()).to_f32())
     let t = v.targets
+    scenery.meadow.load()
     forest.load()
 
     Gpu.state(false, true, true)
