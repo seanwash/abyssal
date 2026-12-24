@@ -197,9 +197,13 @@ fn Game.hear_hammer(mut g: Game, e: rules.Event) needs { Speaker } {
             g.hud.tell(if by == g.me { "Your ping finds two bolts half loose." } else { "Your buddy’s ping finds two bolts half loose." }, PAPER, 3.0)
         }
         .SongBroken { beast } => {
-            if g.dive.divers[g.me].aboard || g.dive.away(g.me, g.dive.beasts[beast]) > rules.DIN { return }
+            // A pair shares the calm, so one in a farther pit than any blow reaches is told as well.
+            let near = g.dive.away(g.me, g.dive.beasts[beast]) <= rules.DIN
+            if g.dive.divers[g.me].aboard || !near && !g.dive.on_flats(g.me) { return }
             Speaker.play(g.hammers.snapped, 0.9, 1.0, 0.0)
-            g.hud.tell("The hammer’s blow broke its song. The hammer has to go first.", ALARM, 5.0)
+            let other = 1 - g.me
+            let by_buddy = g.dive.divers[other].swimming() && g.spoken_to() != .Some(beast) && g.dive.away(other, g.dive.beasts[beast]) < g.dive.away(g.me, g.dive.beasts[beast])
+            g.hud.tell(if !by_buddy { "The hammer’s blow broke its song. The hammer has to go first." } else { "The hammer broke its calm, over by your buddy. The hammer has to go first." }, ALARM, 5.0)
             if g.spoken_to() == .Some(beast) {
                 g.hud.broken = 1.0
                 g.hud.broke = beast

@@ -196,7 +196,7 @@ test "the calmed bat ray leaves her swab, the recording and gear, and lies down 
 }
 
 test "a buddy's page sees the bat ray do what she does" {
-    let glides: [Glide] = [.Roam { pit: 0 }, .Look { who: 0, gone: 1.5 }, .Come { who: 0 }, .Over { who: 0, gone: 2.5 }, .Round { gone: 1.0, way: 0.0 }, .Rear { who: 0, gone: 0.5 }, .Bolt { pit: 0, gone: 0.75 }, .Shy { gone: 2.0 }]
+    let glides: [Glide] = [.Roam { pit: 0 }, .Look { who: 0, gone: 1.5 }, .Come { who: 0 }, .Come { who: 1 }, .Over { who: 0, gone: 2.5 }, .Round { gone: 1.0, way: 0.0 }, .Rear { who: 0, gone: 0.5 }, .Bolt { pit: 0, gone: 0.75 }, .Shy { gone: 2.0 }]
     for doing in glides {
         let r = Ray { doing, phrase: 2, bolts: 3, tried: 12.0, fear: 0.5, shark: .Some(Shark { gone: 20.0, off: 1.0 }) }
         let p = Pen { out: [] }
@@ -205,11 +205,40 @@ test "a buddy's page sees the bat ray do what she does" {
         assert back is .Some(_)
         let .Some(b) = back else { continue }
         assert b.phrase == 2 && b.bolts == 3 && (b.fear - 0.5).abs() < 0.01 && (b.tried - 12.0).abs() < 0.01
-        assert b.reared() == r.reared() && (b.dashing() - r.dashing()).abs() < 0.01 && b.busy() == r.busy()
+        assert b.reared() == r.reared() && (b.dashing() - r.dashing()).abs() < 0.01 && b.busy() == r.busy() && b.after() == r.after()
         let .Some(s) = b.shark else {
             assert false
             continue
         }
         assert (s.gone - 20.0).abs() < 0.01 && (s.off - 1.0).abs() < 0.01
+    }
+}
+
+test "a swimmer who scares the bat ray off a buddy resting in a pit is told so, and nobody else is" {
+    let reef = Zone.ElkhornSlough.reef()
+    for buddy_rests in [true, false] {
+        let d = on_flats(reef, .Harpoon, 20.0, 1)
+        d.put_in_pit(reef, 1, .Medic, 1)
+        d.beasts[0].body.at = d.divers[0].body.at.plus(P3 { x: 0.0, y: OVERHEAD, z: 5.0 })
+        d.divers[1].body.at = d.beasts[0].body.at.plus(P3 { x: 4.0, y: 0.0, z: 0.0 })
+        if !buddy_rests { d.divers[0].body.at = uv(-20.0, 20.0).at_height(-3.0) }
+        for _i in 0..150 {
+            if d.ray().bolts > 0 { break }
+            assert !d.spoils(1)
+            let to = d.beasts[0].body.at.less(d.divers[1].body.at).unit()
+            d.tick(reef, [Stroke {}, Stroke { x: to.x, y: to.y, z: to.z }])
+        }
+        assert d.ray().bolts == 1
+        assert d.spoils(1) == buddy_rests && !d.spoils(0)
+        let page = Dive.new(reef, Log.new())
+        assert page.read(d.write(1, 1, false)).is_some()
+        assert page.spoils(1) == buddy_rests
+        // It goes once they have kept still for a while, and she comes to their buddy.
+        let came = false
+        for _i in 0..420 {
+            d.tick(reef, [Stroke {}, Stroke {}])
+            came = came || d.ray().doing is .Over { who: 0, .. }
+        }
+        assert !d.spoils(1) && came == buddy_rests
     }
 }

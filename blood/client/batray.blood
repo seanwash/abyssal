@@ -233,14 +233,39 @@ pub fn batray_words() -> Words {
 const SCARED: str = "The shark scared her. She will be back when it has gone"
 
 /// What the plate says of her wherever she is: that a diver waiting in a pit should go on waiting while the
-/// shark is about, or how to go about it once the flats have not taught it by themselves.
+/// shark is about, that a swimmer keeps her from their buddy, or how to go about it once the flats have not taught it by themselves.
 fn ray_hint(d: rules.Dive, me: u64) -> Option<str> {
     for b in d.beasts { if b.mind is .Ray(r) { if !b.calm && r.doing is .Shy { .. } && d.rests(me) { return .Some(SCARED.clone()) } } }
+    if d.spoils(me) { return .Some(if d.divers[me].moves() { "You scared her off your buddy. Keep still and she will come back" } else { "She is going to your buddy. Keep still" }) }
     match d.ray_hint(me) {
         0 => .None
         1 => .Some("She shies from swimmers.")
         _ => .Some("Settle in a pit and let go of the keys.")
     }
+}
+
+/// Shows a diver who scared her off their buddy that it is the buddy she wants: a mark over them, or at the
+/// edge of the plate on the way to them, and specks of light that run to them from her as she comes.
+fn Hud.wanted(mut h: Hud, d: rules.Dive, r: Reading) {
+    if !d.spoils(r.me) { return }
+    let buddy = r.divers[1 - r.me]
+    let ink = suit_ink(1 - r.me)
+    for i in 0..d.beasts.len() {
+        let .Ray(ray) = d.beasts[i].mind else { continue }
+        if !(ray.doing is .Come { .. } || ray.doing is .Roam { .. } || ray.doing is .Round { .. }) { continue }
+        let from = r.beasts[i]
+        for n in 0..12 {
+            let k = ((n.to_f64() + d.clock * 1.6) % 12.0).to_f32() / 12.0
+            let (x, y) = h.over(from.lerp(buddy, k), r.camera)
+            h.shape(x - 4.0, y - 4.0, 8.0, 8.0, Shape.Diamond, CALM.fade(std.f32.sin(k * 3.1415927)))
+        }
+    }
+    let far = d.divers[r.me].body.at.dist(d.divers[1 - r.me].body.at)
+    if h.points_to(buddy, "Your buddy · ${far.to_u32()} m", ink, r.camera) { return }
+    let (x, y) = h.over(buddy.add(v3(0.0, 1.0, 0.0)), r.camera)
+    h.shape(x - 90.0, y - 34.0, 180.0, 50.0, Shape.Shade, Ink { a: 0.8, ..NIGHT })
+    h.shape(x - 7.0, y - 2.0, 14.0, 14.0, Shape.Diamond, ink)
+    let _ = h.middle("She wants to come here", x, y - 12.0, Set { size: 17.0, face: Face.Italic })
 }
 
 /// What a diver by the bat ray should do now. It never gives her trick away before `ray_hint` does.
@@ -251,7 +276,7 @@ fn batray_act(d: rules.Dive, me: u64, r: rules.Ray) -> Option<(str, bool)> {
     if d.rests_high(me) { return .Some(("Sink [J] into the pit", false)) }
     if d.rests(me) {
         return .Some(match r.doing {
-            .Come { .. } | .Over { .. } => ("She is coming to you", false)
+            .Come { .. } | .Over { .. } => (if r.after() == .Some(me) { "She is coming to you" } else { "She is going to your buddy" }, false)
             .Round { .. } => ("She is circling back", false)
             _ => ("The water is still in here", false)
         })

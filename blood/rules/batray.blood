@@ -71,6 +71,8 @@ const FLATS: f64 = 14.0
 const HINT_SHY: u64 = 2
 const HINT_PIT: u64 = 4
 const HINT_TIME: f64 = 45.0
+/// Seconds the plate tells a swimmer that they scared her off their buddy.
+const TELLS: f64 = 10.0
 
 /// The leopard shark: how fast it swims, how much of its way lies either side of the middle of the
 /// flats, how near it spooks her, for how long, and how near a harpoon turns it.
@@ -119,6 +121,8 @@ const SHARK_SHOT: f64 = 13.0
     /// Seconds each diver has been swimming, up to one, and keeping still.
     stir: [f64; 2] = [0.0, 0.0]
     still: [f64; 2] = [0.0, 0.0]
+    /// Seconds left to tell each diver that they scared her off a buddy resting in a pit.
+    spoilt: [f64; 2] = [0.0, 0.0]
     /// The diver she last passed over, and the pit they were in.
     last: Option<u64> = Option<u64>.None
     round: u64 = 0
@@ -154,6 +158,9 @@ pub fn batray_song() -> Vec<Note> {
     for i in 0..PHRASES { for n in batray_phrase(i) { all.push(n) } }
     all
 }
+
+/// The diver she minds now, if it is one.
+pub fn Ray.after(r: Ray) -> Option<u64> { match r.doing { .Look { who, .. } => .Some(who), .Come { who } => .Some(who), .Over { who, .. } => .Some(who), .Rear { who, .. } => .Some(who), _ => .None } }
 
 pub fn Ray.busy(r: Ray) -> bool { r.doing is .Rear { .. } || r.doing is .Bolt { .. } || r.doing is .Shy { .. } }
 /// Whether she hears what is played to her: only as she passes over, and until she has sung it back.
@@ -200,13 +207,13 @@ fn Dive.over_pit(d: Dive, i: u64) -> Option<u64> {
 }
 
 /// Whether diver `i` swims. Pressing the action key never counts.
-fn Diver.moves(v: Diver) -> bool { v.swimming() && (v.stroke.x != 0.0 || v.stroke.y != 0.0 || v.stroke.z != 0.0) }
+pub fn Diver.moves(v: Diver) -> bool { v.swimming() && (v.stroke.x != 0.0 || v.stroke.y != 0.0 || v.stroke.z != 0.0) }
 
 /// Whether diver `i` keeps still in a pit, and whether they do but too high over it for her to pass over them.
 pub fn Dive.rests(d: Dive, i: u64) -> bool { d.divers[i].swimming() && !d.divers[i].moves() && d.over_pit(i).is_some() && d.divers[i].body.at.y < PIT_CEILING }
 pub fn Dive.rests_high(d: Dive, i: u64) -> bool { d.divers[i].swimming() && !d.divers[i].moves() && d.over_pit(i).is_some() && d.divers[i].body.at.y >= PIT_CEILING }
 
-fn Dive.on_flats(d: Dive, i: u64) -> bool { d.divers[i].swimming() && d.off_pit(d.nearest_pit(d.divers[i].body.at), d.divers[i].body.at) < FLATS }
+pub fn Dive.on_flats(d: Dive, i: u64) -> bool { d.divers[i].swimming() && d.off_pit(d.nearest_pit(d.divers[i].body.at), d.divers[i].body.at) < FLATS }
 
 /// How much the plate has to say to diver `me` about her: nothing, what she shies from, or what to do.
 /// The world shows it first. Once they know her song it never says so again.
@@ -217,6 +224,12 @@ pub fn Dive.ray_hint(d: Dive, me: u64) -> u64 {
         return if r.bolts >= HINT_PIT || r.tried > HINT_TIME { 2 } else if r.bolts >= HINT_SHY { 1 } else { 0 }
     }
     0
+}
+
+/// Whether the plate should tell diver `me` that they scared her off their buddy, who still rests in a pit.
+pub fn Dive.spoils(d: Dive, me: u64) -> bool {
+    for b in d.beasts { if b.mind is .Ray(r) { return !b.calm && r.spoilt[me] > 0.0 && d.divers[me].swimming() && d.rests(1 - me) && !d.rests(me) } }
+    false
 }
 
 /// Where the shark is across the water, and which way it is heading.
@@ -328,6 +341,7 @@ fn Dive.watch(d: Dive, mut r: Ray, dt: f64) {
         let moves = d.divers[i].moves()
         r.stir[i] = if moves { std.f64.min(1.0, r.stir[i] + dt) } else { std.f64.max(0.0, r.stir[i] - dt * 3.0) }
         r.still[i] = if d.divers[i].swimming() && !moves { r.still[i] + dt } else { 0.0 }
+        r.spoilt[i] = std.f64.max(0.0, r.spoilt[i] - dt)
         rests = rests || d.rests(i)
         tries = tries || d.on_flats(i)
     }
@@ -501,6 +515,7 @@ fn Dive.ray_step(mut d: Dive, mut b: Beast, was: Ray, reef: Reef, dt: f64) {
             }
             if touched || now >= REARS && near {
                 r.bolts += 1
+                if d.rests(1 - who) { r.spoilt[who] = TELLS }
                 r.doing = .Bolt { pit: d.far_pit(d.divers[who].body.at), gone: 0.0 }
             } else if now >= REARS || now > 0.35 && !near {
                 // They stopped in time.
@@ -540,11 +555,12 @@ fn Ray.write(r: Ray, mut p: Pen) {
         .Bolt { gone, .. } => (6, gone)
         .Shy { gone } => (7, gone)
     }
-    p.byte(doing)
+    p.byte(doing + (if r.after() == .Some(1) { 8u8 } else { 0 }))
     p.num(gone)
     p.byte((r.phrase + (if r.echoes { 4u64 } else { 0 }) + (if r.shied { 8u64 } else { 0 })).to_u8())
     p.byte(std.num.min(r.bolts, 255).to_u8())
     p.num(r.tried)
+    for x in r.spoilt { p.num(x) }
     p.num(r.fear)
     let s = r.shark ?? Shark {}
     p.byte(if r.shark.is_none() { 0 } else if s.shooed { 2 } else { 1 })
@@ -553,24 +569,24 @@ fn Ray.write(r: Ray, mut p: Pen) {
 }
 
 fn read_batray(mut r: std.bytes.Reader) -> Option<Ray> {
-    let doing = r.u8()?
+    let did = r.u8()?
+    let (doing, who): (u8, u64) = (did & 7, if did & 8 != 0 { 1 } else { 0 })
     let gone = read_num(mut r)?
     let flags = r.u8()?.to_u64()
     if flags % 4 >= PHRASES { return .None }
-    let ray = Ray { phrase: flags % 4, echoes: flags & 4 != 0, shied: flags & 8 != 0, bolts: r.u8()?.to_u64(), tried: read_num(mut r)?, fear: read_num(mut r)? }
+    let ray = Ray { phrase: flags % 4, echoes: flags & 4 != 0, shied: flags & 8 != 0, bolts: r.u8()?.to_u64(), tried: read_num(mut r)?, spoilt: [read_num(mut r)?, read_num(mut r)?], fear: read_num(mut r)? }
     let shark = r.u8()?
     let s = Shark { gone: read_num(mut r)?, off: read_num(mut r)?, shooed: shark == 2 }
     if shark > 0 { ray.shark = .Some(s) }
     ray.doing = match doing {
         0 => .Roam { pit: 0 }
-        1 => .Look { who: 0, gone }
-        2 => .Come { who: 0 }
-        3 => .Over { who: 0, gone }
+        1 => .Look { who, gone }
+        2 => .Come { who }
+        3 => .Over { who, gone }
         4 => .Round { gone, way: 0.0 }
-        5 => .Rear { who: 0, gone }
+        5 => .Rear { who, gone }
         6 => .Bolt { pit: 0, gone }
-        7 => .Shy { gone }
-        _ => return .None
+        _ => .Shy { gone }
     }
     .Some(ray)
 }
