@@ -4,6 +4,8 @@
 ///
 /// - Alone, a diver swims while the water draws in, and holds a piling while it runs.
 /// - With two, one holds a piling and so holds the line for the other, who swims straight through.
+/// - A kit helps, and none is needed: a harpoon's line reaches the next piling, a ping tells when the
+///   surge turns, and a medic shares air along the line.
 namespace rules
 
 pub const GATE: Uv = Uv { u: -64.0, v: 16.5 }
@@ -30,6 +32,10 @@ const GRIP: f64 = 1.9
 /// How far from the piling they hang, and how fast they pull themselves there.
 const HANGS: f64 = 0.95
 const HAUL: f64 = 3.0
+/// How far a harpoon's line reaches to the next piling in.
+const LINE_SHOT: f64 = 7.0
+/// How fast its reel hauls them in.
+const REELS_IN: f64 = 6.0
 const VALVE_REACH: f64 = 2.4
 /// Seconds one diver takes to open the valve. Two take half as long.
 const VALVE_TIME: f64 = 4.0
@@ -44,6 +50,18 @@ pub fn tide(clock: f64) -> f64 {
     if t < RUNS { PEAK * smooth(0.0, 0.8, t) * smooth(RUNS, RUNS - 0.7, t) } else { -EBB * std.f64.sin((t - RUNS) / (CYCLE - RUNS) * TURN * 0.5) }
 }
 
+/// Whether the surge runs `clock` seconds into the dive, and the share of its run, or of the slack, that is left.
+pub fn turning(clock: f64) -> (bool, f64) {
+    let t = clock - (clock / CYCLE).floor() * CYCLE
+    if t < RUNS { (true, 1.0 - t / RUNS) } else { (false, (CYCLE - t) / (CYCLE - RUNS)) }
+}
+
+/// Seconds until the surge starts to run, or stops.
+pub fn turns_in(clock: f64) -> f64 {
+    let (runs, left) = turning(clock)
+    left * (if runs { RUNS } else { CYCLE - RUNS })
+}
+
 /// What the gate adds to the water's velocity at `p`.
 pub fn Gate.surge(g: Gate, p: P3, clock: f64) -> P3 {
     if g.open >= 1.0 { return P3.ZERO }
@@ -53,26 +71,40 @@ pub fn Gate.surge(g: Gate, p: P3, clock: f64) -> P3 {
     uv(tide(clock) * (1.0 - g.open) * there, 0.0).at_height(0.0)
 }
 
-/// The piling a diver at `p` could take hold of.
-fn Gate.piling(g: Gate, p: P3) -> Option<u64> {
+/// The piling a diver at `p` could take hold of. With none in reach, a harpoon's line takes the next one in.
+fn Gate.piling(g: Gate, p: P3, harpoon: bool) -> Option<u64> {
     if g.open >= 1.0 { return .None }
     let best = Option<u64>.None
     let near = GRIP
+    let next = Option<u64>.None
+    let shot = LINE_SHOT
+    let u = to_map(p.x, p.z).u
     for i in 0..PILINGS.len() {
         let at = PILINGS[i].at_height(0.0)
         let far = hyp2(at.x - p.x, at.z - p.z)
-        if far >= near { continue }
-        best = .Some(i)
-        near = far
+        if far < near {
+            best = .Some(i)
+            near = far
+        }
+        if harpoon && far < shot && PILINGS[i].u < u {
+            next = .Some(i)
+            shot = far
+        }
     }
-    best
+    if best.is_some() { best } else { next }
 }
 
 /// The piling diver `i` is holding on to. Reviving a buddy comes before taking hold.
 pub fn Dive.holds(d: Dive, i: u64) -> Option<u64> {
     if !d.divers[i].swimming() || !d.divers[i].stroke.act || d.reviving(i) { return .None }
-    d.gate.piling(d.divers[i].body.at)
+    d.gate.piling(d.divers[i].body.at, d.divers[i].carries(.Harpoon))
 }
+
+/// Whether diver `i`'s key would send their harpoon's line to a piling, with none in reach of their hands.
+pub fn Dive.casts(d: Dive, i: u64) -> bool { d.target(i) is .Hold { .. } && d.gate.piling(d.divers[i].body.at, false).is_none() }
+
+/// The piling that diver `i`'s harpoon line is fast to, while they haul themselves in along it.
+pub fn Dive.on_harpoon(d: Dive, i: u64) -> Option<u64> { if d.casts(i) { d.holds(i) } else { .None } }
 
 /// Whether diver `i`'s buddy holds the line for them.
 pub fn Dive.on_line(d: Dive, i: u64) -> bool { d.holds(1 - i).is_some() && d.divers[0].body.at.dist(d.divers[1].body.at) < LINE_LENGTH }
@@ -92,12 +124,12 @@ fn Dive.embraced(d: Dive) -> bool {
     (m.u - GATE.u).abs() < WASHES && (m.v - GATE.v).abs() < WASHES
 }
 
-/// Moves a diver holding `piling` for a step: they pull themselves in behind it and hang there, facing
-/// into the surge.
-fn hold_on(reef: Reef, mut s: Body, piling: u64, dt: f64) {
+/// Moves a diver holding `piling` for a step: they pull themselves in behind it at `haul` metres a second
+/// and hang there, facing into the surge.
+fn hold_on(reef: Reef, mut s: Body, piling: u64, haul: f64, dt: f64) {
     let post = PILINGS[piling]
     let to = uv(post.u + HANGS, post.v).at_height(s.at.y).less(s.at)
-    s.vel = to.times(std.f64.min(6.0, HAUL / std.f64.max(to.length(), 1.0e-6)))
+    s.vel = to.times(std.f64.min(6.0, haul / std.f64.max(to.length(), 1.0e-6)))
     s.yaw = wrap_angle(s.yaw + wrap_angle(-TURN / 8.0 - s.yaw) * ease(TURN_RESPONSE, dt))
     drift(reef, mut s, DIVER, dt)
 }
@@ -106,11 +138,11 @@ fn hold_on(reef: Reef, mut s: Body, piling: u64, dt: f64) {
 pub fn valve_at(reef: Reef) -> P3 { reef.floor_at(VALVE).plus(P3 { x: 0.0, y: WHEEL_HEIGHT, z: 0.0 }) }
 
 /// What the gate offers a diver at `p`. Height counts for little, since it is hard to judge.
-fn Gate.offers(g: Gate, p: P3) -> Target {
+fn Gate.offers(g: Gate, p: P3, harpoon: bool) -> Target {
     if g.open >= 1.0 { return .Nothing }
     let at = VALVE.at_height(0.0)
     if hyp2(at.x - p.x, at.z - p.z) < VALVE_REACH { return .Valve }
-    match g.piling(p) { .Some(piling) => .Hold { piling }, .None => .Nothing }
+    match g.piling(p, harpoon) { .Some(piling) => .Hold { piling }, .None => .Nothing }
 }
 
 /// A diver turns the valve for a step.

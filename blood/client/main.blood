@@ -269,6 +269,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
     }
     g.hurt = std.f32.max(g.hurt - dt * 1.6, 0.0)
     g.gadgets.step(dt)
+    g.gadgets.rope(g.dive, g.me)
     let (loud, side) = g.heard(rules.GATE.at_height(-6.0), 26.0)
     g.surge.sound(g.dive.gate, g.dive.clock, if g.dive.divers[g.me].aboard { 0.0 } else { loud }, side)
     g.listen()
@@ -541,7 +542,10 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     }
     let valve = to_v3(rules.valve_at(g.reef))
     if camera.sees(valve, 2.0) { g.flesh.wheel(valve, g.dive.gate.open.to_f32(), if g.dive.target(g.me) is .Valve { 0.5 + std.f32.sin(clock.to_f32() * 6.0) * 0.2 } else { 0.0 }) }
-    if camera.sees(to_v3(rules.GATE.at_height(-6.0)), 11.0) { g.surge.streak(mut g.flesh, g.dive.gate, clock, dt) }
+    if camera.sees(to_v3(rules.GATE.at_height(-6.0)), 11.0) {
+        g.surge.streak(mut g.flesh, g.dive.gate, clock, dt)
+        g.flesh.sounding(g.dive.gate, me.at.y.to_f32(), clock, std.f32.min(g.gadgets.sounded, 1.0))
+    }
     for i in 0u64..2 {
         if !g.dive.divers[1 - i].swimming() || !g.dive.on_line(1 - i) || g.dive.holds(1 - i).is_some() { continue }
         g.flesh.lifeline(to_v3(bodies[i].at), to_v3(bodies[1 - i].at), clock.to_f32())
@@ -602,7 +606,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         muted: g.muted
         buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if !g.line.open && g.line.party.len() > 0 { "Diving alone: no line to the surface" } else { "" }
         divers: [to_v3(bodies[0].at), to_v3(bodies[1].at)]
-        beasts, drone, named, aimed
+        beasts, drone, named, aimed, sounded: g.gadgets.sounded > 0.0
     }, dt, w, h, dot, mut g.view.globals)
 }
 

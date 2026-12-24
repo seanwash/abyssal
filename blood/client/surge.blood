@@ -70,6 +70,24 @@ pub fn Mesh.lifeline(mut m: Mesh, from: math.Vec3, to: math.Vec3, clock: f32) {
     m.tube(ribs, math.Vec3.Y, Skin { color: rgb(0xf0b040), glow: rgb(0xf0a030).scale(0.35) })
 }
 
+/// What a ping tells of the surge: a ring round each piling, as deep as the diver at `deep`. Red, it runs
+/// out as the surge does. Green, it runs out as the slack does.
+pub fn Mesh.sounding(mut m: Mesh, gate: rules.Gate, deep: f32, clock: f64, seen: f32) {
+    if gate.open >= 1.0 || seen <= 0.0 { return }
+    let (runs, left) = rules.turning(clock)
+    let skin = if runs { Skin { color: rgb(0xe86a48), glow: v3(1.9, 0.50, 0.25).scale(seen) } } else { Skin { color: rgb(0x86e8d8), glow: v3(0.35, 1.9, 1.3).scale(seen) } }
+    for post in rules.PILINGS {
+        let at = to_v3(post.at_height(deep.to_f64()))
+        let ribs: Vec<Rib> = []
+        let n = (left.to_f32() * 40.0).ceil().to_u64()
+        for i in 0..=n {
+            let (s, c) = std.f32.sin_cos(0.785 + i.to_f32() / 40.0 * 6.2831853)
+            ribs.push(rib(at.add(v3(s * 0.85, 0.0, c * 0.85)), 0.045, 0.045))
+        }
+        if n > 0 { m.tube(ribs, math.Vec3.Y, skin) }
+    }
+}
+
 /// Adds this frame's foam.
 pub fn Surge.step(mut s: Surge, mut b: Bubbles, gate: rules.Gate, reef: rules.Reef, clock: f64, dt: f32) {
     let run = std.f64.max(rules.tide(clock), 0.0).to_f32()

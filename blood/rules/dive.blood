@@ -332,7 +332,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
         }
     }
     if at_line(at) && line_away(nearest_line(at), at) < near { best = Target.Climb }
-    if best is .Nothing { best = d.gate.offers(at) }
+    if best is .Nothing { best = d.gate.offers(at, d.divers[me].carries(.Harpoon)) }
     if best is .Nothing && d.can_share(me) { best = Target.Share { who: other } }
     best
 }
@@ -343,7 +343,7 @@ pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f
     d.divers[i].stroke = stroke
     if d.divers[i].aboard { return }
     if d.holds(i) is .Some(piling) {
-        hold_on(reef, mut d.divers[i].body, piling, DT)
+        hold_on(reef, mut d.divers[i].body, piling, if d.casts(i) { REELS_IN } else { HAUL }, DT)
         return
     }
     if d.embraced() {
@@ -445,7 +445,10 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
             d.divers[i].spent = false
         }
         let target = d.target(i)
-        if !(target is .Share { .. }) { d.divers[i].giving = false }
+        // A medic who holds the line has their key down for it, and shares air along it meanwhile.
+        let along = target is .Hold { .. } && stroke.act && d.can_share(i)
+        if along { d.share_air(1 - i, i, dt) }
+        if !along && !(target is .Share { .. }) { d.divers[i].giving = false }
         match target {
             .Nothing | .Drone | .Hold { .. } => {}
             .Valve => if stroke.act { d.turn_valve(dt) }

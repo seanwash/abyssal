@@ -184,3 +184,76 @@ test "a browser is told how far the valve is open" {
     assert seen.read(d.write(1, 0, false)).is_some()
     assert seen.gate.open == 0.25
 }
+
+/// The keys of a lone diver going through, who holds a piling, or sends a harpoon's line to one, while the
+/// surge runs.
+fn Dive.goes_through(d: Dive) -> Stroke {
+    let to = if d.u_of(0) > GATE.u { GATE } else { VALVE }
+    d.toward(0, to, tide(d.clock) > 0.4)
+}
+
+fn through_with(reef: Reef, kit: Kit, start: f64) -> f64 {
+    let d = at_gate(reef, false, start)
+    d.divers[0].kit = .Some(kit)
+    for step in 0..1200 {
+        d.divers[0].air = AIR_MAX
+        d.tick(reef, [d.goes_through(), Stroke {}])
+        if d.u_of(0) < PAST { return step.to_f64() * DT }
+    }
+    99.0
+}
+
+test "a lone diver gets through with any kit, and the harpoon's line makes it quicker" {
+    let reef = Reef.cannery_row()
+    let spent: [f64; 3] = [0.0; 3]
+    for kit in Kit.values() {
+        for k in 0..16 {
+            let took = through_with(reef, kit, k.to_f64() * 0.5)
+            assert took < 30.0
+            spent[kit.tag()] += took
+        }
+    }
+    assert spent[Kit.Harpoon.tag()] < spent[Kit.Sonar.tag()] * 0.8
+    assert spent[Kit.Medic.tag()] == spent[Kit.Sonar.tag()]
+}
+
+test "a harpoon's line hauls its diver in against the surge, and nobody else's key does" {
+    let reef = Reef.cannery_row()
+    for kit in Kit.values() {
+        let d = at_gate(reef, false, 1.0)
+        d.divers[0].kit = .Some(kit)
+        d.divers[0].body.at = uv(-56.2, 16.2).at_height(SWIM_BY)
+        let start = d.u_of(0)
+        for _i in 0..60 { d.tick(reef, [Stroke { act: true }, Stroke {}]) }
+        if kit == Kit.Harpoon { assert d.holds(0) == .Some(0u64) && d.u_of(0) < start - 1.0 } else { assert d.u_of(0) >= start }
+    }
+}
+
+test "the surge runs or stops when a sounding says it will" {
+    for k in 0..70 {
+        let clock = k.to_f64() * 0.1 + 0.05
+        let (runs, left) = turning(clock)
+        assert left > 0.0 && left <= 1.0
+        let then = clock + turns_in(clock)
+        assert (tide(then - 0.02) > 0.0) == runs
+        assert (tide(then + 0.02) > 0.0) != runs
+    }
+}
+
+test "a medic shares air along the line, whichever of the two holds it" {
+    let reef = Reef.cannery_row()
+    for kit in Kit.values() {
+        for medic_holds in [true, false] {
+            let d = at_gate(reef, true, 0.0)
+            d.gate.open = 0.5
+            let (post, far) = (PILINGS[0].at_height(SWIM_BY), uv(-50.0, 16.2).at_height(SWIM_BY))
+            d.divers[0].kit = .Some(kit)
+            d.divers[1].kit = .Some(if kit == Kit.Sonar { .Harpoon } else { .Sonar })
+            d.divers[0].body.at = if medic_holds { post } else { far }
+            d.divers[1].body.at = if medic_holds { far } else { post }
+            d.divers[1].air = 40.0
+            for _i in 0..20 { d.tick(reef, [Stroke { act: true }, Stroke { act: !medic_holds }]) }
+            assert (d.divers[1].air > 45.0) == (kit == Kit.Medic)
+        }
+    }
+}
