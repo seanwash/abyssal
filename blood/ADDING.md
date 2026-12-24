@@ -56,6 +56,14 @@ To put a hammer in another zone, give its `Place` a `Footing` in `hammers`: wher
 
 Another kind of machine needs a field of its own in `Dive`, in `Evening`, in both halves of `Dive.travel`, and in `Dive.write` and `Dive.read`. If it moves, it also needs a last body in `Dive.bodies`. A list with one entry for each that stands in the zone, as the hammers have, leaves it out of zones without one.
 
+## Wildlife
+
+Healthy animals that live in the background are not in `creatures.blood`. Nothing can aim at, hurt or bump into them, and they never glow, because a glow means a sick animal.
+
+Harbor seals come to look at divers, so the server moves them, in `rules/seal.blood`. To put one in another zone, give its `Place` a `Haunt` in `seals`: where it hauls out, and the places in the water it swims between. Keep it away from anything that needs a diver's attention.
+
+Fish, crabs, clams and shorebirds are in `client/wildlife.blood`, and their bodies and shader in `client/critters.blood`. Each browser works them out for itself, so what they do may depend only on the dive's clock and tide and on where divers and their lamps are. Then two divers see nearly the same thing without a message being sent. `Wildlife.settle` lists where each lives, for the slough only.
+
 ## A page of the case
 
 All of it is in `rules/case.blood`: a line in `CasePage` and its words, then its questions in `Question`, their page in `Question.page` and their puzzles. Saves hold questions and answers by name. Each question's figure goes in `client/board.blood`, in `place_in` and `Hud.figure`; draw it in a file of your own.

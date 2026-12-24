@@ -78,6 +78,8 @@ pub fn Dive.travel(mut d: Dive, reef: Reef) {
         d.line = d.place.first
         d.lay_out(reef)
     }
+    // Seals come and go as they like, so nothing of theirs waits for the party to come back.
+    d.seals = d.place.seals_at(reef)
     d.find_shelters(reef)
     d.fell = [0, 0]
     d.wiped = 0.0

@@ -24,6 +24,8 @@ pub struct Place {
     patrol: Vec<(Uv, f64)>
     /// Where hammers stand, if any do.
     hammers: Vec<Footing> = []
+    /// Where harbor seals live, if any do.
+    seals: Vec<Haunt> = []
     /// Whether the Surge Gate is here.
     gated: bool = false
     /// Whether the tide runs here.
