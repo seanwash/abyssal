@@ -5,8 +5,8 @@
 namespace rules
 
 /// Where a seal hauls out, and the places in the water that it swims between, each with its height. It
-/// goes no farther than `STRAYS` from the nearest of them.
-struct Haunt { bank: Uv, waters: Vec<(Uv, f64)> }
+/// goes no farther than `STRAYS` from the nearest of them, and never to a `v` below `south`.
+struct Haunt { bank: Uv, waters: Vec<(Uv, f64)>, south: f64 = -1.0e9 }
 
 /// How far from its waters a diver is still worth a look, and how far off one catches its eye.
 const STRAYS: f64 = 13.0
@@ -89,10 +89,10 @@ fn Tide.low(t: Tide, clock: f64) -> bool {
 
 fn Haunt.water(h: Haunt, k: u64) -> P3 { h.waters[k].0.at_height(h.waters[k].1) }
 
-/// Whether `p` is in the waters of the seal that haunts `h`.
+/// Whether the seal that haunts `h` would keep a diver at `p` company, with room to go round them.
 fn Haunt.holds(h: Haunt, p: P3) -> bool {
     let at = to_map(p.x, p.z)
-    h.waters.any({ w => hyp2(w.0.u - at.u, w.0.v - at.v) < STRAYS })
+    at.v > h.south + BESIDE && h.waters.any({ w => hyp2(w.0.u - at.u, w.0.v - at.v) < STRAYS })
 }
 
 /// Turns toward `way`, at most `turn` radians a second.

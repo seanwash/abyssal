@@ -46,6 +46,22 @@ test "no seal at Seal Bend brushes against a diver who swims to and fro among th
     }
 }
 
+test "no seal at Seal Bend follows a diver onto the south flat" {
+    let reef = Zone.ElkhornSlough.reef()
+    for since in [0.0f64, 30.0, 106.0] {
+        let d = in_slough(reef, since, uv(-50.0, 61.0), -3.5)
+        let met = false
+        for _i in 0..(24.0 / DT).to_u64() {
+            d.divers[0].air = AIR_MAX
+            met = met || d.seals.any({ s => s.doing is .Looks { .. } })
+            // It waits for company, then makes for the flat with a seal beside it.
+            d.tick(reef, [if met { d.steers_for(0, uv(-56.0, 47.0), -1.5) } else { Stroke {} }, Stroke {}])
+            for s in d.seals { if to_map(s.body.at.x, s.body.at.z).u < 0.0 { assert to_map(s.body.at.x, s.body.at.z).v > SEALS_END } }
+        }
+        assert met && d.map_of(0).v < 50.0
+    }
+}
+
 test "a diver who swims at a seal sends it off at once" {
     let reef = Zone.ElkhornSlough.reef()
     let d = in_slough(reef, 0.0, uv(128.0, 8.0), -4.0)
