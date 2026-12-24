@@ -168,12 +168,8 @@ fn Mesh.sheet(mut m: Mesh, f: Flier, face: f32, health: Health) {
             let edge = (1.0 - v) * (1.0 - v) * (1.0 - v)
             let rim = std.f32.max(std.f32.max(edge, v * v * v * v), s * s * s)
             let lit = glow.scale((if face > 0.0 { 0.10 } else { 0.06 }) + rim * 0.42).add(v3(0.95, 0.70, 0.38).scale(f.calm * (0.09 + rim * 0.40))).add(v3(0.62, 0.90, 1.0).scale(edge * health.singing * (0.35 + 0.65 * s)))
-            m.v3(points[i * cols + c])
-            m.v3(across.cross(along).scale(face).normalize_or_zero())
-            m.v3(if face > 0.0 { back.lerp(rgb(0x3f3022), s * 0.7) } else { pale.lerp(rgb(0x8d7a62), s * s) })
-            m.v3(lit)
-            m.verts.push(if face > 0.0 { 0.38 } else { 0.10 })
-            m.count += 1
+            let paint = if face > 0.0 { back.lerp(rgb(0x3f3022), s * 0.7) } else { pale.lerp(rgb(0x8d7a62), s * s) }
+            m.corner(points[i * cols + c], across.cross(along).scale(face).normalize_or_zero(), Skin { color: paint, glow: lit, mottle: if face > 0.0 { 0.38 } else { 0.10 } }, math.Vec3.ZERO)
         }
     }
     m.grid(first, rows.to_u32(), cols.to_u32())

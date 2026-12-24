@@ -61,7 +61,7 @@ pub struct Built {
 fn made_of(color: u32, kind: f32) -> Skin { Skin { mottle: kind, ..Skin.plain(color) } }
 
 fn Built.keep(mut b: Built, m: Mesh, at: math.Vec3, r: f32) needs { Gpu } {
-    let mesh = Gpu.mesh([3u8, 3, 3, 3, 1])
+    let mesh = Gpu.mesh(FLESH)
     Gpu.fill(mesh, m.verts, m.index)
     b.pieces.push(Piece { mesh, at, r })
 }
@@ -73,12 +73,8 @@ fn Mesh.block(mut m: Mesh, f: Frame, half: math.Vec3, skin: Skin) {
         for sign in [1.0f32, -1.0] {
             let first = m.count
             for (i, j) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                m.v3(f.at.add(out.scale(sign)).add(a.scale(i)).add(b.scale(j)))
-                m.v3(out.scale(sign).normalize_or_zero())
-                m.v3(skin.color)
-                m.v3(skin.glow)
-                m.verts.push(skin.mottle)
-                m.count += 1
+                let to = out.scale(sign).add(a.scale(i)).add(b.scale(j))
+                m.corner(f.at.add(to), out.scale(sign).normalize_or_zero(), skin, v3(to.dot(f.side), to.dot(f.up), to.dot(f.ahead)))
             }
             m.grid(first, 2, 2)
         }
