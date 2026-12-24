@@ -131,10 +131,11 @@ fn Tide.offers(t: Tide, p: P3) -> Target {
 /// Where the hand wheel is.
 pub fn flap_wheel_at(reef: Reef) -> P3 { reef.floor_at(FLAP_WHEEL).plus(P3 { x: 0.0, y: WHEEL_HEIGHT, z: 0.0 }) }
 
-/// What diver `i` hangs on to at the gate, if they hold the key there.
+/// What diver `i` hangs on to at a gate, if they hold the key there.
 fn Dive.clings_to(d: Dive, reef: Reef, i: u64, stroke: Stroke) -> Option<P3> {
-    if !d.tide.here || !stroke.act || !d.divers[i].swimming() { return .None }
+    if !stroke.act || !d.divers[i].swimming() { return .None }
     match d.target(i) {
+        .Valve => .Some(VALVE.at_height(d.divers[i].body.at.y))
         .Rung { rung } => .Some(RUNGS[rung].at_height(d.divers[i].body.at.y))
         .Wheel => .Some(flap_wheel_at(reef))
         _ => .None
