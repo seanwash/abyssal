@@ -106,6 +106,8 @@ pub fn Mesh.sculpin(mut m: Mesh, f: Sculpin, health: Health) {
     // The sick violet gives way to red as it flushes, so its temper reads at a glance.
     let ill = if f.unseen { 0.0 } else { health.ill() * (1.0 - 0.95 * f.flush) }
     let glow = if f.unseen { math.Vec3.ZERO } else { Health { singing: health.singing * 0.8, ..health }.signs(f.flare * 0.5).scale(0.26).add(v3(0.75, 0.07, 0.02).scale(f.flush * f.flush * 0.30)) }
+    // Every point of it is moved below, so every point is sent.
+    let ringed = std.mem.replace(mut m.ringed, false)
     let first = m.verts.len()
     let paint = rgb(0x8a6236).lerp(rgb(0xb02a14), f.flush)
     let hide = Skin { color: paint, glow, mottle: 1.0 + f.hide, stuff: CABEZON, ill }
@@ -203,6 +205,7 @@ pub fn Mesh.sculpin(mut m: Mesh, f: Sculpin, health: Health) {
         }
         n += CORNER
     }
+    m.ringed = ringed
     m.thrown_sand(f)
 }
 

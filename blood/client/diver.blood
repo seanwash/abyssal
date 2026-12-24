@@ -220,18 +220,8 @@ fn Mesh.loft(mut m: Mesh, s: Spine, rings: [Ring], cut: Cut, skin: Skin) {
     }
     let end = rings[n - 1]
     all.push(Ring { at: s.f.out(s.bent(end.at)), ..end })
-    // One corner of the cut, `sides` times round.
-    let corners: Vec<(f32, f32)> = []
-    let bend = 2.0 / cut.square
-    for k in 0..=cut.sides {
-        let (y, x) = std.f32.sin_cos(k.to_f32() / cut.sides.to_f32() * 6.2831853)
-        corners.push(if cut.square == 2.0 { (x, y) } else { (std.f32.pow(x.abs(), bend) * (if x < 0.0 { -1.0f32 } else { 1.0 }), std.f32.pow(y.abs(), bend) * (if y < 0.0 { -1.0f32 } else { 1.0 })) })
-    }
     let rows = all.len()
-    let cols = corners.len()
-    let points: Vec<math.Vec3> = []
-    let ways: Vec<math.Vec3> = []
-    let runs: Vec<f32> = []
+    m.rings.start(skin, cut.sides, cut.square, rows, false)
     let run = 0.0f32
     let top = s.f.turn(cut.up)
     for i in 0..rows {
@@ -240,30 +230,9 @@ fn Mesh.loft(mut m: Mesh, s: Spine, rings: [Ring], cut: Cut, skin: Skin) {
         let along = b.sub(a).normalize_or_zero()
         let side = top.cross(along).normalize_or_zero()
         top = along.cross(side)
-        ways.push(along)
         if i > 0 { run += all[i].at.sub(all[i - 1].at).length() }
-        runs.push(run)
-        let r = all[i]
-        for (x, y) in corners { points.push(r.at.add(side.scale(x * r.wide)).add(top.scale(y * (if y > 0.0 { r.high } else { r.low })))) }
+        m.rings.add(all[i], side, top, run)
     }
-    let first = m.count
-    for i in 0..rows {
-        for k in 0..cols {
-            let left = if k > 0 { k - 1 } else { cols - 2 }
-            let right = if k + 1 < cols { k + 1 } else { 1 }
-            let below = if i > 0 { i - 1 } else { 0 }
-            let above = if i + 1 < rows { i + 1 } else { i }
-            let round = points[i * cols + right].sub(points[i * cols + left])
-            let along = points[above * cols + k].sub(points[below * cols + k])
-            let n = round.cross(along).normalize_or_zero()
-            // A ring drawn to a point faces along the spine.
-            if n.length() < 0.5 { n = ways[i].scale(if i == 0 { -1.0 } else { 1.0 }) }
-            let (x, y) = corners[k]
-            let r = all[i]
-            m.corner(points[i * cols + k], n, skin, v3(x * r.wide, y * (if y > 0.0 { r.high } else { r.low }), runs[i]))
-        }
-    }
-    m.grid(first, rows.to_u32(), cols.to_u32())
 }
 
 /// What a diver is dressed in. Only the sleeves, the hood's stripe, the tank's collar and the fins carry

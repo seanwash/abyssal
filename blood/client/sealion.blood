@@ -88,9 +88,12 @@ pub fn Mesh.lion(mut m: Mesh, l: Lion, health: Health) {
         let full = THICK[i] * (1.0 + (if i > 3 && i < 8 { pant } else { 0.0 }))
         ribs.push(rib(spine[i], full, full * 0.95))
     }
+    // Each point of its trunk is shaded by how it faces, so every point is sent.
+    let ringed = std.mem.replace(mut m.ringed, false)
     let first = m.verts.len()
     m.tube(ribs, body.side, fur)
     m.shade_belly(first, body.up)
+    m.ringed = ringed
 
     let side = body.side.sub(ahead.scale(ahead.dot(body.side))).normalize_or_zero()
     let head = Frame { at: spine[SKULL], ahead, side, up: ahead.cross(side) }

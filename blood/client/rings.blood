@@ -1,0 +1,99 @@
+/// The bodies that move are sent to the graphics card as rings alone, and `SWEPT_VS` works out the points
+/// round each. Sending every point of two divers and an animal each frame made Chrome stop to wait.
+namespace client
+
+/// The most sides a tube or loft can have here.
+const MOST_SIDES: u32 = 28
+/// How many colours wide the table of cells is, and how many high.
+const TABLE: (u32, u32) = (1024, 128)
+/// How many floats a cell of the table holds.
+const CELL: u64 = 16
+
+/// The rings of the tubes and lofts in a mesh. Each of those is a cell for how it looks and then one for each
+/// ring, and each piece is one length of it, between two rings: its first cell, and which ring it starts at.
+pub struct Rings { cells: Vec<f32>, pieces: Vec<f32> }
+
+pub fn Rings.new() -> Rings { Rings { cells: [], pieces: [] } }
+pub fn Rings.clear(mut r: Rings) {
+    r.cells.clear()
+    r.pieces.clear()
+}
+
+/// Starts a tube or loft of `rows` rings.
+fn Rings.start(mut r: Rings, skin: Skin, sides: u32, square: f32, rows: u64, tube: bool) {
+    let cell = (r.cells.len() / CELL).to_f32()
+    for i in 0..rows - 1 { for x in [cell, i.to_f32()] { r.pieces.push(x) } }
+    for x in [skin.color.x, skin.color.y, skin.color.z, skin.mottle, skin.glow.x, skin.glow.y, skin.glow.z, skin.stuff] { r.cells.push(x) }
+    for x in [skin.ill, sides.to_f32(), 2.0 / square, rows.to_f32(), (if tube { 1.0f32 } else { 0.0 }), 0.0, 0.0, 0.0] { r.cells.push(x) }
+}
+
+/// Adds the next ring, `run` metres along, with its left and its top. A tube's normals there `lean` along it;
+/// a loft's follow its shape.
+fn Rings.add(mut r: Rings, at: Ring, side: math.Vec3, top: math.Vec3, run: f32, lean: f32 = 0.0) {
+    for x in [at.at.x, at.at.y, at.at.z, run, side.x, side.y, side.z, at.wide] { r.cells.push(x) }
+    for x in [top.x, top.y, top.z, at.high, at.low, lean, 0.0, 0.0] { r.cells.push(x) }
+}
+
+/// This frame's tubes and lofts, as the graphics card has them.
+@derive(Copy) pub struct Swept { look: Look, mesh: u32, table: u32, count: u32 }
+
+pub fn Swept.open() -> Swept needs { Gpu } {
+    let length = Mesh.new()
+    for end in 0u32..2 { for k in 0..=MOST_SIDES { for x in [end.to_f32(), k.to_f32()] { length.verts.push(x) } } }
+    length.grid(0, 2, MOST_SIDES + 1)
+    let mesh = Gpu.mesh([2u8])
+    Gpu.fill(mesh, length.verts, length.index)
+    Swept { look: look(SWEPT_VS, "${MATTER}${HIDES}${CLOTHES}${FLESH_FS}"), mesh, table: Gpu.numbers(TABLE.0, TABLE.1), count: 0 }
+}
+
+/// Sends the frame's rings.
+pub fn Swept.load(mut l: Swept, mut r: Rings) needs { Gpu } {
+    l.count = (r.pieces.len() / 2).to_u32()
+    if l.count == 0 { return }
+    // The table is written in whole rows.
+    let row = TABLE.0.to_u64() * 4
+    while r.cells.len() % row != 0 { r.cells.push(0.0) }
+    Gpu.write(l.table, r.cells)
+    Gpu.instances(l.mesh, [2u8], r.pieces)
+}
+
+/// Lays the table where `SWEPT_VS` reads it. Writing any other table may move it, so this comes after.
+fn Swept.lay(l: Swept) needs { Gpu } { Gpu.texture(4, l.table, false) }
+fn Swept.draw(l: Swept) needs { Gpu } { if l.count > 0 { Gpu.draw(l.mesh, l.count) } }
+
+const SWEPT_VS: str = r#"
+layout(location = 0) in vec2 place; layout(location = 8) in vec2 piece;
+uniform highp sampler2D t4;
+out vec3 p, n, base, glow, on; out float spots, ill; flat out float stuff;
+vec4 cell(int i, int part) { int at = i * 4 + part; return texelFetch(t4, ivec2(at & 1023, at >> 10), 0); }
+// Corner `k` of a cut, a unit across: `bend` is 1 for an ellipse and less for a squarer one.
+vec2 corner(int k, float sides, float bend) {
+  float a = float(k) / sides * 6.2831853; vec2 c = vec2(cos(a), sin(a));
+  return bend == 1.0 ? c : vec2(c.x < 0.0 ? -1.0 : 1.0, c.y < 0.0 ? -1.0 : 1.0) * pow(abs(c), vec2(bend));
+}
+// How far that corner lies to the left of a ring's middle and over it.
+vec2 reach(int ring, vec2 c) { return c * vec2(cell(ring, 1).w, c.y > 0.0 ? cell(ring, 2).w : cell(ring, 3).x); }
+vec3 spot(int ring, vec2 c) { vec2 r = reach(ring, c); return cell(ring, 0).xyz + cell(ring, 1).xyz * r.x + cell(ring, 2).xyz * r.y; }
+vec3 unit(vec3 v) { float l = length(v); return l > 0.0 ? v / l : vec3(0.0); }
+void main() {
+  int loft = int(piece.x), row = int(piece.y + place.x);
+  vec4 paint = cell(loft, 0), shine = cell(loft, 1), cut = cell(loft, 2);
+  // Everything is drawn with the most sides there are, and those it has not got close up to nothing.
+  int sides = int(cut.y), k = min(int(place.y), sides), last = int(cut.w) - 1, ring = loft + 1 + row;
+  vec2 c = corner(k, cut.y, cut.z);
+  p = spot(ring, c);
+  if (cell(loft, 3).x > 0.5) {
+    vec3 side = cell(ring, 1).xyz, top = cell(ring, 2).xyz;
+    n = unit(unit(side * c.x / cell(ring, 1).w + top * c.y / cell(ring, 2).w) + cross(side, top) * cell(ring, 3).y);
+  } else {
+    vec3 around = spot(ring, corner(k < sides ? k + 1 : 1, cut.y, cut.z)) - spot(ring, corner(k > 0 ? k - 1 : sides - 1, cut.y, cut.z));
+    vec3 along = spot(ring + (row < last ? 1 : 0), c) - spot(ring - (row > 0 ? 1 : 0), c);
+    n = cross(around, along);
+    // A ring drawn to a point faces along the spine.
+    float size = length(n);
+    n = size > 0.0 ? n / size : cross(cell(ring, 1).xyz, cell(ring, 2).xyz) * (row == 0 ? -1.0 : 1.0);
+  }
+  base = paint.rgb; spots = paint.w; glow = shine.rgb; stuff = shine.w; ill = cut.x;
+  on = vec3(reach(ring, c), cell(ring, 0).w);
+  gl_Position = project(p);
+}"#

@@ -123,7 +123,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         surge: Surge.open()
         shoal: Shoal.new()
         flats: Flats.open()
-        flesh: Mesh.new()
+        flesh: Mesh { ringed: true, ..Mesh.new() }
         keys: Keys {}
         pressed: []
         taps: Taps.new()
@@ -789,6 +789,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     if gated && camera.sees(to_v3(rules.GATE.at_height(-6.0)), 12.0) { g.surge.step(mut g.bubbles, g.dive.gate, g.stage.reef, clock, dt) }
     g.bubbles.step(g.dive, clock, dt)
     Gpu.fill(g.view.flesh, g.flesh.verts, g.flesh.index)
+    g.view.swept.load(mut g.flesh.rings)
 
     let other = 1 - g.me
     if g.dive.divers[g.me].aboard { g.hud.portrait.ready(g.hud.dot, g.view.dots) }
