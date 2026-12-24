@@ -358,7 +358,7 @@ fn caption(d: rules.Dive, me: u64, lessons: Lessons, near: Option<Near>, sounded
         return Caption { kick: "SICK ANIMAL", title: latin, sub: name, act, alarm }
     }
     if ray_hint(d, me) is .Some(says) { return Caption { act: says.clone() } }
-    if diver.air < 25.0 { return Caption { act: "Air is low: rise [K] to the surface to refill.", alarm: true } }
+    if diver.air < LOW_AIR { return Caption { act: "Air is low: rise [K] to the surface to refill.", alarm: true } }
     if hint is .Some(c) { return c }
     if line_caption(d, me) is .Some(c) { return c }
     if share_caption(d, me) is .Some(c) { return c }

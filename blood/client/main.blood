@@ -9,6 +9,7 @@ struct Game {
     view: View
     plankton: Plankton
     bubbles: Bubbles
+    regulator: Regulator = Regulator {}
     shafts: Shafts
     /// The rare and named gear whose bell has rung, by id.
     rung: Vec<u16>
@@ -567,10 +568,48 @@ fn between(a: rules.Body, b: rules.Body, k: f64) -> rules.Body {
     }
 }
 
-/// A diver's breath: bubbles, and for your own, the regulator's draw and rumble.
+const LOW_AIR: f64 = 25.0
+const LAST_AIR: f64 = 10.0
+
+@derive(Copy) struct Regulator { low: bool = false, last: bool = false, next: f32 = 0.0 }
+
+/// Leave room for small corrections from the server before sounding either catch again.
+fn Regulator.rearm(mut r: Regulator, air: f64) {
+    if air >= LOW_AIR + 5.0 { r.low = false }
+    if air >= LAST_AIR + 5.0 { r.last = false }
+}
+
+fn Regulator.crossed(mut r: Regulator, air: f64) -> bool {
+    r.rearm(air)
+    let warn = air < LOW_AIR && !r.low || air < LAST_AIR && !r.last
+    if air < LOW_AIR { r.low = true }
+    if air < LAST_AIR { r.last = true }
+    warn
+}
+
+/// Only the diver wearing the regulator hears its quicker draws.
+fn Game.regulate(mut g: Game, d: rules.Diver, dt: f32) needs { Speaker } {
+    if !d.swimming() || d.at_surface() || d.air >= LOW_AIR {
+        if g.regulator.next > 0.0 { Speaker.single(g.voices.shallow, 0.0, 1.0) }
+        g.regulator.next = 0.0
+        g.regulator.rearm(d.air)
+        return
+    }
+    let catch_air = g.regulator.crossed(d.air)
+    g.regulator.next -= dt
+    if catch_air || g.regulator.next <= 0.0 {
+        let rate = 1.0f32 + 0.42 * (1.0 - (d.air / LOW_AIR).to_f32())
+        Speaker.single(if catch_air { g.voices.catch_air } else { g.voices.shallow }, 0.21, rate)
+        g.regulator.next = 2.25 / rate
+    }
+}
+
+/// The bubbles keep their own rhythm even when your breathing changes.
 fn Game.breathe(mut g: Game, i: u64, mouth: math.Vec3, vel: math.Vec3, work: f32, dt: f32) needs { Speaker } {
+    let breath = g.bubbles.breathe(i, mouth, vel, work, dt)
+    if i == g.me && g.regulator.next > 0.0 { return }
     let loud: f32 = if i == g.me { 0.30 } else { 0.10 }
-    match g.bubbles.breathe(i, mouth, vel, work, dt) {
+    match breath {
         .Out => Speaker.play(g.voices.breath_out, loud, 1.0, 0.0)
         .In => Speaker.play(g.voices.breath_in, loud * 0.6, 1.0, 0.0)
         .Hold => {}
@@ -612,6 +651,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let movers: Vec<Mover> = []
     let lamps = [Lamp.OFF, Lamp.OFF]
     let frames = [Frame.new(math.Vec3.ZERO, 0.0, 0.0, 0.0); 2]
+    g.regulate(g.dive.divers[g.me], dt)
     for i in 0u64..2 {
         let d = g.dive.divers[i]
         if !d.here || d.aboard { continue }

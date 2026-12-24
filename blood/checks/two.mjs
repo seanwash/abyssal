@@ -218,6 +218,7 @@ export const diver = async (
       return sounds - 1;
     },
     ear_play: (sound, _gain, rate) => play(sound, rate),
+    ear_single: (sound, gain, rate) => gain && play(sound, rate),
     ear_play_from: (sound) => play(sound, 1),
     // The shaders' globals hold what is drawn: row 10 is this diver, 11 the buddy and 20 the lingcod.
     gpu_use: (_pass, p, n) => {

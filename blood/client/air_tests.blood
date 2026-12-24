@@ -1,0 +1,18 @@
+namespace client
+
+test "low air catches once per threshold until a refill clears it" {
+    let r = Regulator {}
+    assert !r.crossed(25.0)
+    assert r.crossed(24.9)
+    assert !r.crossed(25.1)
+    assert !r.crossed(24.9)
+    assert !r.crossed(10.0)
+    assert r.crossed(9.9)
+    assert !r.crossed(10.1)
+    assert !r.crossed(9.9)
+    assert !r.crossed(16.0)
+    assert r.crossed(9.0)
+    assert !r.crossed(100.0)
+    assert r.crossed(5.0)
+    assert !r.crossed(4.0)
+}
