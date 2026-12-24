@@ -14,6 +14,10 @@ pub extern service Gpu {
     fn target(w: u32, h: u32, color: bool, depth: bool, shadow: bool) -> u32 = "gpu_target";
     /// A picture of one byte a pixel, to read like a target's colour.
     fn picture(w: u32, h: u32, dots: [u8]) -> u32 = "gpu_picture";
+    /// A table of numbers for shaders to look up, four to a cell.
+    fn numbers(w: u32, h: u32) -> u32 = "gpu_numbers";
+    /// Fills a table's rows from the first on, as many as `data` has.
+    fn write(table: u32, data: [f32]) -> () = "gpu_write";
     fn drop_target(target: u32) -> () = "gpu_drop";
     /// Starts drawing into a target, cleared; 0 is the screen.
     fn pass(target: u32, r: f32, g: f32, b: f32) -> () = "gpu_pass";

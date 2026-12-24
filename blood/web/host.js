@@ -194,6 +194,27 @@ const imports = {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, kind[1], kind[2], u8(p, n));
     return targets.push({ color }) - 1;
   },
+  gpu_numbers(w, h) {
+    const kind = [gl.RGBA32F, gl.RGBA, gl.FLOAT];
+    return (
+      targets.push({ color: texture(w, h, kind, gl.NEAREST, false), w }) - 1
+    );
+  },
+  gpu_write(id, p, n) {
+    const { color, w } = targets[id];
+    gl.bindTexture(gl.TEXTURE_2D, color);
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      0,
+      w,
+      n / 4 / w,
+      gl.RGBA,
+      gl.FLOAT,
+      f32(p, n)
+    );
+  },
   gpu_drop(id) {
     const t = targets[id];
     gl.deleteFramebuffer(t.fb);

@@ -581,7 +581,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         frames[i] = frame
         g.flesh.tool(frame, d)
         g.flesh.diver(frame, g.poses[i], i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
-        movers.push(Mover { at: to_v3(bodies[i].at), vel, r: 0.45 })
+        movers.push(Mover { at: to_v3(bodies[i].at), vel, r: 0.45, girth: 0.30, nose: frame.out(v3(0.0, 0.05, 0.62)), tail: frame.out(v3(0.0, -0.05, -1.45)) })
         g.poses[i].glow *= std.f32.exp(-(if d.stroke.act { 0.6f32 } else { 5.0 }) * dt)
         if !d.down { g.breathe(i, frame.out(MOUTH), vel, g.poses[i].effort, dt) }
         lamps[i] = Lamp {
@@ -596,7 +596,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         let b = g.dive.beasts[i]
         let body = bodies[2 + i]
         beasts.push(to_v3(body.at))
-        movers.push(Mover { at: to_v3(body.at), vel: to_v3(body.vel), r: (b.nature().hull.r * 1.1).to_f32() })
+        movers.push(Mover.ball(to_v3(body.at), to_v3(body.vel), (b.nature().hull.r * 1.1).to_f32()))
         g.stage.creatures[i].step(b, beasts[i], g.stage.reef, dt)
         // Chrome waits a frame for every 16 MB of shapes it is sent, so only bodies on screen are sent.
         if camera.sees(beasts[i], spread(b)) { g.flesh.creature(g.stage.creatures[i]) }
@@ -604,7 +604,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let hull = bodies[2 + g.stage.creatures.len()]
     let drone = to_v3(hull.at)
     if g.dive.drone.here {
-        movers.push(Mover { at: drone, vel: to_v3(hull.vel), r: 0.6 })
+        movers.push(Mover.ball(drone, to_v3(hull.vel), 0.6))
         g.machine.step(g.dive.drone, hull, mut g.bubbles, dt)
         if camera.sees(drone, 4.0) { g.flesh.machine(mut g.machine, g.dive.drone) }
     }
@@ -655,8 +655,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         .Some(i) => .Some(i)
         .None => g.dive.nearest(g.me)
     }
-    g.stage.forest.step(me.at, movers, clock, dt)
-    g.stage.forest.lay_out(me.at, camera)
+    g.stage.forest.step(me.at, movers, g.dive.gate, clock, dt)
+    g.stage.forest.lay_out(me.at, camera, movers)
     g.plankton.ring(g.gadgets)
     g.plankton.jolt(g.machine)
     g.plankton.step(at, movers, g.dive.gate, clock, dt)
