@@ -62,6 +62,19 @@ npm start       # serves both on $PORT (default 2567)
 
 One process serves the built client and the dive server's websocket on one port, so the game is one link. `build/server.mjs` bundles the server's dependencies and needs only `dist/` beside it. `.amp/box.yaml` deploys it to an Amp Box with `amp boxes deploy`.
 
+### The Blood version
+
+`blood/Dockerfile` builds the Blood server and its page into one small image, running the rules' tests on the way. To try it, with saves in a Docker volume:
+
+```bash
+docker build -t abyssal blood
+docker run -p 8098:8098 -e RAILWAY_VOLUME_MOUNT_PATH=/data -v abyssal-saves:/data abyssal
+```
+
+On Railway it needs one service with `blood` as its root directory, a volume mounted at `/data`, one replica, sleeping off and `/` as the health check path. Railway sets `RAILWAY_VOLUME_MOUNT_PATH` when a volume is attached. Without one the server refuses to start, since every update would lose the saves.
+
+Each party's save goes with the code in its link, so a player needs the whole link, `?party=` included. The bare address starts a new party every time. An update ends the dive in progress and keeps what was logged.
+
 ## Check it
 
 Run these before committing:
