@@ -40,7 +40,7 @@ const loads = (name) =>
   ].map(({ groups: { field, tape } }) => field ?? tape);
 
 /** Sounds in the order the client loads them: as `open` makes each part, with the animals as `stock` lists them. */
-const SOUNDS = [
+export const SOUNDS = [
   ...body("open").matchAll(
     /(?<animals>each_creature)\(|(?<part>\w+\.open)\(/gu
   ),
@@ -53,6 +53,19 @@ const SOUNDS = [
       ].flatMap(({ groups: { kind } }) => loads(`${kind}_voice`))
     : loads(part)
 );
+
+/** The times diver `d` heard the sound called `name`. Stops the check if the game has no such sound, or its sounds go by number. */
+export const heard = (d, name) => {
+  if (!SOUNDS.includes(name)) {
+    throw new Error(
+      `two.mjs: no sound is called ${name}, only ${[...new Set(SOUNDS)].join(", ")}`
+    );
+  }
+  if (d.plays.some(([, sound]) => typeof sound === "number")) {
+    throw new Error(`two.mjs: cannot look for ${name} among unnamed sounds`);
+  }
+  return d.plays.filter(([, sound]) => sound === name);
+};
 
 const client = await WebAssembly.compile(readFileSync(`${WEB}/abyssal.wasm`));
 /** Clients that hang up a dead line themselves also tell the server which page is calling. */
@@ -191,18 +204,21 @@ export const diver = async (
     });
   };
 
+  const play = (sound, rate) => {
+    d.plays.push([
+      performance.now(),
+      names[sound] ?? sound,
+      Number(rate.toFixed(2)),
+    ]);
+  };
   const host = {
+    ear_hold: (sound, _gain, rate) => play(sound, rate),
     ear_load: () => {
       sounds += 1;
       return sounds - 1;
     },
-    ear_play: (sound, _gain, rate) => {
-      d.plays.push([
-        performance.now(),
-        names[sound] ?? sound,
-        Number(rate.toFixed(2)),
-      ]);
-    },
+    ear_play: (sound, _gain, rate) => play(sound, rate),
+    ear_play_from: (sound) => play(sound, 1),
     // The shaders' globals hold what is drawn: row 10 is this diver, 11 the buddy and 20 the lingcod.
     gpu_use: (_pass, p, n) => {
       if (n >= 84) {
@@ -252,8 +268,8 @@ export const diver = async (
       `two.mjs: the client loads ${sounds} sounds, but its source names ${SOUNDS.length}`
     );
   }
-  for (const play of d.plays) {
-    play[1] = names[play[1]] ?? play[1];
+  for (const each of d.plays) {
+    each[1] = names[each[1]] ?? each[1];
   }
 
   const codes = {};
