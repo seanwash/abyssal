@@ -1,0 +1,519 @@
+/// The slough's small life, which goes about its day and minds the divers in it. Topsmelt school in the
+/// channel and wait at the Tide Gate for the ebb, shiner perch pick over the eelgrass, rock crabs forage on
+/// the boat ramp and the old wall, clams put their siphons up out of the mud, and seals and godwits keep to
+/// the banks. None of it can be touched, and none of it glows, as only sick animals do.
+///
+/// Every browser works this out by itself, from the dive's clock and tide and from where everyone is, so
+/// two divers see the same school part for the same lamp. The seals that swim over to look are the server's,
+/// in rules/seal.blood, and are only drawn here.
+namespace client
+
+/// How near a diver's body or a seal's sends a fish off, and how far down a lamp's beam one minds it.
+const SHIES_AT: f32 = 2.4
+const GLARE: f32 = 7.0
+/// How wide the part of a beam that they shun is, for each metre along it.
+const BEAM: f32 = 0.36
+const FISH_TOP: f32 = 4.6
+/// Beyond this from every diver, small life is not worked out.
+const ALIVE: f32 = 24.0
+/// How near a diver makes a crab raise its claws and back off, and how near it runs.
+const WARY: f32 = 3.4
+const RUNS: f32 = 1.7
+/// How near a clam feels a diver go over.
+const FEELS: f32 = 1.9
+
+/// Where each kind's bodies are in `Wildlife.troops`.
+const SEAL: u64 = 0
+const SMELT: u64 = 1
+const PERCH: u64 = 2
+const CRAB: u64 = 3
+const SIPHON: u64 = 4
+const GODWIT: u64 = 5
+
+/// What there is to be afraid of: divers and seals, and the divers' lamps.
+struct Alarm { divers: Vec<math.Vec3>, seals: Vec<math.Vec3>, lamps: [Lamp; 2] }
+
+/// `slot` is where it belongs among the others, each way from -1 to 1, and `faces` the way it points.
+@derive(Copy) struct Minnow { at: math.Vec3, vel: math.Vec3, faces: math.Vec3, slot: math.Vec3, beat: f32, fright: f32 = 0.0, size: f32 }
+
+@derive(Copy, Eq) enum Haven { Channel, Gate }
+struct School { haven: Haven, all: Vec<Minnow> }
+
+/// Perch that live round one tuft of eelgrass.
+struct Nook { floor: math.Vec3, all: Vec<Minnow> }
+
+/// A crab on a flat face `half` long each way from the middle of `on`. `x` and `z` are where on it.
+struct Crab { on: Frame, half: (f32, f32), x: f32, z: f32, seed: f32, turn: f32 = 0.0, steps: f32 = 0.0, pace: f32 = 0.0, claws: f32 = 0.0, low: f32 = 0.0, hid: f32 = 0.0, waits: f32 = 0.0, size: f32 }
+
+@derive(Copy) struct Clam { at: math.Vec3, turn: f32, out_: f32 = 0.0, waits: f32 = 0.0, size: f32 }
+
+/// A godwit somewhere along the water's edge, `along` it from 0 to 1.
+@derive(Copy) struct Godwit { shore: u64, along: f32, seed: f32, yaw: f32 = 0.0, steps: f32 = 0.0, pace: f32 = 0.0 }
+
+/// A seal asleep on the bank, or as near to it as divers allow.
+@derive(Copy) struct Sleeper { at: math.Vec3, yaw: f32, seed: f32, looks: [f32; 2] = [0.0, 0.0], size: f32 }
+
+/// One of the dive's own seals, as it was last drawn.
+@derive(Copy) struct Swimmer { yaw: f32, pitch: f32 = 0.0, roll: f32 = 0.0, beat: f32 = 0.0, turn: f32 = 0.0, wide: f32 = 0.0, arch: f32 = 0.0, looks: [f32; 2] = [0.0, 0.0], puffs: f32 = 0.0 }
+
+pub struct Wildlife {
+    here: bool
+    shader: Look
+    /// Each kind's bodies, as `SEAL` and the rest number them.
+    troops: Vec<Troop> = []
+    schools: Vec<School> = []
+    nooks: Vec<Nook> = []
+    crabs: Vec<Crab> = []
+    clams: Vec<Clam> = []
+    godwits: Vec<Godwit> = []
+    /// The water's edge under each flock, from one end to the other.
+    edges: Vec<Vec<math.Vec3>> = []
+    sleepers: Vec<Sleeper> = []
+    swimmers: Vec<Swimmer> = []
+}
+
+/// A number from 0 to 1 that every browser draws alike, the `n`th for `seed`.
+fn lot(seed: f32, n: f64) -> f32 {
+    let x = std.f64.sin(n * 12.9898 + seed.to_f64() * 78.233) * 43758.5453
+    (x - x.floor()).to_f32()
+}
+
+fn Wildlife.settle(reef: rules.Reef) -> Wildlife needs { Gpu } {
+    if reef.zone != rules.Zone.ElkhornSlough { return Wildlife { here: false, shader: Look { seen: 0, cast: 0 } } }
+    let w = Wildlife {
+        here: true, shader: look(CRITTER_VS, CRITTER_FS)
+        troops: [Troop.of(seal_body(), SWIMMER), Troop.of(topsmelt_body(), SWIMMER), Troop.of(perch_body(), SWIMMER), Troop.of(crab_body(), WALKER), Troop.of(siphon_body(), BURROWER), Troop.of(wader_body(), WADER)]
+    }
+    let rng = rules.Rng.new(88)
+    for (haven, n) in [(Haven.Channel, 34u64), (Haven.Gate, 26)] {
+        let s = School { haven, all: [] }
+        for _i in 0..n { s.all.push(Minnow.new(math.Vec3.ZERO, 0.29 + rng.next().to_f32() * 0.09, mut rng)) }
+        w.schools.push(move s)
+    }
+    // In the thick of the grass, and well clear of the bat ray's pits. Nothing lives by the hammer.
+    for (u, v) in [(147.0f64, 9.5f64), (97.0, -11.5), (43.0, 27.5), (2.0, 19.0), (-37.0, 57.5), (-53.0, 62.5), (-67.0, 60.0)] {
+        let floor = to_v3(reef.floor_at(rules.uv(u, v)))
+        let k = Nook { floor, all: [] }
+        for _i in 0..5 { k.all.push(Minnow.new(floor, 0.25 + rng.next().to_f32() * 0.09, mut rng)) }
+        w.nooks.push(move k)
+    }
+    let (ramp, long) = ramp_frame(reef)
+    for (x, z) in [(-1.2f32, 0.40f32), (0.5, 0.44), (1.5, 0.30), (-0.6, 0.24), (0.9, 0.12)] {
+        w.crabs.push(Crab { on: Frame { at: ramp.out(v3(0.0, 0.24, z * long)), ..ramp }, half: (1.9, 0.9), x, z: 0.0, seed: rng.next().to_f32(), size: 0.26 + rng.next().to_f32() * 0.08 })
+    }
+    // On the wall, head up, to each side of the gate and clear of its rungs.
+    let out_ = to_v3(rules.uv(0.0, -1.0).at_height(0.0))
+    for (u, y) in [(-31.6f64, -4.6f64), (-32.4, -3.2), (-20.6, -4.9), (-19.8, -3.4)] {
+        let at = to_v3(rules.uv(u, rules.DIKE[0] - 0.12).at_height(y))
+        w.crabs.push(Crab { on: Frame { at, side: out_.cross(math.Vec3.Y), up: out_, ahead: math.Vec3.Y }, half: (0.9, 0.7), x: 0.0, z: 0.0, seed: rng.next().to_f32(), size: 0.22 + rng.next().to_f32() * 0.05 })
+    }
+    w.dig_in(reef, mut rng)
+    for (u, seals) in [(136.5f64, 3u64), (90.0, 3), (-58.5, 3)] { w.line_shore(reef, u, seals, mut rng) }
+    w
+}
+
+/// A fish that belongs with others at `mid`.
+fn Minnow.new(mid: math.Vec3, size: f32, mut rng: rules.Rng) -> Minnow {
+    let slot = v3(rng.next().to_f32() * 2.0 - 1.0, rng.next().to_f32() * 2.0 - 1.0, rng.next().to_f32() * 2.0 - 1.0)
+    Minnow { at: mid, vel: math.Vec3.ZERO, faces: v3(1.0, 0.0, 0.0), slot, beat: rng.next().to_f32() * 6.28, size }
+}
+
+/// Puts clams in bare mud along the way, a few together. None are in a feeding pit, where a bat ray would have had them.
+fn Wildlife.dig_in(mut w: Wildlife, reef: rules.Reef, mut rng: rules.Rng) {
+    for (u, v) in [(154.0f64, 1.5f64), (138.0, 5.5), (113.0, 1.0), (94.0, -4.0), (66.0, 3.5), (47.0, 11.5), (61.5, 21.0), (46.0, 21.5), (40.0, 11.0), (16.5, 18.0), (1.0, 10.0), (-14.0, 8.0), (-24.0, 24.0), (-41.0, 60.5), (-60.0, 58.5)] {
+        for _i in 0..3 {
+            let at = rules.uv(u + (rng.next() - 0.5) * 2.4, v + (rng.next() - 0.5) * 2.4)
+            if rules.PITS.any({ p => rules.hyp2(p.at.u - at.u, p.at.v - at.v) < p.r + 1.2 }) { continue }
+            w.clams.push(Clam { at: to_v3(reef.floor_at(at)), turn: rng.next().to_f32() * 6.28, size: 0.12 + rng.next().to_f32() * 0.06 })
+        }
+    }
+}
+
+/// Seals on the bank at `u`, and godwits at the water's edge beside them.
+fn Wildlife.line_shore(mut w: Wildlife, reef: rules.Reef, u: f64, seals: u64, mut rng: rules.Rng) {
+    for i in 0..seals {
+        let at = bank_at(reef, u + i.to_f64() * 2.3 - seals.to_f64(), 0.10)
+        w.sleepers.push(Sleeper { at: at.add(v3(0.0, 0.17, 0.0)), yaw: 2.2 + rng.next().to_f32() * 1.3, seed: rng.next().to_f32(), size: 1.55 + rng.next().to_f32() * 0.25 })
+    }
+    let edge: Vec<math.Vec3> = []
+    for k in 0..12 { edge.push(bank_at(reef, u + 4.0 + k.to_f64() * 0.55, -0.30)) }
+    w.edges.push(move edge)
+    for _i in 0..3 { w.godwits.push(Godwit { shore: w.edges.len() - 1, along: rng.next().to_f32(), seed: rng.next().to_f32() }) }
+}
+
+/// Which way a small animal at `p` would flee, longer the more it is alarmed. A lamp sends it out of the beam.
+fn Alarm.away(a: Alarm, p: math.Vec3) -> math.Vec3 {
+    let flee = math.Vec3.ZERO
+    for b in a.divers {
+        let off = p.sub(b)
+        let far = off.length()
+        if far < SHIES_AT { flee = flee.add(off.normalize_or_zero().scale((1.0 - far / SHIES_AT) * 1.6)) }
+    }
+    for b in a.seals {
+        let off = p.sub(b)
+        let far = off.length()
+        if far < SHIES_AT * 0.8 { flee = flee.add(off.normalize_or_zero().scale(1.0 - far / SHIES_AT)) }
+    }
+    for l in a.lamps {
+        if l.strength < 1.0 { continue }
+        let to = p.sub(l.at)
+        let along = to.dot(l.aim)
+        if along < 0.0 || along > GLARE { continue }
+        let off = to.sub(l.aim.scale(along))
+        let wide = 0.25 + along * BEAM
+        let far = off.length()
+        if far < wide { flee = flee.add(off.add(v3(0.0, 0.02, 0.0)).normalize_or_zero().scale((1.0 - along / (GLARE * 1.2)) * (1.0 - 0.5 * far / wide) * 0.9)) }
+    }
+    flee
+}
+
+/// The nearest diver to `p`, and how far off they are.
+fn Alarm.nearest(a: Alarm, p: math.Vec3) -> Option<(math.Vec3, f32)> {
+    let best = Option<(math.Vec3, f32)>.None
+    let near: f32 = 1.0e9
+    for b in a.divers {
+        let far = b.sub(p).length()
+        if far < near {
+            best = .Some((b, far))
+            near = far
+        }
+    }
+    best
+}
+
+fn Alarm.within(a: Alarm, p: math.Vec3, r: f32) -> bool { a.nearest(p) is .Some(d) && d.1 < r }
+
+/// Swims a fish toward `goal`, or away from what frightens it, against or with the water going by at `stream`.
+fn Minnow.swim(mut f: Minnow, goal: math.Vec3, flee: math.Vec3, stream: math.Vec3, reef: rules.Reef, dt: f32) {
+    let scare = std.f32.min(flee.length(), 1.0)
+    if scare > 0.08 { f.fright = std.f32.max(f.fright, std.f32.min(0.5 + scare, 1.0)) }
+    let want = goal.sub(f.at).scale(1.1 * (1.0 - 0.7 * f.fright)).add(flee.scale(9.0))
+    let fast = want.length()
+    let most = 0.9 + stream.length() + (FISH_TOP - 0.9) * f.fright
+    if fast > most { want = want.scale(most / fast) }
+    f.vel = f.vel.lerp(want, 1.0 - std.f32.exp(-(2.2 + 7.0 * f.fright) * dt))
+    f.at = f.at.add(f.vel.scale(dt))
+    f.fright = std.f32.max(f.fright - dt * 0.42, 0.0)
+    let floor = reef.ground.height_at(f.at.x.to_f64(), f.at.z.to_f64()).to_f32()
+    f.at.y = std.f32.clamp(f.at.y, std.f32.min(floor + 0.14, -0.35), -0.35)
+    // Through the water, not over the ground: one that holds its place in a current heads up it.
+    let through = f.vel.sub(stream)
+    if through.length() > 0.12 { f.faces = f.faces.lerp(through.normalize_or_zero(), 1.0 - std.f32.exp(-(4.0 + 8.0 * f.fright) * dt)).normalize_or_zero() }
+    f.beat += dt * (5.0 + through.length() * 9.0)
+}
+
+/// How a fish holds itself: it beats its tail wider the harder it works, and flashes as it rolls.
+fn Minnow.stance(f: Minnow, through: f32) -> Stance {
+    let roll = std.f32.sin(f.beat * 0.13 + f.slot.x * 9.0) * 0.30 + f.fright * std.f32.sin(f.beat * 0.8) * 0.5
+    Stance { f: Frame.new(f.at, std.f32.atan2(f.faces.x, f.faces.z), -std.f32.asin(std.f32.clamp(f.faces.y, -0.7, 0.7)), roll), how: [f.beat, 0.07 + std.f32.min(through, 2.5) * 0.045, 0.0, 0.0], size: f.size }
+}
+
+/// Where the middle of a school is, which way it is strung out, and how much room it has there, 0 to 1.
+fn School.place(s: School, d: rules.Dive, clock: f64) -> (math.Vec3, math.Vec3, f32) {
+    if s.haven == Haven.Channel {
+        // It wanders up and down one bend.
+        let u = 124.0 + std.f64.sin(clock * 0.045) * 5.0
+        let at = rules.uv(u, 7.4 + std.f64.sin(clock * 0.07) * 0.8)
+        return (to_v3(at.at_height(-3.7 + std.f64.sin(clock * 0.11) * 0.4)), to_v3(rules.ebb_at(at).0.at_height(0.0)), 1.0)
+    }
+    // It waits in the pool before the flap, goes out as the ebb opens it, and is back before the flood shuts it.
+    let now = d.tide.now(clock)
+    let out_ = match now.run {
+        .Ebb => rules.smooth(3.0, 12.0, now.gone)
+        .Slack => if d.tide.ebbs_in(clock) > now.left + 1.0 { 1.0 - rules.smooth(2.0, 14.0, now.gone) } else { 0.0 }
+        .Flood => 0.0
+    }
+    let v = 24.6 + 23.0 * out_
+    let tight = rules.smooth(rules.DIKE[0] - 4.0, rules.DIKE[0] - 0.5, v) * rules.smooth(rules.DIKE[1] + 4.0, rules.DIKE[1] + 0.5, v)
+    let at = rules.uv(rules.TUNNEL_U + std.f64.sin(clock * 0.19) * 1.2 * (1.0 - tight), v)
+    (to_v3(at.at_height(-4.5 + std.f64.sin(clock * 0.13) * 0.3)), to_v3(rules.uv(0.0, 1.0).at_height(0.0)), 1.0 - 0.68 * tight.to_f32())
+}
+
+fn School.step(mut s: School, d: rules.Dive, reef: rules.Reef, alarm: Alarm, clock: f64, dt: f32) {
+    let (mid, way, room) = s.place(d, clock)
+    let near = alarm.within(mid, ALIVE)
+    let runs = rise(0.05, 0.45, (d.tide.speed(clock)).abs().to_f32())
+    let stream = water_at(d, mid, clock)
+    let gated = s.haven == Haven.Gate
+    // At slack it goes round and round. Whole turns are dropped while the number is exact.
+    let round = clock * 0.30 / TAU
+    let turn = ((round - round.floor()) * TAU).to_f32()
+    let across = v3(way.z, 0.0, -way.x)
+    for f in mut s.all {
+        let (sin, cos) = std.f32.sin_cos(turn + f.slot.z * 3.1416)
+        let r = (1.25 + f.slot.x * 0.75) * room
+        let mills = v3(cos * r, f.slot.y * 0.55 * room, sin * r)
+        let holds = way.scale(f.slot.z * 2.3).add(across.scale(f.slot.x * 1.15 * room)).add(v3(0.0, f.slot.y * 0.60 * room, 0.0))
+        let goal = mid.add(mills.lerp(holds, std.f32.max(runs, 1.0 - room)))
+        if !near || goal.sub(f.at).length() > 14.0 {
+            f.at = goal
+            f.fright = 0.0
+            continue
+        }
+        let was = f.at
+        f.swim(goal, alarm.away(f.at).add(flinch(d, f.at)), stream.scale(runs), reef, dt)
+        if gated { f.at = shut_out(d, was, f.at, clock) }
+    }
+}
+
+/// How a hammer's blow jolts a fish at `p`.
+fn flinch(d: rules.Dive, p: math.Vec3) -> math.Vec3 {
+    let hard = d.shudder(rules.P3 { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64() })
+    if hard > 0.25 { v3(0.0, 0.16, 0.0) } else { math.Vec3.ZERO }
+}
+
+/// Keeps a fish out of the Tide Gate's wall, and on its own side of the flap while that is shut.
+fn shut_out(d: rules.Dive, was: math.Vec3, now: math.Vec3, clock: f64) -> math.Vec3 {
+    let at = rules.to_map(now.x.to_f64(), now.z.to_f64())
+    let from = rules.to_map(was.x.to_f64(), was.z.to_f64())
+    let (near, far) = (rules.DIKE[0] - 0.35, rules.DIKE[1] + 0.35)
+    if at.v <= near || at.v >= far { return now }
+    let y = now.y.to_f64()
+    let half = rules.TUNNEL_HALF - 0.25
+    if from.v <= near || from.v >= far {
+        if (at.u - rules.TUNNEL_U).abs() > half || y > rules.TUNNEL_ROOF - 0.2 { at.v = from.v }
+    }
+    at.u = if at.v > near && at.v < far { rules.TUNNEL_U + std.f64.clamp(at.u - rules.TUNNEL_U, -half, half) } else { at.u }
+    if at.v > near && at.v < far { y = std.f64.clamp(y, rules.TUNNEL_FLOOR + 0.2, rules.TUNNEL_ROOF - 0.2) }
+    if d.tide.flap(clock) < 0.2 {
+        if from.v <= rules.FLAP { at.v = std.f64.min(at.v, rules.FLAP - 0.15) } else { at.v = std.f64.max(at.v, rules.FLAP + 0.15) }
+    }
+    to_v3(at.at_height(y))
+}
+
+/// Perch hang over their tuft and pick at the blades. Lit or crowded, they are down among them at once,
+/// and come up again one by one.
+fn Nook.step(mut k: Nook, d: rules.Dive, reef: rules.Reef, alarm: Alarm, clock: f64, dt: f32) {
+    if !alarm.within(k.floor, ALIVE) { return }
+    let stream = water_at(d, k.floor.add(v3(0.0, 0.6, 0.0)), clock)
+    let runs = std.f32.min(stream.length() * 2.0, 1.0)
+    let t = clock.to_f32()
+    for f in mut k.all {
+        let hides = f.fright > 0.02
+        // They keep lower in a current, where the grass breaks it.
+        let high = (0.85 + f.slot.y * 0.30) * (1.0 - 0.35 * runs)
+        let drifts = v3(std.f32.sin(t * 0.31 + f.slot.x * 7.0) * 0.45, std.f32.sin(t * 0.53 + f.slot.z * 5.0) * 0.12, std.f32.cos(t * 0.27 + f.slot.z * 6.0) * 0.45)
+        let goal = k.floor.add(v3(f.slot.x * 1.1, high, f.slot.z * 1.1)).add(drifts)
+        let flee = alarm.away(f.at)
+        if hides { goal.y = k.floor.y + 0.18 }
+        // They trust the grass, and wait until a lamp or a diver is almost on them.
+        flee = if flee.length() > 0.42 { v3(flee.x * 0.55, -0.35, flee.z * 0.55) } else { math.Vec3.ZERO }
+        f.swim(goal, flee.add(flinch(d, f.at)), stream.scale(0.6 * runs), reef, dt)
+        // They stay down far longer than a school stays broken, some longer than others.
+        if hides { f.fright = std.f32.min(f.fright + dt * (0.30 - 0.10 * f.slot.y.abs()), 1.0) }
+    }
+}
+
+/// Where a crab is, and which way it faces.
+fn Crab.frame(c: Crab) -> Frame {
+    let (s, k) = std.f32.sin_cos(c.turn)
+    let ahead = c.on.ahead.scale(k).add(c.on.side.scale(s))
+    Frame { at: c.on.out(v3(c.x, -c.hid * 0.40, c.z)), side: c.on.up.cross(ahead), up: c.on.up, ahead }
+}
+
+/// It forages while the water is slack, crouches while it runs hard, and backs away from a diver with its
+/// claws up. One that is crowded runs for the edge and slips under it.
+fn Crab.step(mut c: Crab, alarm: Alarm, run: f32, clock: f64, dt: f32) {
+    let here = c.on.out(v3(c.x, 0.0, c.z))
+    let vx: f32 = 0.0
+    let vz: f32 = 0.0
+    let claws: f32 = 0.0
+    let low: f32 = rise(0.55, 0.95, run)
+    let faces = c.turn
+    let seen = alarm.nearest(here)
+    let far: f32 = if seen is .Some(n) { n.1 } else { 1.0e9 }
+    c.waits = if far < RUNS * 1.15 { 7.0 + c.seed * 5.0 } else { std.f32.max(c.waits - dt, 0.0) }
+    if c.waits > 0.0 {
+        let side: f32 = if c.x < 0.0 { -1.0 } else { 1.0 }
+        if c.x.abs() < c.half.0 && c.hid < 0.05 { vx = side * 1.15 }
+        faces = 0.0
+        low = 0.3
+    } else if far < WARY {
+        if seen is .Some(n) {
+            let to = n.0.sub(here)
+            let (x, z) = (to.dot(c.on.side), to.dot(c.on.ahead))
+            let l = std.f32.max(std.f32.sqrt(x * x + z * z), 0.01)
+            claws = 1.0
+            low = 0.0
+            faces = std.f32.atan2(x, z)
+            // Back, and a little to the side, as a crab must.
+            vx = (-x / l + z / l * 0.6) * 0.34
+            vz = (-z / l - x / l * 0.6) * 0.34
+        }
+    } else if low < 0.5 {
+        // Every few seconds it picks another place to try, the same one in every browser.
+        let n = (clock / (5.0 + c.seed.to_f64() * 4.0) + c.seed.to_f64()).floor()
+        let (x, z) = ((lot(c.seed, n) * 1.8 - 0.9) * c.half.0 - c.x, (lot(c.seed + 0.37, n) * 1.8 - 0.9) * c.half.1 - c.z)
+        let l = std.f32.sqrt(x * x + z * z)
+        if l > 0.06 {
+            vx = x / l * 0.24
+            vz = z / l * 0.24
+            // It goes sideways.
+            let across = std.f32.atan2(x, z) + 1.5708
+            faces = if rules.wrap_angle((across - c.turn).to_f64()).abs() > 1.5708 { across + 3.14159 } else { across }
+        }
+    }
+    let to = (c.x + vx * dt, c.z + vz * dt)
+    let (x, z) = (std.f32.clamp(to.0, -c.half.0, c.half.0), std.f32.clamp(to.1, -c.half.1, c.half.1))
+    let fast = std.f32.sqrt((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z)) / std.f32.max(dt, 0.001)
+    c.x = x
+    c.z = z
+    c.hid = near_to(c.hid, if c.waits > 0.0 && c.x.abs() > c.half.0 - 0.02 { 1.0 } else { 0.0 }, 5.0, dt)
+    c.turn += rules.wrap_angle((faces - c.turn).to_f64()).to_f32() * (1.0 - std.f32.exp(-6.0 * dt))
+    c.steps += dt * (3.0 + fast * 26.0)
+    c.pace = near_to(c.pace, if fast > 0.03 { 1.0 } else { 0.0 }, 10.0, dt)
+    c.claws = near_to(c.claws, claws, 7.0, dt)
+    c.low = near_to(c.low, low, 4.0, dt)
+}
+
+/// It feeds with its siphon up while the water is clear, half in on the ebb, and pulls it in when a diver
+/// goes over or a hammer strikes.
+fn Clam.step(mut c: Clam, d: rules.Dive, alarm: Alarm, murk: f32, dt: f32) {
+    let over = alarm.divers.any({ b => v3(b.x - c.at.x, 0.0, b.z - c.at.z).length() < FEELS && b.y - c.at.y < 2.8 })
+    let struck = d.shudder(rules.P3 { x: c.at.x.to_f64(), y: c.at.y.to_f64(), z: c.at.z.to_f64() }) > 0.12
+    c.waits = if over { 3.0 + c.turn * 0.4 } else if struck { 1.6 + c.turn * 0.3 } else { std.f32.max(c.waits - dt, 0.0) }
+    c.out_ = if c.waits > 0.0 { near_to(c.out_, 0.0, 14.0, dt) } else { near_to(c.out_, 1.0 - 0.55 * rise(0.35, 0.95, murk), 0.7, dt) }
+}
+
+/// How far aside and up `at` has to turn its head from `f` to look at `it`, as far as its neck goes.
+fn look_at(f: Frame, it: math.Vec3) -> [f32; 2] {
+    let to = it.sub(f.at)
+    let (x, y, z) = (to.dot(f.side), to.dot(f.up), to.dot(f.ahead))
+    [std.f32.clamp(std.f32.atan2(x, z), -1.0, 1.0), std.f32.clamp(std.f32.atan2(y, std.f32.sqrt(x * x + z * z)), -0.6, 0.7)]
+}
+
+fn Wildlife.godwit_at(w: Wildlife, b: Godwit) -> math.Vec3 {
+    let edge = w.edges[b.shore]
+    let at = std.f32.clamp(b.along, 0.0, 0.999) * (edge.len() - 1).to_f32()
+    let i = at.to_u64()
+    edge[i].lerp(edge[i + 1], at - i.to_f32())
+}
+
+/// Godwits walk the edge and probe the mud, and walk off from a diver who comes up beside them.
+fn Wildlife.walk_godwits(mut w: Wildlife, alarm: Alarm, cam: Camera, clock: f64, dt: f32) {
+    for i in 0..w.godwits.len() {
+        let b = w.godwits[i]
+        let at = w.godwit_at(b)
+        let n = (clock / (6.0 + b.seed.to_f64() * 5.0) + b.seed.to_f64()).floor()
+        let goal = lot(b.seed, n)
+        let shies = alarm.within(at, 4.5)
+        if shies {
+            if alarm.nearest(at) is .Some(who) {
+                let edge = w.edges[b.shore]
+                goal = if who.0.sub(edge[0]).length() < who.0.sub(edge[edge.len() - 1]).length() { 1.0 } else { 0.0 }
+            }
+        }
+        let to = goal - b.along
+        let pace: f32 = if to.abs() < 0.02 { 0.0 } else if shies { 0.16 } else { 0.05 }
+        b.along += std.f32.clamp(to, -pace * dt, pace * dt)
+        b.pace = near_to(b.pace, if pace > 0.0 { 1.0 } else { 0.0 }, 6.0, dt)
+        b.steps += dt * (if shies { 13.0 } else { 5.5 })
+        let next = w.godwit_at(b)
+        let way = next.sub(at)
+        // Standing, it faces the water.
+        let faces = if way.length() > 0.0005 { std.f32.atan2(way.x, way.z) } else { 0.78 + b.seed * 1.4 }
+        b.yaw += rules.wrap_angle((faces - b.yaw).to_f64()).to_f32() * (1.0 - std.f32.exp(-4.0 * dt))
+        let probes = (1.0 - b.pace) * std.f32.pow(std.f32.max(std.f32.sin(clock.to_f32() * 1.3 + b.seed * 6.0), 0.0), 0.6) * (0.86 + 0.14 * std.f32.sin(clock.to_f32() * 11.0))
+        w.godwits[i] = b
+        if cam.sees(next, 0.8) { w.troops[GODWIT].add(Stance { f: Frame.new(next, b.yaw, 0.0, 0.0), how: [b.steps, b.pace, probes * 1.05, 0.0], size: 1.0 }) }
+    }
+}
+
+/// How a seal on the bank lies: head and tail up, higher when the water comes up round it.
+fn banana(high: f32, breath: f32) -> f32 { 0.42 + 0.50 * high + std.f32.sin(breath) * 0.02 }
+
+/// Turns the dive's seals as their bodies went, and adds those in view.
+fn Wildlife.pose_seals(mut w: Wildlife, d: rules.Dive, bodies: [rules.Body], alarm: Alarm, mut bubbles: Bubbles, cam: Camera, high: f32, clock: f64, dt: f32) {
+    let first = 3 + d.beasts.len()
+    while w.swimmers.len() < d.seals.len() { w.swimmers.push(Swimmer { yaw: bodies[first + w.swimmers.len()].yaw.to_f32() }) }
+    for i in 0..d.seals.len() {
+        let (is, body, s) = (d.seals[i], bodies[first + i], w.swimmers[i])
+        let at = to_v3(body.at)
+        let vel = to_v3(body.vel)
+        let turned = rules.wrap_angle(body.yaw - s.yaw.to_f64()).to_f32()
+        s.yaw += turned
+        let ashore = is.ashore()
+        let flat = std.f32.sqrt(vel.x * vel.x + vel.z * vel.z)
+        let fast = std.f32.sqrt(flat * flat + vel.y * vel.y)
+        s.pitch = near_to(s.pitch, if ashore { 0.0 } else { -std.f32.atan2(vel.y, std.f32.max(flat, 0.7)) * 0.8 }, 4.0, dt)
+        s.turn = near_to(s.turn, std.f32.clamp(turned / std.f32.max(dt, 0.001) * 0.22, -0.55, 0.55), 5.0, dt)
+        s.wide = near_to(s.wide, if ashore { 0.0 } else { std.f32.min(0.030 + fast * 0.016, 0.105) }, 4.0, dt)
+        s.beat += dt * (2.0 + fast * 1.7)
+        s.arch = near_to(s.arch, if ashore { banana(high, clock.to_f32() * 1.4) } else { 0.0 }, 3.0, dt)
+        // Beside a diver it rolls right over to see them the other way up, and it rolls once as it makes off.
+        let roll: f32 = match is.doing {
+            .Looks { gone, .. } => (rules.smooth(3.2, 4.6, gone) - rules.smooth(6.6, 8.0, gone)).to_f32() * 2.7
+            .Leaves { gone, .. } => (1.0 - rules.smooth(0.2, 1.6, gone)).to_f32() * -6.2831853
+            _ => 0.0
+        }
+        s.roll = if is.doing is .Leaves { .. } { roll } else { near_to(if s.roll < -3.2 { s.roll + 6.2831853 } else { s.roll }, roll - s.turn * 0.9, 6.0, dt) }
+        let f = Frame.new(if ashore { at.add(v3(0.0, 0.17, 0.0)) } else { at }, s.yaw, s.pitch, s.roll)
+        let looks: [f32; 2] = [0.0, 0.0]
+        if is.after() is .Some(who) { looks = look_at(f, to_v3(bodies[who].at)) }
+        else if ashore { if alarm.nearest(at) is .Some(n) { if n.1 < 16.0 { looks = look_at(f, n.0) } } }
+        for k in 0u64..2 { s.looks[k] = near_to(s.looks[k], looks[k], 4.5, dt) }
+        // It lets a few bubbles go as it settles beside someone.
+        if is.doing is .Looks { gone, .. } && gone < 1.1 {
+            s.puffs += dt * 11.0
+            while s.puffs >= 1.0 {
+                s.puffs -= 1.0
+                bubbles.puff(f.out(v3(0.0, 0.0, 0.85)), vel.scale(0.5), 0.7)
+            }
+        }
+        w.swimmers[i] = s
+        if cam.sees(at, 1.4) { w.troops[SEAL].add(Stance { f, how: [s.beat, s.wide, s.turn, s.arch], look: s.looks, size: 1.70 - 0.08 * i.to_f32() }) }
+    }
+}
+
+/// Moves everything on by `dt` and lays out what is in view. `bodies` is where everyone is drawn, as `Dive.bodies` lists them.
+pub fn Wildlife.step(mut w: Wildlife, d: rules.Dive, reef: rules.Reef, bodies: [rules.Body], lamps: [Lamp; 2], mut bubbles: Bubbles, cam: Camera, clock: f64, dt: f32) {
+    if !w.here { return }
+    let alarm = Alarm { divers: [], seals: [], lamps }
+    for i in 0u64..2 { if d.divers[i].swimming() { alarm.divers.push(to_v3(bodies[i].at)) } }
+    for i in 0..d.seals.len() { if !d.seals[i].ashore() { alarm.seals.push(to_v3(bodies[3 + d.beasts.len() + i].at)) } }
+    for t in mut w.troops { t.clear() }
+    let run = (d.tide.speed(clock) / rules.EBB_SPEED).abs().to_f32()
+    let murk = d.tide.murk(clock).to_f32()
+    let high = if d.tide.now(clock).run == rules.Run.Flood { rise(0.0, 12.0, d.tide.now(clock).gone.to_f32()) } else { 0.0 }
+    w.pose_seals(d, bodies, alarm, mut bubbles, cam, high, clock, dt)
+    for s in mut w.sleepers {
+        let f = Frame.new(s.at, s.yaw, 0.0, 0.22)
+        let looks: [f32; 2] = [std.f32.sin(clock.to_f32() * 0.17 + s.seed * 9.0) * 0.3, 0.0]
+        if alarm.nearest(s.at) is .Some(n) { if n.1 < 11.0 + s.seed * 6.0 { looks = look_at(f, n.0) } }
+        for k in 0u64..2 { s.looks[k] = near_to(s.looks[k], looks[k], 1.8 + s.seed, dt) }
+        if cam.sees(s.at, 1.4) { w.troops[SEAL].add(Stance { f, how: [0.0, 0.0, 0.0, banana(high, clock.to_f32() * 1.2 + s.seed * 9.0)], look: s.looks, size: s.size }) }
+    }
+    w.walk_godwits(alarm, cam, clock, dt)
+    // One too small to see goes with every frame, so that the first has the shader ready.
+    let nobody = Stance { f: Frame { at: cam.at, ..plain() }, how: [0.0, 0.0, 0.0, 0.0], size: 0.0 }
+    w.troops[SMELT].add(nobody)
+    for s in mut w.schools {
+        s.step(d, reef, alarm, clock, dt)
+        for f in s.all { if cam.sees(f.at, 0.3) { w.troops[SMELT].add(f.stance(f.vel.length() + run)) } }
+    }
+    for k in mut w.nooks {
+        k.step(d, reef, alarm, clock, dt)
+        for f in k.all { if cam.sees(f.at, 0.3) { w.troops[PERCH].add(f.stance(f.vel.length())) } }
+    }
+    for c in mut w.crabs {
+        if !alarm.within(c.on.at, ALIVE) { continue }
+        c.step(alarm, run, clock, dt)
+        if c.hid < 0.97 && cam.sees(c.on.at, 2.6) { w.troops[CRAB].add(Stance { f: c.frame(), how: [c.steps, c.pace, c.low, c.claws], size: c.size }) }
+    }
+    for c in mut w.clams {
+        c.step(d, alarm, murk, dt)
+        if c.out_ < 0.03 || !cam.sees(c.at, 0.4) { continue }
+        let (s, k) = std.f32.sin_cos(c.turn)
+        w.troops[SIPHON].add(Stance { f: Frame { at: c.at, side: v3(k, 0.0, -s), up: math.Vec3.Y, ahead: v3(s, 0.0, k) }, how: [c.out_, std.f32.sin(clock.to_f32() * 0.9 + c.turn) * 0.08, 0.05, 0.0], size: c.size })
+    }
+}
+
+/// Hands this frame's animals to the card. Their shadows and their bodies are both drawn from it.
+pub fn Wildlife.load(w: Wildlife) needs { Gpu } { for t in w.troops { t.load() } }
+
+/// Draws them with the lamp's shadow shader, or as they are seen.
+pub fn Wildlife.draw(w: Wildlife, globals: [f32], cast: bool) needs { Gpu } {
+    if !w.here { return }
+    Gpu.use_program(if cast { w.shader.cast } else { w.shader.seen }, globals)
+    for t in w.troops { t.draw() }
+}

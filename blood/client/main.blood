@@ -695,6 +695,11 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         g.machine.step(g.dive.drone, hull, mut g.bubbles, dt)
         if camera.sees(drone, 4.0) { g.flesh.machine(mut g.machine, g.dive.drone) }
     }
+    g.stage.scenery.wild.step(g.dive, g.stage.reef, bodies, lamps, mut g.bubbles, camera, clock, dt)
+    for i in 0..g.dive.seals.len() {
+        let seal = bodies[3 + g.stage.creatures.len() + i]
+        if !g.dive.seals[i].ashore() { movers.push(Mover.ball(to_v3(seal.at), to_v3(seal.vel), 0.32)) }
+    }
     g.flesh.hammers(g.hammers, g.dive, g.stage.reef.ground, g.dive.target(g.me), camera)
     g.flats.mud.roll(g.hammers, g.dive, g.stage.reef.ground, camera)
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
