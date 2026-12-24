@@ -11,6 +11,8 @@ pub struct Stage {
     pub creatures: Vec<Creature>
     /// What the tide does here to see and hear.
     estuary: Estuary
+    /// What drives over the slough.
+    traffic: Traffic
 }
 
 /// Builds a zone's reef. Its animals come once there is a dive to ask for them.
@@ -18,7 +20,7 @@ fn Stage.build(zone: rules.Zone) -> Stage needs { Gpu, Speaker } {
     let reef = zone.reef()
     let scenery = Scenery.build(reef)
     let forest = Forest.grow(reef.kelp)
-    Stage { reef, scenery, forest, creatures: [], estuary: Estuary.open(zone) }
+    Stage { reef, scenery, forest, creatures: [], estuary: Estuary.open(zone), traffic: Traffic.open(zone) }
 }
 
 /// What people built and left in this zone.

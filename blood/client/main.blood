@@ -336,6 +336,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Gpu, Speaker, Wire } {
         g.surge.sound(g.dive.gate, g.dive.clock, if g.dive.divers[g.me].aboard { 0.0 } else { loud }, side)
     }
     g.stage.estuary.sound(g.dive, g.me, dt)
+    g.stage.traffic.sound(g.dive, g.me, dt)
     g.listen()
     g.pound(dt)
 }
@@ -794,6 +795,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         hurt: g.hurt
         // The shadow falls under `beast`, so a machine there must not wear an animal's.
         shade: match near { .Some(i) if machine.is_none() => g.stage.creatures[i].shade(g.stage.reef), _ => (0.0, 0.0) }
+        decks: decks_over(g.dive.place.zone)
         sight: sight(g.dive.divers[g.me])
     }, g.stage.reef, mut g.stage.scenery, g.stage.forest, g.plankton, g.bubbles, g.flats.mud, g.shafts, g.stage.creatures, w, h)
     if g.dive.divers[g.me].aboard {
