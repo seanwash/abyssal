@@ -100,6 +100,29 @@ test "she keeps ahead of a diver who follows, and waits for one who does not" {
     assert !(d.target(0) is .Pup { .. })
 }
 
+test "she goes back for a diver who falls behind the other, and brings them on" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = past_bridge(reef, uv(-130.0, 58.0), true, true)
+    d.divers[1] = Diver { here: true, body: d.divers[0].body }
+    d.fight(reef, DT)
+    assert across(d.guide(), LEADS[0].at_height(FLOATS)) < 1.0
+    let end = lead_to(LEADS.len() - 1)
+    // The first follows her out. The second stops where the docks begin.
+    for k in 0..1200 {
+        for v in mut d.divers { v.air = AIR_MAX }
+        d.divers[0].body.at = lead_at(std.f64.min(k.to_f64() * 0.09, end)).0.at_height(-2.6)
+        d.divers[1].body.at = lead_at(4.0).0.at_height(-2.6)
+        d.fight(reef, DT)
+    }
+    assert across(d.guide(), d.divers[1].body.at) < KEEPS_AHEAD + 1.0
+    for k in 0..1100 {
+        for v in mut d.divers { v.air = AIR_MAX }
+        d.divers[1].body.at = lead_at(std.f64.min(4.0 + k.to_f64() * 0.09, end)).0.at_height(-2.6)
+        d.fight(reef, DT)
+    }
+    assert across(d.guide(), LEADS[LEADS.len() - 1].at_height(FLOATS)) < 1.0
+}
+
 test "the whale's ear bone halves how long either diver takes to revive the other, bagged or logged" {
     let reef = Zone.ElkhornSlough.reef()
     let took: [u64; 3] = [0, 0, 0]

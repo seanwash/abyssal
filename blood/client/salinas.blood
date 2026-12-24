@@ -197,13 +197,13 @@ fn Marsh.sound(mut s: Marsh, d: rules.Dive, me: u64, dt: f32) needs { Speaker } 
     s.falls -= dt
     if s.next <= 0.0 {
         let who = s.rng.next().to_f32()
-        if loud > 0.02 { Speaker.play(s.frog, loud * (0.10 + 0.16 * who), 0.86 + who * 0.3, who * 1.6 - 0.8) }
+        if loud > 0.02 { Speaker.play(s.frog, loud * (0.34 + 0.40 * who), 0.86 + who * 0.3, who * 1.6 - 0.8) }
         s.next = if s.rng.next() < 0.7 { 0.36 + s.rng.next().to_f32() * 0.5 } else { 2.0 + s.rng.next().to_f32() * 3.5 }
     }
     let to = CULVERTS.at_height(-1.0).less(at)
     let by = std.f64.clamp(1.1 - to.length() / 22.0, 0.0, 1.0).to_f32()
     if s.falls <= 0.0 {
-        if by > 0.02 { Speaker.play(s.drip, by * by * 0.6, 1.0, std.f64.clamp((to.x - to.z) * 0.09, -0.8, 0.8).to_f32()) }
+        if by > 0.02 { Speaker.play(s.drip, by * by, 1.0, std.f64.clamp((to.x - to.z) * 0.09, -0.8, 0.8).to_f32()) }
         s.falls = 2.2
     }
 }

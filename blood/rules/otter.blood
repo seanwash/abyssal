@@ -141,6 +141,8 @@ const UNWINDS: f64 = 1.8
     pub way: Option<f64> = Option<f64>.None
     rests: u64 = 0
     rested: f64 = 0.0
+    /// Seconds the last diver in the docks has been too far behind her.
+    strayed: f64 = 0.0
 }
 
 fn otter(home: P3) -> Beast {
