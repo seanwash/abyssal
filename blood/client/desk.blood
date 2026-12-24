@@ -352,7 +352,7 @@ fn Hud.shelf_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, x
     if d.evening_waits().is_none() { news.push("[R] Begin a new evening") }
     for words in news { y = h.fitted_line(words, x, y, width, Set { size: 20.0 * size }) + line + 1.0 }
     if news.len() == 0 {
-        let words = if s.fresh.len() > 0 { "Dive when you are ready." } else if k.climbed { "Your bag was empty this trip. Hold [Space] on a find to bag it, then climb out to log it." } else { "The shelf is as you left it. Dive when you are ready." }
+        let words = if s.fresh.len() > 0 { "Dive when you are ready." } else if k.climbed { "Your bag was empty this trip. Press [Space] by a find to bag it, then climb out to log it." } else { "The shelf is as you left it. Dive when you are ready." }
         y = h.wrapped(words, x, y, width, line, Set { size: 20.0 * size, ink: SOFT }) + line
     }
     let zones = zone_words(d, me, s)

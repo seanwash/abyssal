@@ -189,6 +189,7 @@ fn Game.land_takes(mut g: Game, dt: f32) needs { Speaker } {
             }
         }
         g.hud.pops[f.to] = 1.0
+        g.hud.popped[f.to] = f.find
         g.poses[f.to].glow = 1.0
         let tag = tag_of(f.thing)
         let name = match f.thing { .Find { item } => item.facts().name.clone(), .Gear { .. } => tag.title.clone() }
@@ -222,7 +223,7 @@ fn Game.reach_out(mut g: Game) needs { Speaker } {
             g.poses[g.me].glow = 1.0
             if g.dive.haul[find].thing.pry() {
                 Speaker.play(g.voices.strain, 0.5, 1.0, 0.0)
-            } else if g.dive.bag_full(g.me) {
+            } else if !g.dive.fits(g.me, find) {
                 Speaker.play(g.voices.knock, 0.6, 1.0, 0.0)
                 g.hud.balked = 1.0
             }

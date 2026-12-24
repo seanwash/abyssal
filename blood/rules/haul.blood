@@ -5,7 +5,8 @@
 /// was found.
 namespace rules
 
-/// How many finds a bag holds without gear that adds to it.
+/// How many finds a bag holds without gear that adds to it. What an animal or a machine leaves takes none of
+/// this room, so what a diver gathers on the way never costs them what they win, nor the other way about.
 const BAG: u64 = 6
 /// Seconds a press goes on reaching for a find that was not in reach yet.
 const EARLY: f64 = 0.4
@@ -134,16 +135,20 @@ fn Dive.close_to(d: Dive, i: u64, find: u64) -> bool {
 }
 
 /// The nearest find diver `me`'s key reaches, and how far off it is. With `close`, only one they are `close_to`.
+/// One there is no room for is offered only when nothing else wants the key, to say that the bag is full.
 fn Dive.find_near(d: Dive, me: u64, close: bool) -> Option<(u64, f64)> {
     let best = Option<(u64, f64)>.None
     let near: f64 = 1.0e9
+    let fits = false
     for i in 0..d.haul.len() {
         if d.haul[i].lot != Lot.Lying || d.haul[i].held_off == .Some(me) || d.haul[i].fresh > 0.0 { continue }
         if !(if close { d.close_to(me, i) } else { d.reaches(me, i) }) { continue }
         let far = if close { d.haul[i].at.dist(d.divers[me].body.at) } else { d.find_away(me, i) }
-        if far >= near { continue }
+        let goes_in = d.fits(me, i)
+        if close && !goes_in || fits && !goes_in || fits == goes_in && far >= near { continue }
         best = .Some((i, far))
         near = far
+        fits = goes_in
     }
     best
 }
@@ -155,7 +160,7 @@ fn Dive.in_hand(d: Dive, me: u64) -> Option<u64> {
     if !v.stroke.act && !(v.grasp is .Reaching { .. }) { return .None }
     let find = v.hand?
     let l = d.haul[find]
-    if l.lot == Lot.Lying && !l.thing.pry() && d.find_away(me, find) < v.reach(FIND_REACH) + SLACK { .Some(find) } else { .None }
+    if l.lot == Lot.Lying && !l.thing.pry() && d.has_room(me, find) && d.find_away(me, find) < v.reach(FIND_REACH) + SLACK { .Some(find) } else { .None }
 }
 
 /// Notes the find diver `i`'s key would take. With the key up it is remembered for `STALE` after it is out of
@@ -218,7 +223,7 @@ pub fn Dive.foresee(mut d: Dive, i: u64, dt: f64) -> Option<u64> {
     let pressed = d.divers[i].pressed()
     d.keep_hand(i, dt)
     let find = d.grabs(i, pressed, dt)?
-    if d.bag_full(i) { .None } else { .Some(find) }
+    if d.has_room(i, find) { .Some(find) } else { .None }
 }
 
 /// The nearest find above or below diver `me` but out of the key's reach, to tell them which way to go.
@@ -265,7 +270,16 @@ fn Loot.settle(mut l: Loot, reef: Reef, dt: f64) {
 /// Whether it has to be worked loose, rather than picked up.
 pub fn Thing.pry(t: Thing) -> bool { match t { .Find { item } => item.facts().pry, .Gear { .. } => false } }
 
-pub fn Dive.bag_full(d: Dive, i: u64) -> bool { d.bag(i).len() >= d.divers[i].build.room() }
+/// Whether find `find` would go in diver `i`'s bag.
+fn Dive.has_room(d: Dive, i: u64, find: u64) -> bool {
+    if d.haul[find].from.is_some() { return true }
+    let gathered: u64 = 0
+    for l in d.haul { if l.lot == (Lot.Bagged { by: i }) && l.from.is_none() { gathered += 1 } }
+    gathered < d.divers[i].build.room()
+}
+
+/// Whether diver `i`'s key can bring find `find` along. Either bag will do for what both work loose.
+pub fn Dive.fits(d: Dive, i: u64, find: u64) -> bool { d.has_room(i, find) || d.takes_both(d.haul[find].thing) && d.has_room(1 - i, find) }
 
 /// Whether `thing` comes loose only with both divers on it. A buddy counts wherever they are, even at
 /// the station. A diver with nobody in the other seat can pry it alone.
@@ -283,7 +297,7 @@ fn Dive.grip(d: Dive, i: u64, stroke: Stroke) -> Option<u64> {
 
 /// Puts find `i` in the bag of whoever takes it. If both do in the same step, the nearer diver has it.
 fn Dive.take(mut d: Dive, i: u64, on: [bool; 2]) {
-    let room = [on[0] && !d.bag_full(0), on[1] && !d.bag_full(1)]
+    let room = [on[0] && d.has_room(0, i), on[1] && d.has_room(1, i)]
     if !room[0] && !room[1] { return }
     let by: u64 = if room[0] && (!room[1] || d.find_away(0, i) <= d.find_away(1, i)) { 0 } else { 1 }
     d.haul[i].lot = .Bagged { by }
@@ -296,7 +310,7 @@ fn Dive.work_loose(mut d: Dive, i: u64, on: [bool; 2], dt: f64) {
     let both = d.takes_both(l.thing)
     // Alone, it slips back more slowly too, so letting go for a moment costs a lone diver no more.
     let pace = if both { dt } else { dt / PRY_ALONE }
-    let room = [on[0] && !d.bag_full(0), on[1] && !d.bag_full(1)]
+    let room = [on[0] && d.has_room(0, i), on[1] && d.has_room(1, i)]
     if !on[0] && !on[1] && l.work <= 0.0 { l.starter = .None }
     else if l.starter.is_none() { l.starter = if on[0] { .Some(0u64) } else if on[1] { .Some(1u64) } else { .None } }
     if (room[0] || room[1]) && (!both || on[0] && on[1]) {
