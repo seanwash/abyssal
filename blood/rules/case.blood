@@ -227,7 +227,7 @@ pub fn Question.puzzle(q: Question) -> Puzzle {
         // The board may say that the noise fits, and no more. Nobody has shown that it makes these animals sick.
         .SickFish => Puzzle {
             ask: "What is wrong with the fish and the octopus?"
-            needs: [.LingcodSwab, .CabezonSwab, .DrilledClam, .BatRaySwab, .HeartbeatRecording]
+            needs: [.LingcodSwab, .CabezonSwab, .DrilledClam, .BatRaySwab, .HeartbeatRecording, .OtterSerum]
             answers: [
                 wrong("bloom", "Poison from the bloom, like the sea lion", "The bat ray was sick too, and her swab holds no domoic acid."),
                 right("noise", "The noise"),
