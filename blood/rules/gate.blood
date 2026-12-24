@@ -117,5 +117,5 @@ fn Gate.offers(g: Gate, p: P3) -> Target {
 fn Dive.turn_valve(mut d: Dive, dt: f64) {
     if d.gate.open >= 1.0 { return }
     d.gate.open = std.f64.min(1.0, d.gate.open + dt / VALVE_TIME)
-    if d.gate.open >= 1.0 { d.events.push(Event.Opened) }
+    if d.gate.open >= 1.0 { d.events.push(Event.ValveOpened) }
 }

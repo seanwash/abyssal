@@ -150,6 +150,7 @@ test "running out of air resets only the areas divers went down in" {
     // Far from anyone, so that only starting again changes them.
     d.beasts[0].song.answered = 2
     d.beasts[0].song.listening = 60.0
+    d.drone.hull = 2.5
     let ruins = uv(-98.0, -2.0)
     d.lose(reef, [ruins, ruins])
     assert d.divers[0].swimming()
@@ -160,6 +161,9 @@ test "running out of air resets only the areas divers went down in" {
     assert d.beasts[0].song.answered == 2
     d.lose(reef, [uv(50.0, -2.0), ruins])
     assert d.beasts[0].song.answered == 0
+    assert d.drone.hull == 2.5
+    d.lose(reef, [uv(-34.0, 15.0), ruins])
+    assert d.drone.hull == 3.0
 }
 
 test "the valve stays open until a new evening" {

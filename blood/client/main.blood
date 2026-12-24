@@ -24,6 +24,7 @@ struct Game {
     taps: Taps
     voices: Voices
     gadgets: Gadgets
+    machine: Machine
     dive: rules.Dive
     line: Line
     /// What the party has logged, and the screen that shows it.
@@ -84,6 +85,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32) -> u64 needs { 
         if n.len() == 3 { dive.divers[0].body.at = rules.uv(n[0], n[1]).at_height(n[2]) }
     }
     let start = dive.divers[0].body
+    let drone = dive.drone
     let view = View.open()
     view.quality = pinned ?? 1.0
     let bubbles = Bubbles.new()
@@ -113,6 +115,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32) -> u64 needs { 
         taps: Taps.new()
         voices: Voices.open()
         gadgets: Gadgets.open()
+        machine: Machine.open(drone)
         poses: [Pose { yaw: start.yaw.to_f32() }, Pose { yaw: start.yaw.to_f32() }]
         owed: 0.0
         focus: to_v3(start.at)
@@ -304,6 +307,8 @@ fn Game.listen(mut g: Game) needs { Speaker } {
         g.creatures[i].sing(b, loud, side)
         if g.creatures[i].came_out(b) { g.hud.tell(words_of(b).found, ALARM, 4.0) }
     }
+    let (loud, side) = g.heard(g.dive.drone.body.at, HUMS)
+    if g.machine.sing(g.dive.drone, loud, side) { g.hud.tell(if g.dive.drone.prey == .Some(g.me) { "A machine has seen you." } else { "A machine has seen your buddy." }, ALARM, 2.5) }
 }
 
 /// Turns what happened in the last step into words and effects.
@@ -397,10 +402,11 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 Speaker.play(g.gadgets.shared, 0.9, 1.0, 0.0)
                 g.hud.tell(if by == g.me { "You are sharing your air." } else { "Your buddy is sharing their air with you." }, PAPER, 3.0)
             }
-            .Opened => {
+            .ValveOpened => {
                 Speaker.play(g.voices.opened, 1.0, 1.0, 0.0)
                 g.hud.tell("The valve is open. The surge goes through the wall now, and the gap is calm.", PAPER, 5.0)
             }
+            .Struck { .. } | .Cracked { .. } | .Wrecked { .. } | .Glanced { .. } | .Shocked | .Opened { .. } => g.hear_drone(e)
             .Again => {
                 g.was = g.dive.bodies()
                 g.focus = to_v3(g.dive.divers[g.me].body.at)
@@ -495,6 +501,11 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         // Chrome waits a frame for every 16 MB of shapes it is sent, so only bodies on screen are sent.
         if camera.sees(beasts[i], 4.0) { g.flesh.creature(g.creatures[i]) }
     }
+    let hull = bodies[2 + g.creatures.len()]
+    let drone = to_v3(hull.at)
+    movers.push(Mover { at: drone, vel: to_v3(hull.vel), r: 0.6 })
+    g.machine.step(g.dive.drone, hull, mut g.bubbles, dt)
+    if camera.sees(drone, 4.0) { g.flesh.machine(mut g.machine, g.dive.drone) }
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
     let named: Vec<u64> = []
     g.shafts.begin(at)
@@ -541,6 +552,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.forest.step(me.at, movers, clock, dt)
     g.forest.lay_out(me.at, camera)
     g.plankton.ring(g.gadgets)
+    g.plankton.jolt(g.machine)
     g.plankton.step(at, movers, g.dive.gate, clock, dt)
     if camera.sees(to_v3(rules.GATE.at_height(-6.0)), 12.0) { g.surge.step(mut g.bubbles, g.dive.gate, g.reef, clock, dt) }
     g.bubbles.step(g.dive.gate, clock, dt)
@@ -552,7 +564,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         lamp: lamps[g.me]
         clock: clock.to_f32()
         diver: at
-        beast: match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) }
+        // Rock is cut away before the drone as it is before an animal.
+        beast: if hull.at.dist(me.at) < SPOKEN { drone } else { match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) } }
         ashore: match near { .Some(i) => g.dive.beasts[i].nature().ashore, .None => false }
         buddy: if g.dive.divers[other].here && !g.dive.divers[other].aboard { .Some(to_v3(bodies[other].at)) } else { .None }
         buddy_lamp: lamps[other]
@@ -582,7 +595,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         muted: g.muted
         buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if !g.line.open && g.line.party.len() > 0 { "Diving alone: no line to the surface" } else { "" }
         divers: [to_v3(bodies[0].at), to_v3(bodies[1].at)]
-        beasts, named, aimed
+        beasts, drone, named, aimed
     }, dt, w, h, dot, mut g.view.globals)
 }
 

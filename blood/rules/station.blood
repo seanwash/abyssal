@@ -89,6 +89,7 @@ fn Dive.climb(mut d: Dive, i: u64) {
 /// Diver `i` dives again, with full air.
 fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
     d.join(reef, i)
+    d.send_drone(i)
     d.divers[i].kept = true
     d.uncover(reef, i)
     d.events.push(Event.Dived { who: i })
@@ -137,6 +138,7 @@ pub fn Dive.evening_waits(d: Dive) -> Option<Refusal> {
 fn Dive.renew(mut d: Dive, reef: Reef) -> Option<Refusal> {
     if d.evening_waits() is .Some(why) { return .Some(why) }
     for b in mut d.beasts { b = b.anew() }
+    d.drone = Drone.new(0)
     for i in 0u64..2 { d.divers[i].kept = false }
     d.gate = Gate {}
     d.lay_out(reef)

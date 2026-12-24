@@ -1,0 +1,351 @@
+/// What divers can rely on when they meet the drone.
+namespace rules
+
+/// The drone hunting diver 0, two metres in front of its nose, with diver 1 as far behind it.
+fn by_the_drone(reef: Reef, kit: Kit, other: Kit) -> Dive {
+    let d = party(reef, kit, other)
+    let at = uv(-34.0, 10.0).at_height(-4.0)
+    d.drone.body = Body { at, vel: P3.ZERO, yaw: 0.0 }
+    d.drone.prey = .Some(0u64)
+    d.drone.doing = .Hunt { lost: 0.0 }
+    d.drone.cooldown = 1.0
+    d.divers[0].body.at = at.plus(P3 { x: 0.0, y: 0.0, z: 2.0 })
+    d.divers[1].body.at = at.plus(P3 { x: 0.0, y: 0.0, z: -2.0 })
+    d.fight(reef, DT)
+    d
+}
+
+/// Diver 1 is off at the station, so diver 0 meets it alone.
+fn alone_by_the_drone(reef: Reef, kit: Kit) -> Dive {
+    let d = by_the_drone(reef, kit, if kit == Kit.Medic { .Sonar } else { .Medic })
+    d.divers[1].here = false
+    d
+}
+
+/// Taps the key and says what became of the blow.
+fn Dive.blow(mut d: Dive, reef: Reef, i: u64) -> Event {
+    for e in d.tap_key(reef, i) { if e is .Struck { .. } || e is .Glanced { .. } || e is .Cracked { .. } || e is .Wrecked { .. } { return e } }
+    .Again
+}
+
+/// Holds the drone open and still, and has diver 0 hit it until something gives. Returns the blows it took.
+fn Dive.blows_to_break(mut d: Dive, reef: Reef) -> u64 {
+    for n in 1u64..60 {
+        d.drone.doing = .Cool { left: 2.0 }
+        d.drone.body.at = d.divers[0].body.at.plus(P3 { x: 0.0, y: 0.0, z: -1.5 })
+        d.drone.swings = [0.0, 0.0]
+        d.divers[0].reload = 0.0
+        let e = d.blow(reef, 0)
+        if e is .Cracked { .. } || e is .Wrecked { .. } { return n }
+    }
+    0
+}
+
+/// Breaks what is left of it.
+fn Dive.wreck_drone(mut d: Dive, reef: Reef) {
+    while !d.drone.wrecked() { let _ = d.blows_to_break(reef) }
+}
+
+test "the drone's plating turns blows from the diver it hunts, and not from their buddy behind it" {
+    let reef = Reef.cannery_row()
+    for kit in [Kit.Harpoon, Kit.Medic] {
+        let other = if kit == Kit.Harpoon { Kit.Medic } else { Kit.Harpoon }
+        let d = by_the_drone(reef, kit, other)
+        assert d.blow(reef, 0) is .Glanced { by: 0 }
+        assert d.drone.hull == 3.0
+        assert d.blow(reef, 1) is .Struck { by: 1 }
+        assert d.drone.hull < 3.0
+        // It comes round to whoever hit it, and then the first diver has its side.
+        for _i in 0..30 { d.fight(reef, DT) }
+        assert d.drone.prey == .Some(1u64)
+        assert d.blow(reef, 1) is .Glanced { by: 1 }
+        assert d.blow(reef, 0) is .Struck { by: 0 }
+    }
+}
+
+test "a shock costs a diver who stays and not one who swims clear, and then the drone hangs open" {
+    let reef = Reef.cannery_row()
+    for flees in [false, true] {
+        let d = alone_by_the_drone(reef, .Medic)
+        let shocks: u64 = 0
+        let bites: u64 = 0
+        for _i in 0..150 {
+            let away = d.divers[0].body.at.less(d.drone.body.at).unit()
+            d.step_alone(reef, 0, if flees && d.drone.charge() > 0.25 { Stroke { x: away.x, z: away.z } } else { Stroke {} })
+            for e in d.events {
+                if e is .Bite { .. } { bites += 1 }
+                if e is .Shocked { shocks += 1 }
+            }
+            if shocks > 0 { break }
+        }
+        assert shocks == 1
+        assert bites == (if flees { 0 } else { 1 })
+        assert d.drone.open_to(d.divers[0].body.at)
+    }
+}
+
+test "no opening wrecks it outright: each section that gives shuts it again" {
+    let reef = Reef.cannery_row()
+    let d = alone_by_the_drone(reef, .Harpoon)
+    assert d.blows_to_break(reef) > 1
+    assert d.drone.hull == 2.0
+    assert !d.drone.open_to(d.divers[0].body.at)
+    d.divers[0].body.at = d.drone.body.at.plus(P3 { x: 0.0, y: 0.0, z: 2.0 })
+    d.divers[0].kit = .Some(.Sonar)
+    d.divers[0].reload = 0.0
+    d.open_drone(0)
+    assert !d.drone.open_to(d.divers[0].body.at)
+    assert d.blow(reef, 0) is .Glanced { .. }
+}
+
+test "a medic's cut breaks it in half the blows a hand takes, and two divers have more to do than one" {
+    let reef = Reef.cannery_row()
+    let cuts = alone_by_the_drone(reef, .Medic)
+    let blows = alone_by_the_drone(reef, .Sonar)
+    let both = by_the_drone(reef, .Sonar, .Medic)
+    let n = blows.blows_to_break(reef)
+    assert cuts.blows_to_break(reef) * 2 == n
+    assert both.blows_to_break(reef) > n
+}
+
+test "one press of a sonar diver's key opens the plating to everyone, and the next is a blow" {
+    let reef = Reef.cannery_row()
+    let d = by_the_drone(reef, .Sonar, .Harpoon)
+    let opened = false
+    for e in d.tap_key(reef, 0) { if e is .Opened { by: 0 } { opened = true } }
+    assert opened
+    assert d.drone.open_to(d.divers[0].body.at) && d.drone.open_to(d.divers[1].body.at)
+    assert d.blow(reef, 0) is .Struck { by: 0 }
+    d.divers[0].here = false
+    d.divers[1].body.at = uv(-34.0, 30.0).at_height(-3.0)
+    for _i in 0..(OPENED / DT).to_u64() { d.fight(reef, DT) }
+    assert d.drone.opened == 0.0
+}
+
+test "a harpoon from the side knocks it out of a charge, and a hand does not" {
+    let reef = Reef.cannery_row()
+    for kit in [Kit.Harpoon, Kit.Medic] {
+        let d = by_the_drone(reef, .Sonar, kit)
+        d.drone.doing = d.drone.wind_up()
+        assert d.blow(reef, 1) is .Struck { by: 1 }
+        assert (d.drone.charge() == 0.0) == (kit == Kit.Harpoon)
+    }
+}
+
+/// A lone diver with `kit` keeps close, slips each charge and hits the drone whenever it is open.
+/// Returns whether they wrecked it, the seconds it took and the charges it made.
+fn duel(reef: Reef, kit: Kit) -> (bool, f64, u64) {
+    let d = alone_by_the_drone(reef, kit)
+    let charges: u64 = 0
+    let was: f64 = 0.0
+    for step in 0..2700 {
+        let to = d.drone.body.at.less(d.divers[0].body.at)
+        let charge = d.drone.charge()
+        if charge > 0.0 && was == 0.0 { charges += 1 }
+        was = charge
+        // They take a quarter of a second to see it begin.
+        let way = if charge > 0.25 { -1.0 } else if to.length() > 1.5 { 1.0 } else { 0.0 }
+        let flat = P3 { x: to.x, y: 0.0, z: to.z }.unit().times(way)
+        let press = step % 14 == 0 && charge == 0.0 && (d.drone.open_to(d.divers[0].body.at) || d.would_open(0))
+        d.step_alone(reef, 0, Stroke { x: flat.x, y: std.f64.clamp(to.y * 2.0, -1.0, 1.0), z: flat.z, act: press, beat: if press { .Short } else { .Rest } })
+        for e in d.events {
+            if e is .Wrecked { .. } { return (true, step.to_f64() * DT, charges) }
+            if e is .Wiped { return (false, step.to_f64() * DT, charges) }
+        }
+    }
+    (false, 90.0, charges)
+}
+
+test "a lone diver can wreck it with any kit, and it is a real fight with each" {
+    let reef = Reef.cannery_row()
+    for kit in Kit.values() {
+        let (won, seconds, charges) = duel(reef, kit)
+        assert won
+        assert seconds > 12.0 && seconds < 60.0
+        assert charges >= 3
+    }
+}
+
+test "it leaves its housing once for good, and another drone comes on the next dive" {
+    let reef = Reef.cannery_row()
+    let d = by_the_drone(reef, .Harpoon, .Medic)
+    d.wreck_drone(reef)
+    assert d.drone.earlier == 0
+    let k = d.beside(0, .DroneHousing)
+    assert k != 999
+    d.hold_key(reef, [true, false], 4.0)
+    let _ = d.beside(0, .DroneHousing)
+    d.hold_key(reef, [true, false], 0.6)
+    assert d.haul[k].lot == Lot.Bagged { by: 0 }
+    // While a buddy is still down there, the wreck stays.
+    d.climb_out(reef, 0)
+    d.tap_key(reef, 0)
+    assert d.divers[0].swimming() && d.drone.wrecked()
+    d.climb_out(reef, 0)
+    d.climb_out(reef, 1)
+    d.tap_key(reef, 0)
+    assert !d.drone.wrecked() && d.drone.hull == 3.0
+    assert d.drone.earlier == 1
+    d.divers[0].body.at = d.drone.body.at.plus(P3 { x: 0.0, y: 0.0, z: 1.5 })
+    d.wreck_drone(reef)
+    assert d.beside(0, .DroneHousing) == 999
+}
+
+test "a drone nobody wrecked is whole again after everyone runs out of air, and a wreck stays one" {
+    let reef = Reef.cannery_row()
+    for wrecked in [false, true] {
+        let d = by_the_drone(reef, .Harpoon, .Medic)
+        let _ = d.blows_to_break(reef)
+        if wrecked { d.wreck_drone(reef) }
+        for i in 0u64..2 { d.divers[i].air = 0.0 }
+        d.hold_key(reef, [false, false], WIPE_RESET + 0.5)
+        assert d.divers[0].swimming()
+        assert d.drone.wrecked() == wrecked
+        assert wrecked || d.drone.hull == 3.0
+    }
+}
+
+/// The gear the drone left, if it lies there.
+fn Dive.salvage(d: Dive) -> Option<Piece> {
+    for l in d.haul { if l.from == .Some(d.beasts.len()) && l.lot == Lot.Lying && l.thing is .Gear { piece } { return .Some(piece) } }
+    .None
+}
+
+test "the evening's first drone always leaves rare or named gear, and later ones leave some of every kind" {
+    let reef = Reef.cannery_row()
+    let first: u64 = 0
+    let tuned: u64 = 0
+    let fine: u64 = 0
+    for seed in 1u32..=40 {
+        let d = alone_by_the_drone(reef, .Medic)
+        d.chance = Rng.new(seed)
+        d.wreck_drone(reef)
+        if d.salvage() is .Some(p) && p.tier() != Tier.Tuned { first += 1 }
+        for l in mut d.haul { if l.from == .Some(d.beasts.len()) { l.lot = .Away } }
+        d.drone = Drone.new(1)
+        d.wreck_drone(reef)
+        if d.salvage() is .Some(p) { if p.tier() == Tier.Tuned { tuned += 1 } else { fine += 1 } }
+    }
+    assert first == 40
+    assert tuned + fine == 40
+    assert tuned > fine && fine > 0
+}
+
+test "fine gear left lying is not lost to a later drone's plainer piece" {
+    let reef = Reef.cannery_row()
+    for seed in 1u32..=12 {
+        let d = alone_by_the_drone(reef, .Medic)
+        d.chance = Rng.new(seed)
+        d.wreck_drone(reef)
+        d.drone = Drone.new(1)
+        d.wreck_drone(reef)
+        let .Some(p) = d.salvage() else {
+            assert false
+            return
+        }
+        assert p.tier() != Tier.Tuned
+    }
+}
+
+test "Oystercatcher's Chisel puts a bolt through shut plating, weaker than through an opening" {
+    let reef = Reef.cannery_row()
+    let d = alone_by_the_drone(reef, .Harpoon)
+    assert d.blow(reef, 0) is .Glanced { .. }
+    d.dress(0, named(7, .Oystercatcher))
+    d.divers[0].reload = 0.0
+    assert d.blow(reef, 0) is .Struck { .. }
+    let through = 3.0 - d.drone.hull
+    d.drone.hull = 3.0
+    d.drone.doing = .Cool { left: 2.0 }
+    d.divers[0].reload = 0.0
+    assert d.blow(reef, 0) is .Struck { .. }
+    assert 3.0 - d.drone.hull > through * 1.5
+    // It is the bolt that goes through, not a hand.
+    d.divers[0].kit = .Some(.Medic)
+    d.drone.doing = .Reel { left: 2.0 }
+    d.drone.body = Body { at: d.divers[0].body.at.plus(P3 { x: 0.0, y: 0.0, z: -1.5 }), vel: P3.ZERO, yaw: 0.0 }
+    assert d.blow(reef, 0) is .Glanced { .. }
+}
+
+test "a new evening's first drone is the first again" {
+    let reef = Reef.cannery_row()
+    let d = by_the_drone(reef, .Harpoon, .Medic)
+    d.wreck_drone(reef)
+    for i in 0u64..2 { d.climb_out(reef, i) }
+    d.tap_key(reef, 0)
+    assert d.drone.earlier == 1
+    d.climb_out(reef, 0)
+    for b in mut d.beasts { b.calm = true }
+    d.choose(reef, 0, .Evening)
+    assert d.drone.earlier == 0
+}
+
+test "a browser sees the same drone the server does" {
+    let reef = Reef.cannery_row()
+    let d = by_the_drone(reef, .Sonar, .Harpoon)
+    let seen = evening(reef)
+    for doing in [Drive.Charge { ready: 0.5, rate: 1.0, again: false }, Drive.Cool { left: 1.5 }, Drive.Reel { left: 1.5 }, Drive.Hunt { lost: 0.0 }] {
+        d.drone.doing = doing
+        assert seen.read(d.write(0, 1, false)).is_some()
+        assert seen.drone.charge() == d.drone.charge()
+        assert seen.drone.prey == d.drone.prey
+        for i in 0u64..2 {
+            assert seen.drone.open_to(d.divers[i].body.at) == d.drone.open_to(d.divers[i].body.at)
+            assert seen.kit_answers(i) == d.kit_answers(i)
+        }
+    }
+}
+
+test "what a wreck leaves never comes to rest inside a boulder" {
+    let reef = Reef.cannery_row()
+    let d = alone_by_the_drone(reef, .Medic)
+    let beside: u64 = 0
+    // Wrecked just off each boulder's side, by a diver on the far side of it from the rock and on either hand.
+    for rock in reef.boulders {
+        for n in 0..8 {
+            let (s, c) = std.f64.sin_cos(n.to_f64() * 0.785398)
+            let from = rock.at.plus(P3 { x: s, y: 0.0, z: c }.times(rock.radius() + 0.6))
+            if from.y < reef.ground.height_at(from.x, from.z) + 0.5 || !reef.clear(from, from.plus(P3 { x: 0.0, y: 0.1, z: 0.0 })) { continue }
+            for hand in [P3 { x: s, y: 0.0, z: c }, P3 { x: c, y: 0.0, z: -s }, P3 { x: -c, y: 0.0, z: s }] {
+                d.drone.body.at = from
+                d.divers[0].body.at = from.plus(hand.times(1.5))
+                for l in mut d.haul { if l.from == .Some(d.beasts.len()) { l.lot = .Away } }
+                d.leave_salvage(reef, 0)
+                for l in mut d.haul {
+                    if l.from != .Some(d.beasts.len()) { continue }
+                    assert l.lot == Lot.Lying
+                    for _i in 0..600 { l.settle(reef, DT) }
+                    let off = l.at.less(rock.at)
+                    assert hyp3(off.x / rock.radius(), off.y / rock.half_height(), off.z / rock.radius()) > 1.0
+                    beside += 1
+                }
+            }
+        }
+    }
+    assert beside > 100
+}
+
+test "what a wreck leaves still lies there after both divers run out of air" {
+    let reef = Reef.cannery_row()
+    let d = by_the_drone(reef, .Harpoon, .Medic)
+    d.wreck_drone(reef)
+    d.hold_key(reef, [false, false], 6.0)
+    let k = d.beside(0, .DroneHousing)
+    d.hold_key(reef, [true, false], 0.6)
+    assert d.haul[k].lot == Lot.Bagged { by: 0 }
+    for i in 0u64..2 { d.divers[i].air = 0.0 }
+    d.hold_key(reef, [false, false], WIPE_RESET + 0.5)
+    assert d.divers[0].swimming() && d.salvage().is_some()
+    assert d.beside(0, .DroneHousing) == k
+}
+
+test "gear that carries a ping farther opens the plating from farther off, and for longer" {
+    let reef = Reef.cannery_row()
+    let d = alone_by_the_drone(reef, .Sonar)
+    d.divers[0].body.at = d.drone.body.at.plus(P3 { x: 0.0, y: 0.0, z: PING_REACH * 1.1 })
+    d.open_drone(0)
+    assert d.drone.opened == 0.0
+    d.divers[0].build = a_piece(7, .Lamp, .Tuned, [Perk { stat: .Light, amount: 10 }, Perk { stat: .Ping, amount: 30 }]).build()
+    d.open_drone(0)
+    assert d.drone.opened > OPENED * 1.2
+}
