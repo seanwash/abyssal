@@ -1,10 +1,10 @@
 /**
  * Dives with copies of the built client in Node, through the real Blood server, with a delay each way.
  * A check imports `diver` and drives as many as it needs. Settings come from the environment: `WEB` is
- * the folder with the built client, `PORT` the server's, `LAG` and `JIT` the delay and its spread in
- * milliseconds, and `BEASTS` how many animals load a voice.
+ * the folder with the built client, `PORT` the server's, and `LAG` and `JIT` the delay and its spread
+ * in milliseconds. Sounds are named from the source beside this file, so build the client from it.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 const WEB = process.env.WEB ?? new URL("../web/", import.meta.url).pathname;
 const PORT = process.env.PORT ?? 8199;
@@ -13,17 +13,46 @@ const JIT = Number(process.env.JIT ?? 20);
 /** Least time between two messages, so a check that looks at `last` every 2 ms sees each one. */
 const APART = 4;
 
-/** Sounds in the order the client loads them: each animal's voice, then the shared ones. */
-const VOICE = ["hum_short", "hum_long", "coil", "calmed"];
+const source = (path) =>
+  readFileSync(new URL(`../${path}`, import.meta.url), "utf-8");
+const CLIENT = readdirSync(new URL("../client/", import.meta.url))
+  .filter((file) => file.endsWith(".blood"))
+  .map((file) => source(`client/${file}`))
+  .join("\n");
+
+/** The text of the function called `name`, up to the brace that closes it. */
+const body = (name, text = CLIENT) => {
+  const from = text.indexOf(`fn ${name}(`);
+  if (from === -1) {
+    throw new Error(
+      `two.mjs names sounds from the source, and found no ${name}`
+    );
+  }
+  return text.slice(from, text.indexOf("\n}", from));
+};
+
+/** What a function calls each sound it loads: the field it goes in, or else the tape it is on. */
+const loads = (name) =>
+  [
+    ...body(name).matchAll(
+      /(?:(?<field>\w+): (?:\.Some\(\()?)?Speaker\.load\((?<tape>\w+)/gu
+    ),
+  ].map(({ groups: { field, tape } }) => field ?? tape);
+
+/** Sounds in the order the client loads them: as `open` makes each part, with the animals as `stock` lists them. */
 const SOUNDS = [
-  ...Array.from(
-    { length: Number(process.env.BEASTS ?? 1) },
-    () => VOICE
-  ).flat(),
-  ..."sea bell voice knock sour settled bite in out down revived bagged pried climbed logged rare named opened".split(
-    " "
+  ...body("open").matchAll(
+    /(?<animals>each_creature)\(|(?<part>\w+\.open)\(/gu
   ),
-];
+].flatMap(({ groups: { animals, part } }) =>
+  animals
+    ? [
+        ...body("stock", source("rules/creatures.blood")).matchAll(
+          /^ {8}(?<kind>\w+)\(/gmu
+        ),
+      ].flatMap(({ groups: { kind } }) => loads(`${kind}_voice`))
+    : loads(part)
+);
 
 const client = await WebAssembly.compile(readFileSync(`${WEB}/abyssal.wasm`));
 /** Clients that hang up a dead line themselves also tell the server which page is calling. */
@@ -92,6 +121,7 @@ export const diver = async (
   let line = null;
   let made = 0;
   let sounds = 0;
+  let names = [];
   let w = null;
   let scratch = 0;
 
@@ -167,7 +197,11 @@ export const diver = async (
       return sounds - 1;
     },
     ear_play: (sound, _gain, rate) => {
-      d.plays.push([performance.now(), SOUNDS[sound], Number(rate.toFixed(2))]);
+      d.plays.push([
+        performance.now(),
+        names[sound] ?? sound,
+        Number(rate.toFixed(2)),
+      ]);
     },
     // The shaders' globals hold what is drawn: row 10 is this diver, 11 the buddy and 20 the lingcod.
     gpu_use: (_pass, p, n) => {
@@ -210,6 +244,17 @@ export const diver = async (
     ...put(readFileSync(`${WEB}/plate-italic.ttf`)),
     7
   );
+  // A number is better than a wrong name, so without a name for every sound they all go by number.
+  if (sounds === SOUNDS.length) {
+    names = SOUNDS;
+  } else {
+    console.warn(
+      `two.mjs: the client loads ${sounds} sounds, but its source names ${SOUNDS.length}`
+    );
+  }
+  for (const play of d.plays) {
+    play[1] = names[play[1]] ?? play[1];
+  }
 
   const codes = {};
   /** Presses or lets go of a key. `held` says the browser is repeating it. */
