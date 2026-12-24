@@ -36,12 +36,14 @@ fn Log.done_with(l: Log, item: Item) -> bool {
     false
 }
 
-/// Writes in what the diver in seat `climber` brought up.
-fn Log.take(mut l: Log, move finds: Vec<Find>, climber: u64) {
+/// Writes in what the diver in seat `climber` brought up, along with `gear` pieces of gear.
+fn Log.take(mut l: Log, move finds: Vec<Find>, climber: u64, gear: u64 = 0) {
     l.trips += 1
     l.version += 1
-    l.fresh = finds.len()
-    l.climber = climber
+    if finds.len() + gear > 0 {
+        l.fresh = finds.len()
+        l.climber = climber
+    }
     for f in move finds { l.finds.push(move f) }
 }
 

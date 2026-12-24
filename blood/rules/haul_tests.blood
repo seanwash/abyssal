@@ -54,6 +54,18 @@ test "a bagged find is logged only once its diver climbs out" {
     assert d.bag(0).len() == 0
 }
 
+test "a dive that brings nothing leaves the last trip's finds marked new for both divers" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.beside(0, .SeaLemon)
+    d.hold_key(reef, [true, false], 0.6)
+    d.climb_out(reef, 0)
+    d.climb_out(reef, 1)
+    assert d.shelf(1).fresh.len() == 1
+    assert d.shelf(0).yours
+    assert !d.shelf(1).yours
+}
+
 test "a bag holds six finds" {
     let reef = Reef.cannery_row()
     let d = evening(reef)

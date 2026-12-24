@@ -82,8 +82,9 @@ fn Dive.climb(mut d: Dive, i: u64) {
     if d.line == STATIONS.len() - 1 { d.divers[i].kept = false }
     d.divers[i].body.vel = P3.ZERO
     d.events.push(Event.Climbed { who: i, finds: finds.len() + gear })
-    d.log.locker.fresh = gear
-    d.log.take(move finds, i)
+    // An empty bag leaves what the trip before brought still marked new.
+    if finds.len() + gear > 0 { d.log.locker.fresh = gear }
+    d.log.take(move finds, i, gear)
 }
 
 /// Diver `i` dives again, with full air.
