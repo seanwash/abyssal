@@ -209,8 +209,9 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     let at = b.song.answered
     let right = beat == notes[at].beat
     if b.busy() && !(right && b.roused < EARS + LATE) { return }
-    if !right && b.song.runs_on(notes, beat) {
+    if !right && b.song.runs_on(notes, by, beat) {
         d.beasts[i].song.let_by = true
+        d.beasts[i].song.slips[by] += 1
         return
     }
     let gear = d.divers[by].build
@@ -221,7 +222,8 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
     d.events.push(Event.Played { beast: i, by, note: at, right })
     b.song.let_by = !right
     if !right {
-        if !d.tended(b) { b.meter = std.f64.max(0.0, b.meter - (if hums { WRONG / 2.0 } else { WRONG })) }
+        let cost = b.song.slip(by)
+        if !d.tended(b) { b.meter = std.f64.max(0.0, b.meter - (if hums { cost / 2.0 } else { cost })) }
         d.beasts[i] = b
         return
     }
