@@ -32,8 +32,6 @@ A zone keeps its own evening while the party is elsewhere: animals, drone, finds
 
 Kits go along too, and climbing out at any zone's exit lets a diver change theirs. So a party can leave a zone part way, swap kits at another zone's exit and come back. That is meant: each zone swum to its exit is a dive of its own.
 
-Kits go along too, and climbing out at any zone's exit lets a diver change theirs. So a party can leave a zone part way, swap kits at another zone's exit and come back. That is meant: each zone swum to its exit is a dive of its own.
-
 ## An animal
 
 | Your files | What is in them |
