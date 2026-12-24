@@ -66,9 +66,13 @@ Fish, crabs, clams and shorebirds are in `client/wildlife.blood`, and their bodi
 
 ## A page of the case
 
-All of it is in `rules/case.blood`: a line in `CasePage` and its words, then its questions in `Question`, their page in `Question.page` and their puzzles. Saves hold questions and answers by name. Each question's figure goes in `client/board.blood`, in `place_in` and `Hud.figure`; draw it in a file of your own.
+All of it is in `rules/case.blood`: a line in `CasePage` and its words, then its questions in `Question`, their page in `Question.page` and their puzzles. Saves hold questions and answers by name. Each question's figure goes in `place_in` and `Hud.figure` in `client/board.blood`; draw it in a file of your own, as `client/page_two.blood` does.
 
-A page opens when every answerable question on the one before it is answered, and its clues wait loose until then. The board shows how to turn to it by itself. Page one's _Whose machine was it?_ has no answers on purpose, so it holds nothing up.
+A page opens when every question on the one before it is answered, and its clues wait loose until then. The board shows how to turn to it by itself.
+
+A question whose clues are not all in the game yet has no `answers`. It takes the clues there are, says its `close`, and keeps its page open. Page two has two of these. _Which water feeds the bloom?_ waits for samples from the slough's stops 6 to 8, and _Whose machine was it?_ for the company signs at stop 7. Give each its answers when the last of its clues is in. Page one also asks whose machine it was, from the first clue to it until page two opens.
+
+A clue can be added to a question at any time. A party that has already answered it keeps the answer, and can still pin the new clue.
 
 ## A hint for newcomers
 

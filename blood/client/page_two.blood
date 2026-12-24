@@ -1,0 +1,150 @@
+/// The figures of the case's second page. Each shows what its clues show and draws no conclusion until the
+/// party has settled one.
+namespace client
+
+const HAMMERING_AT: [f32; 4] = [42.0, 124.0, 206.0, 288.0]
+
+/// The recording, a core of silt from each place and the bolt. The cores stand side by side, and once the
+/// answer is settled a line joins their ridges.
+fn Hud.hammering(mut h: Hud, f: Fig, g: Drawing) {
+    let needs = rules.Question.Hammering.puzzle().needs
+    let names = ["the den", "the ruins", "the mudflats", "the bolt"]
+    let sample = rank_ink(.Sample)
+    for i in 0u64..4 {
+        let x = HAMMERING_AT[i]
+        h.caption_at(f, names[i], x, 115.0, SOFT)
+        if !g.c.pins.contains(needs[i]) {
+            h.unknown(f, x, 54.0, 34.0)
+            continue
+        }
+        if i == 0 {
+            // A slow, even beat, each blow dying away before the next.
+            h.engrave(f.within(x, 54.0, 1.0, 0.0), "M -36 0 L -31 0 L -29 -26 L -26 20 L -23 -10 L -20 5 L -17 0 L -7 0 L -5 -26 L -2 20 L 1 -10 L 4 5 L 7 0 L 17 0 L 19 -26 L 22 20 L 25 -10 L 28 5 L 31 0 L 36 0", 1.4, sample, 1.0)
+        } else if i == 3 { h.worn_bolt(f.within(x, 54.0, 1.0, 0.0)) } else { h.core(f.within(x, 54.0, 1.0, 0.0)) }
+    }
+    if g.inked <= 0.0 { return }
+    for k in 0u64..4 {
+        let y = 30.0 + k.to_f32() * 16.0
+        h.rule(f.out(147.0, y), f.out(147.0 + 36.0 * std.f32.min(g.inked, 1.0), y), 1.6, GOLD)
+    }
+}
+
+/// A tube of silt, in ridges as even as a ruler's.
+fn Hud.core(mut h: Hud, f: Fig) {
+    h.engrave(f, "M -18 -40 L -18 40 Q 0 48 18 40 L 18 -40 Q 0 -48 -18 -40 Q 0 -32 18 -40", 1.3, LINE_INK, 1.0)
+    for k in 0u64..5 { h.engrave(f.within(0.0, k.to_f32() * 16.0 - 32.0, 1.0, 0.0), "M -17 8 Q -8.5 0 0 8 Q 8.5 16 17 8", 1.6, rank_ink(.Sample), 1.0) }
+}
+
+/// The bolt, standing in a hole much too wide for it.
+fn Hud.worn_bolt(mut h: Hud, f: Fig) {
+    let steel = rank_ink(.Evidence)
+    h.engrave(f, "M -36 -4 L -19 -4 L -15 40 L 15 40 L 19 -4 L 36 -4", 1.3, LINE_INK, 1.0)
+    h.engrave(f, "M -36 8 L -28 -4 M -34 22 L -18 -2 M -30 34 L -17 14 M 36 6 L 28 14 M 36 20 L 18 38 M 24 -4 L 18 6", 0.8, FINE, 1.0)
+    h.engrave(f, "M -13 -36 L 13 -36 L 13 -24 L -13 -24 L -13 -36 M -7 -24 L -7 32 L 0 37 L 7 32 L 7 -24", 1.6, steel, 1.0)
+    for k in 0u64..3 { h.rule(f.out(-7.0, 12.0 + k.to_f32() * 7.0), f.out(7.0, 9.0 + k.to_f32() * 7.0), 0.8, steel.fade(0.6)) }
+}
+
+/// How far apart the sick animals stand, for however many clues there are to them.
+fn sick_fish_apart() -> f32 { 330.0 / rules.Question.SickFish.puzzle().needs.len().to_f32() }
+
+fn sick_fish_at(i: u64) -> (f32, f32, f32, f32) {
+    let apart = sick_fish_apart()
+    ((i.to_f32() + 0.5) * apart, apart * 0.5 - 1.0, 14.0, 119.0)
+}
+
+/// Each sick animal in a ring, and the bat ray's heart. Once the answer is settled the same beat runs
+/// over them all.
+fn Hud.sick_fish(mut h: Hud, f: Fig, g: Drawing) {
+    let needs = rules.Question.SickFish.puzzle().needs
+    let r = sick_fish_apart() * 0.5 - 4.0
+    for i in 0..needs.len() {
+        let x = sick_fish_at(i).0
+        let (name, path) = match needs[i] {
+            .LingcodSwab => ("lingcod", "M -25 3 Q -14 -8 4 -6 L 17 -1 L 24 -7 L 22 0 L 24 7 L 17 2 Q 0 9 -25 3 M -25 3 L -16 2 M -12 -5 L -8 -11 L 6 -9 L 12 -3 M -10 3 L -4 8 L -3 2")
+            .CabezonSwab => ("cabezon", "M -22 3 Q -21 -10 -8 -11 Q 4 -9 14 -2 L 22 -6 L 21 6 L 14 2 Q 4 11 -10 11 Q -21 10 -22 3 Q -17 6 -13 4 M -6 -11 L -2 -16 L 2 -11 L 6 -14 L 9 -6 M -5 2 Q 4 -2 5 8 Q -1 12 -5 2")
+            .DrilledClam => ("octopus", "M 5 -16 Q -8 -17 -18 -6 Q -26 4 -20 10 Q -10 18 6 16 Q 24 13 24 2 Q 22 -12 9 -15 L 5 -16 M 5 -13 Q -7 -12 -14 -3 Q -19 5 -14 8 Q -5 13 6 11 Q 18 8 18 0 Q 16 -9 5 -13 M 5 -10 Q -3 -9 -8 -2 Q -11 4 -7 5 Q 0 8 6 6 Q 12 4 12 -1 Q 11 -7 5 -10")
+            .BatRaySwab => ("bat ray", "M 0 -15 Q 7 -15 8 -8 Q 18 -8 25 4 Q 14 3 6 10 L 0 13 L -6 10 Q -14 3 -25 4 Q -18 -8 -8 -8 Q -7 -15 0 -15 M 0 13 Q 3 19 -1 25")
+            .HeartbeatRecording => ("her heart", "M -25 0 L -21 0 L -19 -13 L -16 9 L -14 0 L -12 -14 L -9 8 L -7 0 L -3 0 L -1 -9 L 2 6 L 4 0 L 13 0 L 15 -9 L 18 6 L 20 0 L 25 0")
+            _ => ("", "")
+        }
+        h.caption_at(f, name, x, 115.0, SOFT)
+        if !g.c.pins.contains(needs[i]) {
+            h.unknown(f, x, 58.0, r)
+            continue
+        }
+        h.disc(f, x, 58.0, r, PAPER.fade(0.07))
+        h.ring(f, x, 58.0, r, 1.3, LINE_INK, false)
+        let at = f.within(x, 58.0, r / 30.0, 0.0)
+        h.engrave(at, path, 1.3, if needs[i] == rules.Item.HeartbeatRecording { rank_ink(.Sample) } else { LINE_INK }, 1.0)
+        match needs[i] {
+            .LingcodSwab => h.disc(at, -17.0, -2.0, 1.4, PAPER)
+            .CabezonSwab => h.disc(at, -14.0, -5.0, 1.6, PAPER)
+            // The hole drilled in the shell.
+            .DrilledClam => h.disc(at, 4.0, -5.0, 3.0, rank_ink(.Sample))
+            .BatRaySwab => for side in [-1.0f32, 1.0] { h.disc(at, side * 5.5, -9.0, 1.3, PAPER) }
+            _ => {}
+        }
+    }
+    h.engrave(f, "M 8 14 L 50 14 L 54 4 L 60 22 L 65 14 L 107 14 L 111 4 L 117 22 L 122 14 L 164 14 L 168 4 L 174 22 L 179 14 L 221 14 L 225 4 L 231 22 L 236 14 L 278 14 L 282 4 L 288 22 L 293 14 L 322 14", 1.8, GOLD, g.inked)
+}
+
+const KIRBY_AT: f32 = 270.0
+
+/// The way from the slough's inland end to the bay: Kirby Park's nitrate at one end, and at the other what
+/// page one found where the bloom is. The stretch between has yet to be sampled.
+fn Hud.water(mut h: Hud, f: Fig, g: Drawing) {
+    let (cx, cy) = f.out(6.0, 14.0)
+    h.left("μmol/L", cx, cy, Set { size: SMALL, face: Face.Italic, ink: SOFT })
+    h.engrave(f, "M 10 100 L 92 100 M 218 100 L 320 100", 1.2, LINE_INK, 1.0)
+    for i in 0u64..10 { h.rule(f.out(99.0 + i.to_f32() * 12.0, 100.0), f.out(104.0 + i.to_f32() * 12.0, 100.0), 1.0, RULE) }
+    h.caption_at(f, "the bloom", 56.0, 115.0, SOFT)
+    h.caption_at(f, "Kirby Park", KIRBY_AT, 115.0, SOFT)
+    h.caption_at(f, "not sampled yet", 155.0, 90.0, SOFT)
+    h.stem(f, 56.0, rules.NITRATE[3], FINE)
+    if g.c.pins.contains(.NitrateKirby) { h.stem(f, KIRBY_AT, rules.KIRBY, rank_ink(.Sample)) } else { h.unknown(f, KIRBY_AT, 84.0, 10.0) }
+}
+
+/// One sample's nitrate, as page one draws it.
+fn Hud.stem(mut h: Hud, f: Fig, x: f32, nitrate: u64, ink: Ink) {
+    let top = 100.0 - nitrate.to_f32() * 2.1
+    for off in [-3.0f32, 0.0, 3.0] { h.rule(f.out(x + off, 100.0), f.out(x + off, top), 0.8, FINE) }
+    h.disc(f, x, top, 5.5, ink)
+    let (cx, cy) = f.out(x, top - 10.0)
+    let _ = h.middle("$nitrate", cx, cy, Set { size: 21.0 })
+}
+
+/// The housing off the drone, a banded drum with its lens dead, and the sensor the octopus had, a squat one
+/// with its cable torn off. Each has the same half of a maker's mark left on it, and the hammer's plate has
+/// the other. The board leaves the two halves apart, for the divers to notice.
+fn Hud.machines(mut h: Hud, f: Fig, g: Drawing) {
+    let brass = rank_ink(.Evidence)
+    if g.c.pins.contains(.BrokenSensor) {
+        let s = f.within(112.0, 0.0, 1.0, 0.0)
+        h.engrave(s, "M 6 44 Q 6 34 52 34 Q 98 34 98 44 L 98 82 Q 98 92 52 92 Q 6 92 6 82 L 6 44 Q 6 54 24 54 M 80 54 Q 98 54 98 44 M 98 74 Q 112 74 110 90 L 116 100", 3.0, brass, 1.0)
+        h.makers_mark(s)
+    } else { h.unknown(f, 167.0, 60.0, 42.0) }
+    if g.c.pins.contains(.HammerPlate) { h.hammer_plate(f.within(224.0, 0.0, 1.0, 0.0)) } else { h.unknown(f, 279.0, 60.0, 42.0) }
+    if !g.c.pins.contains(.DroneHousing) {
+        h.unknown(f, 55.0, 60.0, 42.0)
+        return
+    }
+    h.engrave(f, "M 14 28 L 84 28 Q 100 60 84 92 L 14 92 Q -2 60 14 28 M 26 28 L 26 92 M 33 28 L 33 92 M 68 28 L 68 92 M 75 28 L 75 92", 3.0, brass, 1.0)
+    h.ring(f, 90.0, 60.0, 13.0, 2.4, brass, false)
+    h.makers_mark(f)
+}
+
+/// The brass plate the drone and the sensor both carry. The left half of its mark is left, an upright pin
+/// on a bar. The rest was filed off.
+fn Hud.makers_mark(mut h: Hud, f: Fig) {
+    h.engrave(f, "M 38 74 L 64 74 L 64 48 L 38 48 L 38 74", 1.6, LINE_INK, 1.0)
+    h.engrave(f, "M 43 67 L 55 67 M 50 67 L 50 53", 2.6, PAPER, 1.0)
+    h.engrave(f, "M 57 70 L 60 66 M 57 64 L 61 59 M 57 58 L 61 53", 0.8, FINE, 1.0)
+}
+
+/// The plate off the hammer, torn down its left side. The right half of a mark is left: three drill teeth
+/// under a bar.
+fn Hud.hammer_plate(mut h: Hud, f: Fig) {
+    h.engrave(f, "M 22 28 L 96 28 L 96 92 L 18 92 L 25 80 L 17 68 L 26 56 L 18 42 L 22 28", 3.0, rank_ink(.Evidence), 1.0)
+    for (x, y) in [(88.0f32, 36.0f32), (88.0, 84.0)] { h.ring(f, x, y, 2.6, 1.2, rank_ink(.Evidence), false) }
+    h.engrave(f, "M 26 54 L 74 54 M 30 54 L 37 70 L 44 54 M 45 54 L 52 70 L 59 54 M 60 54 L 67 70 L 74 54", 2.6, PAPER, 1.0)
+}

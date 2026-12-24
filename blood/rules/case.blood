@@ -15,6 +15,8 @@ pub const NITRATE: [u64; 4] = [4, 12, 21, 34]
 /// Millions of years ago: the youngest and oldest of the bay's fossil beds, and the last ammonite.
 pub const BEDS: [u64; 2] = [3, 17]
 pub const LAST_AMMONITE: u64 = 66
+/// Nitrate off Kirby Park, at the slough's inland end.
+pub const KIRBY: u64 = 5
 
 fn nitrate_clue(i: u64) -> Facts {
     let (place, note) = [
@@ -47,8 +49,8 @@ fn sealion_clue() -> Facts {
     }
 }
 
-/// Page one leaves the sick fish unexplained, so neither guard's swab bears on a question yet: the
-/// bloom's poison harms sea lions but not fish.
+/// Page one leaves the sick fish unexplained, so neither guard's swab bears on a question until page two:
+/// the bloom's poison harms sea lions but not fish.
 fn lingcod_clue() -> Facts {
     Facts {
         latin: "Ophiodon elongatus, mucus", name: "Swab from the calmed lingcod", rank: .Sample
@@ -70,7 +72,7 @@ fn ammonite_clue() -> Facts {
     }
 }
 
-/// The ruins' clues, which wait for the next page.
+/// The ruins' clues, which wait for page two.
 fn drilled_clue() -> Facts {
     Facts {
         latin: "Leukoma staminea", name: "Littleneck clam, drilled", rank: .Sample
@@ -96,7 +98,7 @@ fn housing_clue() -> Facts {
     }
 }
 
-/// What the calmed octopus leaves, for the same page. Low sound is known to harm its relatives. No
+/// What the calmed octopus leaves, for page two. Low sound is known to harm its relatives. No
 /// published trial on this species turned up, so the note says so and draws nothing from it.
 fn shudder_clue() -> Facts {
     Facts {
@@ -114,7 +116,7 @@ fn sensor_clue() -> Facts {
 /// The slough's clues, which wait for page two.
 fn kirby_clue() -> Facts {
     Facts {
-        latin: "Nitrate, 5 μmol/L", name: "Water sample, Kirby Park", rank: .Sample
+        latin: "Nitrate, $KIRBY μmol/L", name: "Water sample, Kirby Park", rank: .Sample
         note: "Taken off the landing at Kirby Park, at slack water."
     }
 }
@@ -132,7 +134,7 @@ fn ridge_clue() -> Facts {
         note: "Fine silt from beside the machine. It lies in even ridges, a finger apart."
     }
 }
-/// What the calmed bat ray leaves, for the page after. They say what was found, and not what it means.
+/// What the calmed bat ray leaves, for page two. They say what was found, and not what it means.
 fn ray_clue() -> Facts {
     Facts {
         latin: "Myliobatis californica, mucus", name: "Swab from the calmed bat ray", rank: .Sample
@@ -148,7 +150,7 @@ fn heartbeat_clue() -> Facts {
 
 /// Every question, in the order they stand on their pages. To add one, give it a line here, its page and
 /// its puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
-@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite, Machine }
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite, Hammering, SickFish, Water, Machine }
 
 pub struct Answer {
     /// What saves call it.
@@ -162,10 +164,10 @@ pub struct Puzzle {
     pub ask: str
     /// The clues that bear on it. All of them have to be pinned before its answers open.
     pub needs: Vec<Item>
-    /// A question with none is for a later page. It is asked only once a clue to it is logged, and the
-    /// page can end without it.
+    /// A question with none can't be answered yet: the clues that would settle it are in water nobody can
+    /// dive. It takes the clues there are, and keeps its page open.
     pub answers: Vec<Answer>
-    /// What the page says once it is answered, or once its clues are pinned if this page has no answer.
+    /// What the page says once it is answered, or from its first pinned clue on if it has no answers.
     pub close: str
 }
 
@@ -204,18 +206,46 @@ pub fn Question.puzzle(q: Question) -> Puzzle {
             ]
             close: "No fossil bed around the bay is old enough to hold it, and the pale rock isn’t McAbee’s. Somebody hauled it in and dumped it."
         }
+        // Whoever wrecked the hammer knows what pounds the mudflats. Nobody has seen what did it in the ruins.
+        .Hammering => Puzzle {
+            ask: "What is hammering in the ruins?"
+            needs: [.ShudderRecording, .SiltCore, .RidgeCore, .WornBolt]
+            answers: [
+                wrong("surf", "Surf, pounding on the old walls", "The surge doesn’t reach behind the old wall, and the silt there lies in ridges all the same."),
+                wrong("ship", "The engines of a passing ship", "A ship passes by. This shook one bolt in one footing until its hole wore wide."),
+                right("machine", "A machine bolted to the seabed"),
+            ]
+            close: "The silt behind the old wall lies in the same ridges as the silt beside the hammer. New steel was bolted down in the ruins too, and shook until its hole wore wide."
+        }
+        // The board may say that the noise fits, and no more. Nobody has shown that it makes these animals sick.
+        .SickFish => Puzzle {
+            ask: "What is wrong with the fish and the octopus?"
+            needs: [.LingcodSwab, .CabezonSwab, .DrilledClam, .BatRaySwab, .HeartbeatRecording]
+            answers: [
+                wrong("bloom", "Poison from the bloom, like the sea lion", "The bat ray was sick too, and her swab holds no domoic acid."),
+                right("noise", "The noise"),
+                wrong("wound", "A wound, or a parasite", "Neither the lingcod’s swab nor the bat ray’s shows one."),
+            ]
+            close: "The noise fits. Neither the lingcod nor the bat ray has a wound or a parasite, and she has none of the bloom’s poison. In trials, sound this low harmed the octopus’s relatives. No trial on these animals turned up, so it is not proven."
+        }
+        .Water => Puzzle {
+            ask: "Which water feeds the bloom?"
+            needs: [.NitrateKirby]
+            answers: []
+            close: "Kirby Park reads $KIRBY. The rest of the slough is still to be sampled."
+        }
         .Machine => Puzzle {
             ask: "Whose machine was it?"
-            needs: [.DroneHousing, .BrokenSensor]
+            needs: [.DroneHousing, .BrokenSensor, .HammerPlate]
             answers: []
-            close: "The maker’s mark is filed half away. It will take more than this."
+            close: "No piece shows the whole mark, and none has a name. It will take more to say whose."
         }
     }
 }
 
 /// The pages of the case, in order. To add one, give it a line here and its words below, then put
 /// questions on it in `Question.page`.
-@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum CasePage { One }
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum CasePage { One, Two }
 
 pub struct PageWords {
     pub name: str
@@ -232,11 +262,18 @@ pub fn CasePage.words(p: CasePage) -> PageWords {
             name: "Page one", head: "PAGE ONE", title: "What is wrong with the bay?"
             end: "Something out toward Moss Landing may be feeding the bloom, and someone is dumping rock in the bay. The next page asks who."
         }
+        // Two of its questions can't be answered yet, so it has no last words.
+        .Two => PageWords { name: "Page two", head: "PAGE TWO", title: "Who is doing this?", end: "" }
     }
 }
 
-/// The page a question stands on.
-pub fn Question.page(q: Question) -> CasePage { match q { .Nitrate | .Sickness | .Ammonite | .Machine => .One } }
+/// The page a question belongs to.
+fn Question.page(q: Question) -> CasePage {
+    match q {
+        .Nitrate | .Sickness | .Ammonite => .One
+        .Hammering | .SickFish | .Water | .Machine => .Two
+    }
+}
 
 /// An answer the party settled on, right or wrong, and who agreed on it.
 struct Verdict { question: Question, answer: u64, by: Vec<str> }
@@ -310,8 +347,7 @@ pub fn Case.missing(c: Case, q: Question) -> u64 {
 
 /// The answer the clues bear out, once the party has settled on it.
 pub fn Case.solved(c: Case, q: Question) -> Option<Settled> {
-    let answers = q.puzzle().answers
-    for s in c.settled { if s.question == q && answers[s.answer].against.is_none() { return .Some(s) } }
+    for s in c.settled { if s.question == q && q.puzzle().answers[s.answer].against.is_none() { return .Some(s) } }
     .None
 }
 
@@ -332,12 +368,12 @@ pub fn Case.marked(c: Case, q: Question, yours: bool) -> Option<u64> {
     .None
 }
 
-/// Whether this page has answers to a question.
+/// Whether a question can be answered yet.
 pub fn Question.answerable(q: Question) -> bool { q.puzzle().answers.len() > 0 }
 
-/// Whether every question on page `p` is answered, but for those left to a later one.
+/// Whether every question that belongs to page `p` is answered.
 pub fn Case.closed(c: Case, p: CasePage) -> bool {
-    for q in Question.values() { if q.page() == p && q.answerable() && c.solved(q).is_none() { return false } }
+    for q in Question.values() { if q.page() == p && c.solved(q).is_none() { return false } }
     true
 }
 
@@ -351,22 +387,32 @@ pub fn Case.pages(c: Case) -> Vec<CasePage> {
     out
 }
 
-/// Whether the case asks this yet.
+/// The page a question stands on now, if any. Whose machine it was comes up in the first dives, so page
+/// one holds that question until page two opens and takes it over, clues and all.
+pub fn Case.page_of(c: Case, q: Question) -> Option<CasePage> {
+    if c.pages().contains(q.page()) { .Some(q.page()) } else if q == .Machine { .Some(.One) } else { .None }
+}
+
+/// Whether the case asks this yet. A question ahead of its own page is asked once a clue to it is logged.
 pub fn Shelf.asks(s: Shelf, q: Question) -> bool {
-    if !s.case.pages().contains(q.page()) { return false }
-    if q.answerable() { return true }
-    for e in s.entries { if q.puzzle().needs.contains(e.item) { return true } }
-    false
+    let .Some(page) = s.case.page_of(q) else { return false }
+    page == q.page() || s.entries.any({ e => q.puzzle().needs.contains(e.item) })
 }
 
 /// The logged clues not pinned yet, but for those to a page still shut.
 pub fn Shelf.loose(s: Shelf) -> Vec<Item> {
     let out: Vec<Item> = []
-    let pages = s.case.pages()
+    let asked = [q for q in Question.values() if s.case.page_of(q).is_some()]
     for e in s.entries {
-        for q in Question.values() { if pages.contains(q.page()) && q.puzzle().needs.contains(e.item) && !s.case.pins.contains(e.item) { out.push(e.item) } }
+        for q in asked { if q.puzzle().needs.contains(e.item) && !s.case.pins.contains(e.item) { out.push(e.item) } }
     }
     out
+}
+
+/// The loose clues to the questions on page `p`.
+pub fn Shelf.loose_on(s: Shelf, p: CasePage) -> Vec<Item> {
+    let here = [q for q in Question.values() if s.case.page_of(q) == .Some(p)]
+    [item for item in s.loose() if here.any({ q => q.puzzle().needs.contains(item) })]
 }
 
 /// Pins a loose clue to the question it bears on, for the diver in seat `who`. The board only offers

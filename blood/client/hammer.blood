@@ -522,15 +522,15 @@ fn Mesh.hammer_plate(mut m: Mesh, f: Frame, lit: f32) {
     let steel = Skin { mottle: 0.6, ..shiny(0xb07c30, 0xffd070, lit * 0.7) }
     m.block(Frame { at: f.out(v3(0.0, 0.08, 0.0)), ..f }, v3(0.27, 0.022, 0.20), steel)
     for x in [-0.22f32, 0.22] { for z in [-0.15f32, 0.15] { m.lump(f, v3(x, 0.105, z), v3(0.026, 0.02, 0.026), shiny(0x34383a, 0xffd070, lit * 0.3)) } }
-    // The mark runs off the torn edge.
+    // The right half of a mark, three drill teeth under a bar that runs off the torn edge.
     let mark = shiny(0xf4e4b4, 0xffe0a0, lit)
-    let ribs: Vec<Rib> = []
-    for i in 0..=9 {
-        let (s, c) = std.f32.sin_cos(1.5707963 + i.to_f32() / 9.0 * 3.1415927)
-        ribs.push(rib(f.out(v3(0.10 + s * 0.12, 0.108, c * 0.12)), 0.014, 0.010))
+    let teeth: Vec<((f32, f32), (f32, f32))> = [((-0.27, 0.06), (0.15, 0.06))]
+    for i in 0..3 {
+        let x = -0.21 + i.to_f32() * 0.12
+        teeth.push(((x, 0.06), (x + 0.06, -0.08)))
+        teeth.push(((x + 0.06, -0.08), (x + 0.12, 0.06)))
     }
-    m.tube(ribs, f.up, mark)
-    m.tube([rib(f.out(v3(-0.10, 0.108, 0.0)), 0.014, 0.010), rib(f.out(v3(0.10, 0.108, 0.0)), 0.014, 0.010)], f.up, mark)
+    for (a, b) in teeth { m.tube([rib(f.out(v3(a.0, 0.108, a.1)), 0.014, 0.010), rib(f.out(v3(b.0, 0.108, b.1)), 0.014, 0.010)], f.up, mark) }
 }
 
 /// A slab of silt cut from beside it, its top in even ridges.
