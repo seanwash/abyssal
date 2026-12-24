@@ -35,6 +35,9 @@ pub const WIPE_RESET: f64 = 4.0
     held: bool = false
     /// Their kit took this press of the key, so the note it ends as is not played.
     spent: bool = false
+    /// The find the key would take, or is taking, and the seconds since it was last within reach.
+    hand: Option<u64> = Option<u64>.None
+    hand_age: f64 = 0.0
     /// What their gear adds up to.
     pub build: Build = Build {}
     /// Seconds they still swim faster for having basked at the surface.
@@ -308,6 +311,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
     let at = d.divers[me].body.at
     let other = 1 - me
     if d.shares_first(me) { return Target.Share { who: other } }
+    if d.in_hand(me) is .Some(find) { return Target.Bag { find } }
     let best = Target.Nothing
     let near: f64 = 1.0e9
     for i in 0..d.beasts.len() {
@@ -426,6 +430,7 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
             if stroke.beat != Beat.Rest { d.go_in(reef, i) }
             continue
         }
+        d.keep_hand(i, dt)
         if !d.divers[i].swimming() || !stroke.act && stroke.beat == Beat.Rest {
             d.divers[i].giving = false
             continue

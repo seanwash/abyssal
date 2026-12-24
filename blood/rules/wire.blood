@@ -247,6 +247,7 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             air: read_num(mut r)?, revive: read_num(mut r)?
             kit: Kit.at(r.u8()?.to_u64()), reload: read_num(mut r)?
             build: read_build(mut r)?, bask: read_num(mut r)?
+            hand: d.divers[i].hand, hand_age: d.divers[i].hand_age
         }
     }
     if r.u8()?.to_u64() != d.beasts.len() { return .None }
@@ -256,6 +257,8 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
     d.gate.open = read_num(mut r)?
     if r.u8()?.to_u64() != d.haul.len() { return .None }
     for l in mut d.haul { read_loot(mut r, mut l)? }
+    // The server's note of this is not sent, so a browser keeps its own for the caption.
+    for i in 0u64..2 { d.keep_hand(i, DT) }
     d.events.clear()
     for _i in 0..r.u8()? {
         let kind = r.u8()?
