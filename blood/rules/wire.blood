@@ -2,8 +2,8 @@
 /// so they cannot disagree about it.
 namespace rules
 
-/// Bumped when messages change, so an old page is told to reload instead of misreading.
-pub const WIRE: u8 = 18
+/// Raised when messages or rules change, so a page left open reloads instead of playing by the old ones.
+pub const WIRE: u8 = 19
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
