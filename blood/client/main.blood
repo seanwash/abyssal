@@ -63,7 +63,7 @@ fn option(query: str, name: str) -> Option<str> {
 
 /// Opens the dive, given the plate's two fonts. `query` is the page address's: `quality` pins the
 /// share of the screen's rows that are drawn, which otherwise follows how fast frames come, and
-/// `at` starts you elsewhere on the chart, such as `at=40,5,-8`.
+/// `at` starts you elsewhere on the chart, such as `at=40,5,-8`, in the zone `zone` names or in Cannery Row.
 /// `party` is the dive to share. Without it, or starting elsewhere, you dive alone. `chance` is any
 /// number, new each time, so that no two dives alone find the same gear. `dived` says this page was
 /// diving before it was reloaded.
@@ -74,7 +74,8 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool) ->
         .Some(q) => Option.Some(std.f64.clamp(std.num.parse_f64(q) ?? 1.0, 0.1, 2.0).to_f32())
         .None => Option<f32>.None
     }
-    let stage = Stage.build(.CanneryRow)
+    let zone = if option(asked, "at").is_some() { rules.Zone.from_name(option(asked, "zone") ?? "") ?? rules.Zone.CanneryRow } else { rules.Zone.CanneryRow }
+    let stage = Stage.build(zone)
     let dive = rules.Dive.new(stage.reef, rules.Log.new())
     dive.chance = rules.Rng.new(chance)
     dive.seat(stage.reef, 0, "you")
