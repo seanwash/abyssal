@@ -200,7 +200,15 @@ pub struct Gadgets {
     sent: u32
     fired: u32
     shared: u32
+    /// Seconds for which the surge's turns are shown, after a ping by the gate.
+    sounded: f32
+    /// Whose harpoon line is fast to a piling.
+    roped: [bool; 2]
 }
+
+/// How near the gate a ping sounds the surge, and for how long that lasts.
+const SOUNDS: f32 = 22.0
+const SOUNDED: f32 = 24.0
 
 pub fn Gadgets.open() -> Gadgets needs { Speaker } {
     let ping = Tape.new(1.5)
@@ -217,13 +225,23 @@ pub fn Gadgets.open() -> Gadgets needs { Speaker } {
     shared.hiss(0.0, 0.7, 0.08, 0.5, 0.5, 0.7)
     shared.tone(0.15, 1.0, note(12.0), note(12.0), 0.10, 0.2, 0.0, Swell { attack: 0.05, hold: 0.1, fade: 4.0 })
     shared.tone(0.30, 0.9, note(19.0), note(19.0), 0.10, 0.2, 0.0, Swell { attack: 0.05, hold: 0.1, fade: 4.0 })
-    Gadgets { waves: [.None, .None], shots: [.None, .None], sent: Speaker.load(ping.s, false), fired: Speaker.load(shot.s, false), shared: Speaker.load(shared.s, false) }
+    Gadgets { waves: [.None, .None], shots: [.None, .None], sent: Speaker.load(ping.s, false), fired: Speaker.load(shot.s, false), shared: Speaker.load(shared.s, false), sounded: 0.0, roped: [false, false] }
 }
 
 /// Diver `by`, who is `v`, pinged from where they are.
 fn Gadgets.ping(mut g: Gadgets, by: u64, v: rules.Diver, loud: f32) needs { Speaker } {
     g.waves[by] = .Some(Wave { at: to_v3(v.body.at), more: (1.0 + v.build.share(.Ping)).to_f32(), age: 0.0 })
+    if to_v3(v.body.at).sub(to_v3(rules.GATE.at_height(v.body.at.y))).length() < SOUNDS { g.sounded = SOUNDED }
     Speaker.play(g.sent, loud, 1.0, 0.0)
+}
+
+/// Sends out the line of a harpoon that has just been fired at a piling.
+fn Gadgets.rope(mut g: Gadgets, d: rules.Dive, me: u64) needs { Speaker } {
+    for i in 0u64..2 {
+        let to = d.on_harpoon(i)
+        if to is .Some(post) { if !g.roped[i] { g.fire(i, to_v3(rules.PILINGS[post].at_height(d.divers[i].body.at.y)), if i == me { 1.0 } else { 0.5 }) } }
+        g.roped[i] = to.is_some()
+    }
 }
 
 /// Diver `by` fired at `to`, whatever is there.
@@ -233,6 +251,7 @@ fn Gadgets.fire(mut g: Gadgets, by: u64, to: math.Vec3, loud: f32) needs { Speak
 }
 
 fn Gadgets.step(mut g: Gadgets, dt: f32) {
+    g.sounded = std.f32.max(g.sounded - dt, 0.0)
     for i in 0u64..2 {
         if g.waves[i] is .Some(w) { g.waves[i] = if w.age + dt > NAMED * w.more { .None } else { .Some(Wave { age: w.age + dt, ..w }) } }
         if g.shots[i] is .Some(s) { g.shots[i] = if s.age + dt > SHOT_TIME { .None } else { .Some(Shot { age: s.age + dt, ..s }) } }
@@ -286,6 +305,7 @@ fn Mesh.gadgets(mut m: Mesh, g: Gadgets, d: rules.Dive, frames: [Frame; 2], cloc
             m.tube([rib(tip.sub(way.scale(0.42)), 0.02, 0.02), rib(tip, 0.02, 0.02)], math.Vec3.Y, Skin { color: rgb(0xc9c3b0), glow: v3(1.2, 0.95, 0.5) })
             m.lump(Frame { at: tip, ..frames[i] }, math.Vec3.ZERO, v3(0.06, 0.06, 0.06), Skin { color: rgb(0xd8683a), glow: v3(1.6, 0.7, 0.3) })
         }
+        if d.on_harpoon(i) is .Some(post) { m.tube([rib(frames[i].out(MUZZLE), 0.016, 0.016), rib(to_v3(rules.PILINGS[post].at_height(frames[i].at.y.to_f64())), 0.016, 0.016)], math.Vec3.Y, Skin { color: rgb(0xf4e6c0), glow: v3(0.9, 0.75, 0.45) }) }
         if d.divers[i].giving {
             // The long hose, sagging, with a breath of light running down it.
             let from = frames[i].out(v3(-0.10, 0.24, 0.36))

@@ -193,6 +193,7 @@ pub struct Near { pub beast: u64, pub words: Words, pub learned: bool }
 /// What the action key does to an animal now, or how to get in reach of it.
 fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
     let b = d.beasts[near.beast]
+    if own_act(d, me, b) is .Some(act) { return act }
     if d.target(me) is rules.Target.Calm {
         if b.busy() { return (kit_act(d, me) ?? near.words.busy.clone(), true) }
         if near.learned { return ("Play its song back with [Space]", false) }
@@ -261,25 +262,29 @@ fn line_caption(d: rules.Dive, me: u64) -> Option<Caption> {
     })
 }
 
-/// What the Surge Gate asks of a diver near it.
-fn gate_caption(d: rules.Dive, me: u64) -> Option<Caption> {
+/// What the Surge Gate asks of a diver near it. `sounded` if a ping has told when the surge turns.
+fn gate_caption(d: rules.Dive, me: u64, sounded: bool) -> Option<Caption> {
     let target = d.target(me)
+    let soon = "${rules.turns_in(d.clock).ceil().to_u64()}"
     let runs = rules.tide(d.clock) > 0.3
     if target is .Valve {
         return .Some(Caption { kick: "SURGE GATE", title: "The old intake", sub: "Opened, it lets the surge through the wall", act: "Hold [Space] to turn the valve" })
     }
+    if d.on_harpoon(me).is_some() { return .Some(Caption { act: "Your line is fast. Keep holding [Space] to haul in along it" }) }
     if d.holds(me).is_some() {
         let buddy = d.on_line(1 - me)
-        return .Some(Caption { act: if buddy { "You have the line. Hold on while your buddy swims through." } else if runs { "Hold on. The surge will turn." } else { "The water has turned. Let go and swim!" } })
+        return .Some(Caption { act: if buddy { "You have the line. Hold on while your buddy swims through." } else if sounded { if runs { "Hold on. The surge turns in $soon" } else { "Let go and swim! It runs again in $soon" } } else if runs { "Hold on. The surge will turn." } else { "The water has turned. Let go and swim!" } })
     }
+    if d.casts(me) { return .Some(Caption { act: "Hold [Space] to fire your line to the next piling", alarm: runs }) }
     if target is .Hold { .. } {
         return .Some(if runs { Caption { act: "Hold [Space] to hang on to the piling", alarm: true } } else { Caption { act: "Swim while the water is slack, or hold [Space] to hang on" } })
     }
     if d.gate.surge(d.divers[me].body.at, d.clock).length() < 1.5 { return .None }
+    if !sounded && d.kit_answers(me) && d.divers[me].carries(.Sonar) { return .Some(Caption { act: "Press [Space] to sound the surge, or get to a piling and hold on.", alarm: true }) }
     .Some(if d.on_line(me) { Caption { act: "Your buddy has the line. Swim through!" } } else { Caption { act: "The surge is too strong to swim. Get to a piling and hold on.", alarm: true } })
 }
 
-fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
+fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>, sounded: bool) -> Caption {
     let diver = d.divers[me]
     let other = d.divers[1 - me]
     if diver.down {
@@ -296,7 +301,7 @@ fn caption(d: rules.Dive, me: u64, hints: bool, near: Option<Near>) -> Caption {
     if d.target(me) is rules.Target.Share { .. } { return share_caption(d, me) ?? Caption {} }
     if d.target(me) is rules.Target.Bag { find } { return bag_caption(d, me, find) }
     if d.target(me) is rules.Target.Climb { return line_caption(d, me) ?? Caption {} }
-    if gate_caption(d, me) is .Some(c) { return c }
+    if gate_caption(d, me, sounded) is .Some(c) { return c }
     if drone_caption(d, me) is .Some(c) { return c }
     if near is .Some(n) {
         let (latin, name) = (n.words.latin.clone(), n.words.name.clone())
@@ -407,7 +412,7 @@ fn Hud.place_song(mut h: Hud, beast: u64, animal: Bounds, divers: [Bounds], x: f
 /// while the key is held. The song dims, but stays, while the animal is too worked up to listen.
 fn Hud.song(mut h: Hud, animal: Bounds, divers: [Bounds], notes: [rules.Note], s: Singing, meter: f32, clock: f32, dt: f32) {
     let wide: f32 = -NOTE_GAP
-    for n in notes { wide += NOTE_GAP + note_width(n) }
+    for i in 0..notes.len() { wide += NOTE_GAP + (if s.kept_back(i) { NOTE } else { note_width(notes[i]) }) }
     let mid = (animal.left + animal.right) / 2.0
     let x = std.f32.clamp(mid - wide / 2.0, 40.0, std.f32.max(h.w - 40.0 - wide, 40.0))
     let y = h.place_song(s.beast, animal, divers, x, wide, dt)
@@ -415,10 +420,12 @@ fn Hud.song(mut h: Hud, animal: Bounds, divers: [Bounds], notes: [rules.Note], s
     h.shape(x - 60.0, y - 60.0, wide + 120.0, 102.0, Shape.Shade, Ink { a: 0.85 * seen, ..NIGHT })
     if meter > 0.0 { h.gauge(x + wide / 2.0, y + 26.0, meter, if s.tended { AID } else { CALM }) }
     for i in 0..notes.len() {
-        let w = note_width(notes[i])
+        // A note its skin keeps to itself is a blank, no longer or shorter than any other.
+        let blank = s.kept_back(i)
+        let w = if blank { NOTE } else { note_width(notes[i]) }
         let done = i < s.answered
         let next = i == s.answered && !s.busy
-        let sung: f32 = if s.pulse is .Some(p) { if p.0 == i { p.1.to_f32() } else { 0.0 } } else { 0.0 }
+        let sung: f32 = if s.pulse is .Some(p) { if p.0 == i && !blank { p.1.to_f32() } else { 0.0 } } else { 0.0 }
         let ring: f32 = if next { 4.0 + 1.5 * std.f32.sin(clock * 5.0) } else { 0.0 }
         let swell = sung * 2.0
         let slip = if next { h.slipped } else { 0.0 }
@@ -426,13 +433,13 @@ fn Hud.song(mut h: Hud, animal: Bounds, divers: [Bounds], notes: [rules.Note], s
             h.shape(x - ring - swell, y - NOTE / 2.0 - ring - swell, w + (ring + swell) * 2.0, NOTE + (ring + swell) * 2.0, Shape.Pill, if slip > 0.0 { ALARM } else { PAPER })
             h.shape(x - 1.0, y - NOTE / 2.0 - 1.0, w + 2.0, NOTE + 2.0, Shape.Pill, Ink { a: 1.0, ..NIGHT })
         }
-        let ink = if done { SUNG } else { Ink { a: (0.42 + sung * 0.28) * seen, ..WAITING } }
+        let ink = if done { SUNG } else if blank { WAITING.fade(0.16) } else { Ink { a: (0.42 + sung * 0.28) * seen, ..WAITING } }
         if done { ink = ink.fade(seen) }
         h.shape(x - (if next { 0.0 } else { swell }), y - NOTE / 2.0 - (if next { 0.0 } else { swell }), w + (if next { 0.0 } else { swell * 2.0 }), NOTE + (if next { 0.0 } else { swell * 2.0 }), Shape.Pill, ink)
         if next {
             let long = notes[i].beat == rules.Beat.Long
-            if long && s.growing > 0.0 { h.shape(x, y - NOTE / 2.0, NOTE + (w - NOTE) * s.growing, NOTE, Shape.Pill, SUNG) }
-            let word = if s.learned && slip <= 0.0 { "" } else if slip > 0.0 { if h.slip == rules.Beat.Long { "just a tap" } else { "hold longer" } } else if long { "hold" } else { "tap" }
+            if long && !blank && s.growing > 0.0 { h.shape(x, y - NOTE / 2.0, NOTE + (w - NOTE) * s.growing, NOTE, Shape.Pill, SUNG) }
+            let word = if blank && slip <= 0.0 { "watch its skin" } else if s.learned && slip <= 0.0 { "" } else if slip > 0.0 { if h.slip == rules.Beat.Long { "just a tap" } else { "hold longer" } } else if long { "hold" } else { "tap" }
             let _ = h.middle(word, x + w / 2.0, y - 26.0, Set { size: 22.0, face: Face.Italic, ink: if slip > 0.0 { ALARM } else { PAPER } })
         }
         x += w + NOTE_GAP
@@ -515,7 +522,11 @@ const WAITING: Ink = Ink { r: 0.66, g: 0.86, b: 1.0, a: 1.0 }
 fn note_width(n: rules.Note) -> f32 { if n.beat == rules.Beat.Long { 72.0 } else { NOTE } }
 
 /// Where a song stands: notes given back, the one being sung, and how far your press has grown into a hold. `tended` is whether a medic keeps its calm.
-@derive(Copy) pub struct Singing { pub beast: u64, pub answered: u64, pub pulse: Option<(u64, f64)>, pub growing: f32, pub busy: bool, pub learned: bool, pub tended: bool }
+/// `written` is whether the plate shows the notes still to play, and whether it shows the next one if not.
+@derive(Copy) pub struct Singing { pub beast: u64, pub answered: u64, pub pulse: Option<(u64, f64)>, pub growing: f32, pub busy: bool, pub learned: bool, pub tended: bool, pub written: (bool, bool) }
+
+/// Whether the plate leaves out what note `i` is, for the diver to read off the animal.
+fn Singing.kept_back(s: Singing, i: u64) -> bool { !s.written.0 && i >= s.answered && !(i == s.answered && s.written.1) }
 
 /// Everything the plate shows this frame.
 pub struct Reading {
@@ -537,6 +548,8 @@ pub struct Reading {
     pub song: Option<Singing>
     /// Which finds to name, and the one the key reaches.
     pub named: Vec<u64>
+    /// Whether a ping has told when the surge turns.
+    pub sounded: bool
     pub aimed: Option<u64>
 }
 
@@ -633,7 +646,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     let valve = to_v3(rules.VALVE.at_height(-7.6))
     if turned > 0.0 && turned < 1.0 && r.camera.sees(valve, 0.0) { h.meter(valve, r.camera, turned, GOLD) }
     let waits = Caption { act: "You can swim. Everything else waits until the line is back.", stuck: true }
-    h.caption(if r.waiting { waits } else { caption(d, r.me, h.hints > 0.0, r.near) }, me.stroke.act, h.h + 6.0 - row)
+    h.caption(if r.waiting { waits } else { caption(d, r.me, h.hints > 0.0, r.near, r.sounded) }, me.stroke.act, h.h + 6.0 - row)
     h.flash()
     h.finish(mut globals)
 }

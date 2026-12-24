@@ -9,6 +9,7 @@ namespace rules
     Lingcod { doing: Lingcod },
     Cabezon { is: Cabezon },
     Sealion { doing: Sealion },
+    Octopus { is: Octopus },
 }
 
 /// Every animal in the reef, at home.
@@ -17,6 +18,7 @@ fn stock(reef: Reef) -> Vec<Beast> {
         lingcod(reef.floor_at(LINGCOD_NEST)),
         cabezon(reef.floor_at(CABEZON_NEST), true),
         sealion(LEDGE.at_height(0.35)),
+        octopus(seat_at(reef, 0), true),
     ]
 }
 
@@ -26,6 +28,7 @@ fn Beast.fresh(b: Beast) -> Beast {
         .Lingcod(_) => lingcod(b.home)
         .Cabezon(c) => cabezon(b.home, b.calm || c.hidden())
         .Sealion(_) => sealion(b.home)
+        .Octopus(o) => octopus(b.home, b.calm || o.hidden())
     }
 }
 
@@ -34,6 +37,7 @@ pub fn Beast.nature(b: Beast) -> Nature {
         .Lingcod(_) => LINGCOD
         .Cabezon(_) => CABEZON
         .Sealion(_) => SEALION
+        .Octopus(_) => OCTOPUS
     }
 }
 
@@ -43,6 +47,7 @@ pub fn Beast.notes(b: Beast) -> Vec<Note> {
         .Lingcod(_) => lingcod_song()
         .Cabezon(_) => cabezon_song()
         .Sealion(_) => sealion_song()
+        .Octopus(o) => o.song()
     }
 }
 
@@ -52,15 +57,17 @@ fn Beast.kind(b: Beast) -> str {
         .Lingcod(_) => "lingcod"
         .Cabezon(_) => "cabezon"
         .Sealion(_) => "sealion"
+        .Octopus(_) => "octopus"
     }
 }
 
 /// What it leaves to bag once it is calm for good.
-fn Beast.leaves(b: Beast) -> Option<Item> {
+fn Beast.leaves(b: Beast) -> Vec<Item> {
     match b.mind {
-        .Lingcod(_) => .Some(.LingcodSwab)
-        .Cabezon(_) => .Some(.CabezonSwab)
-        .Sealion(_) => .Some(.SealionSwab)
+        .Lingcod(_) => [.LingcodSwab]
+        .Cabezon(_) => [.CabezonSwab]
+        .Sealion(_) => [.SealionSwab]
+        .Octopus(_) => [.ShudderRecording, .BrokenSensor]
     }
 }
 
@@ -70,8 +77,16 @@ fn Beast.reward(b: Beast) -> Option<Power> {
         .Lingcod(_) => .None
         .Cabezon(_) => .None
         .Sealion(_) => .None
+        .Octopus(_) => .Some(.Octopus)
     }
 }
+
+/// Whether a new evening waits for it to be calm. The octopus is the hardest, and holds nobody up.
+fn Beast.awaited(b: Beast) -> bool { !(b.mind is .Octopus(_)) }
+
+/// How calm it is once the song it is on is finished, for one whose every song counts the same
+/// whoever plays it and however well.
+fn Beast.verse_ends(b: Beast) -> Option<f64> { if b.mind is .Octopus(o) { .Some((o.verse + 1).to_f64() / 3.0) } else { .None } }
 
 /// Whether it could get at a diver at `at`. One that does not go for singers hears them anywhere.
 fn Beast.threatens(b: Beast, at: P3) -> bool {
@@ -79,6 +94,7 @@ fn Beast.threatens(b: Beast, at: P3) -> bool {
         .Lingcod(_) => at.y < b.home.y + RISES + 1.0 && at.dist(b.home) < ROAMS
         .Cabezon(_) => true
         .Sealion(_) => true
+        .Octopus(_) => at.dist(b.body.at) < ARMS
     }
 }
 
@@ -88,8 +104,12 @@ pub fn Beast.busy(b: Beast) -> bool {
         .Lingcod(doing) => doing.busy()
         .Cabezon(c) => c.busy()
         .Sealion(doing) => doing.busy()
+        .Octopus(o) => o.busy()
     }
 }
+
+/// Whether the key plays to it even with a find nearer. The octopus sings at its door, among what it has gathered.
+fn Beast.comes_first(b: Beast) -> bool { b.mind is .Octopus(o) && o.awake() }
 
 /// Whether it blends into the reef, so that no diver has found it yet. The key and the plate pass over it.
 pub fn Beast.hidden(b: Beast) -> bool {
@@ -97,6 +117,7 @@ pub fn Beast.hidden(b: Beast) -> bool {
         .Lingcod(_) => false
         .Cabezon(c) => c.hidden()
         .Sealion(_) => false
+        .Octopus(o) => o.hidden()
     }
 }
 
@@ -106,12 +127,16 @@ fn Beast.find(mut b: Beast) {
         .Lingcod(doing) => .Lingcod(doing)
         .Cabezon(c) => .Cabezon(c.found())
         .Sealion(doing) => .Sealion(doing)
+        .Octopus(o) => .Octopus(o.found())
     }
 }
 
 /// Whether a harpoon turns its strike aside. An animal that never goes after anyone is busy only
 /// because it is sick.
-fn Beast.turns(b: Beast) -> bool { b.nature().notice > 0.0 && !(b.mind is .Cabezon(c) && c.burst) }
+fn Beast.turns(b: Beast) -> bool { b.nature().notice > 0.0 && !(b.mind is .Cabezon(c) && c.burst) && !(b.mind is .Octopus(o) && !o.reaching()) }
+
+/// How many notes of its song a ping brings back. After its first verse the octopus is on its guard, and gives none away.
+fn Beast.echoes(b: Beast) -> u64 { if b.mind is .Octopus(o) && o.verse > 0 { 0 } else { ECHO } }
 
 /// Drops what it is doing and turns for home.
 fn Beast.break_off(mut b: Beast) {
@@ -119,6 +144,7 @@ fn Beast.break_off(mut b: Beast) {
         .Lingcod(_) => .Lingcod(.Recover { left: 0.9 })
         .Cabezon(c) => .Cabezon(c.broken_off())
         .Sealion(doing) => .Sealion(doing.held_off())
+        .Octopus(o) => .Octopus(o.let_go())
     }
 }
 
@@ -128,6 +154,7 @@ fn Dive.think(mut d: Dive, mut b: Beast, reef: Reef, prey: Option<P3>, dt: f64) 
         .Lingcod(doing) => d.lingcod_step(mut b, doing, reef, prey, dt)
         .Cabezon(c) => d.cabezon_step(mut b, c, reef, prey, dt)
         .Sealion(doing) => d.sealion_step(mut b, doing, dt)
+        .Octopus(o) => d.octopus_step(mut b, o, reef, dt)
     }
 }
 
@@ -146,6 +173,10 @@ fn Mind.write(m: Mind, mut p: Pen) {
             p.byte(2)
             doing.write(mut p)
         }
+        .Octopus(o) => {
+            p.byte(3)
+            o.write(mut p)
+        }
     }
 }
 
@@ -155,6 +186,7 @@ fn read_mind(mut r: std.bytes.Reader, at: P3) -> Option<Mind> {
         0 => .Some(.Lingcod(read_lingcod(mut r, at)?))
         1 => .Some(.Cabezon(read_cabezon(mut r, at)?))
         2 => .Some(.Sealion(read_sealion(mut r)?))
+        3 => .Some(.Octopus(read_octopus(mut r)?))
         _ => .None
     }
 }

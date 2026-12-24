@@ -1,0 +1,342 @@
+/// What divers can rely on when they meet the octopus, and when they would sooner not.
+namespace rules
+
+const OCTO: u64 = 3
+
+fn Dive.octo(d: Dive) -> Octopus { match d.beasts[OCTO].mind { .Octopus(o) => o, _ => Octopus {} } }
+
+/// A dive with every animal but the octopus calm and the Surge Gate's valve open. Diver 0, with `kit`,
+/// is past the gate, and diver 1 beside them if `two`.
+fn in_the_ruins(reef: Reef, kit: Option<Kit>, two: bool) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    for i in 0u64..(if two { 2u64 } else { 1 }) {
+        d.join(reef, i)
+        d.divers[i].body.at = uv(-76.0, 12.0 + i.to_f64()).at_height(-4.0)
+    }
+    d.divers[0].kit = kit
+    for i in 0..OCTO { d.beasts[i].calm = true }
+    d.gate.open = 1.0
+    d
+}
+
+/// The keys to swim to `to`.
+fn Dive.bound_for(d: Dive, i: u64, to: P3) -> Stroke {
+    let way = to.less(d.divers[i].body.at)
+    let far = std.f64.max(1.0, hyp2(way.x, way.z))
+    Stroke { x: way.x / far, y: std.f64.clamp(way.y, -1.0, 1.0), z: way.z / far }
+}
+
+/// Swims diver 0 to each of `way` in turn, `deep` metres down or as near the floor as they can. Returns
+/// whether they came to the end of it before the octopus was roused.
+fn Dive.swims(mut d: Dive, reef: Reef, way: [Uv], deep: f64) -> bool {
+    for to in way {
+        let steps: u64 = 0
+        while hyp2(to.at_height(0.0).x - d.divers[0].body.at.x, to.at_height(0.0).z - d.divers[0].body.at.z) > 1.0 {
+            d.divers[0].air = AIR_MAX
+            d.step_alone(reef, 0, d.bound_for(0, to.at_height(-deep)))
+            steps += 1
+            if d.octo().awake() || steps > 900 { return false }
+        }
+    }
+    true
+}
+
+fn way_out() -> Vec<Uv> { [r for r in route() if r.u < -70.0] }
+fn way_back() -> Vec<Uv> {
+    let out = way_out()
+    [out[out.len() - 1 - i] for i in 0..out.len()]
+}
+
+/// Climbs out at the line diver 0 is at.
+fn Dive.leave_water(mut d: Dive, reef: Reef) {
+    d.divers[0].body.at.y = -0.8
+    d.step_alone(reef, 0, Stroke { beat: .Short })
+}
+
+test "a diver swims from the gate to the exit and back past the den at any depth without rousing the octopus" {
+    let reef = Reef.cannery_row()
+    for kit in Kit.values() {
+        for deep in [1.0f64, 4.0, 7.0, 12.0] {
+            let d = in_the_ruins(reef, .Some(kit), false)
+            // A ping finds it, and rouses it no more than swimming by.
+            assert d.swims(reef, [uv(-92.0, 0.0)], deep)
+            d.divers[0].stroke = Stroke { act: true }
+            if d.kit_answers(0) { d.step_alone(reef, 0, Stroke { act: true }) }
+            assert d.swims(reef, way_out(), deep)
+            assert d.swims(reef, way_back(), deep)
+        }
+    }
+}
+
+test "what lies in the ruins can be bagged without rousing the octopus" {
+    let reef = Reef.cannery_row()
+    for s in spots() {
+        if s.at.u > -70.0 { continue }
+        let d = in_the_ruins(reef, .None, false)
+        d.divers[0].body.at = reef.floor_at(s.at).plus(P3 { x: 0.0, y: 1.0, z: 0.0 })
+        for _i in 0..60 { d.step_alone(reef, 0, Stroke { act: true }) }
+        assert d.bag(0).len() == 1
+        assert !d.octo().awake()
+    }
+}
+
+test "divers who lose to the octopus can still go and change kit, with the other animals calm and the valve open" {
+    let reef = Reef.cannery_row()
+    for line in [1u64, 2] {
+        let d = in_the_ruins(reef, .Some(.Harpoon), false)
+        d.line = line
+        d.divers[0].kept = true
+        d.divers[0].body.at = d.beasts[OCTO].home.plus(P3 { x: 1.0, y: 1.0, z: 0.0 })
+        for _i in 0..90 { d.step_alone(reef, 0, Stroke {}) }
+        assert d.octo().awake()
+        d.divers[0].air = 0.0
+        for _i in 0..150 { d.step_alone(reef, 0, Stroke {}) }
+        assert d.divers[0].swimming()
+        assert !d.octo().awake()
+        let way: Vec<Uv> = [r for r in route() if r.u < (if line == 1 { 25.0 } else { -110.0 })]
+        assert d.swims(reef, way, 3.0)
+        d.leave_water(reef)
+        d.choose(reef, 0, .Kit { kit: .Medic })
+        assert d.divers[0].carries(.Medic)
+        for i in 0..OCTO { assert d.beasts[i].calm }
+        assert d.gate.open == 1.0
+    }
+}
+
+test "climbing out at the exit while the octopus is sick ends nothing" {
+    let reef = Reef.cannery_row()
+    let d = in_the_ruins(reef, .Some(.Harpoon), false)
+    assert d.swims(reef, way_out(), 3.0)
+    d.leave_water(reef)
+    assert d.divers[0].aboard
+    for _i in 0..300 {
+        d.step_alone(reef, 0, Stroke {})
+        for e in d.events { assert !(e is .Evening) }
+    }
+    for i in 0..d.beasts.len() { assert d.beasts[i].calm == (i != OCTO) }
+    assert d.gate.open == 1.0
+    d.step_alone(reef, 0, Stroke { beat: .Short })
+    assert d.divers[0].swimming()
+    assert d.swims(reef, way_back(), 3.0)
+}
+
+test "a new evening does not wait for the octopus, and brings it back sick" {
+    let reef = Reef.cannery_row()
+    for calm in [false, true] {
+        let d = in_the_ruins(reef, .None, false)
+        d.beasts[OCTO].calm = calm
+        d.divers[0].aboard = true
+        d.choose(reef, 0, .Evening)
+        assert !d.beasts[0].calm
+        assert !d.beasts[OCTO].calm
+    }
+}
+
+/// Diver 0 rouses the octopus and stays by it, out of its arms' way, and never out of air.
+fn roused(reef: Reef, kit: Option<Kit>, two: bool) -> Dive {
+    let d = in_the_ruins(reef, kit, two)
+    d.divers[0].body.at = d.beasts[OCTO].home.plus(P3 { x: 1.5, y: 1.0, z: 0.0 })
+    d.step_alone(reef, 0, Stroke {})
+    d
+}
+
+/// One step with the divers beside the octopus wherever it goes, `i` pressing `beat`.
+fn Dive.stay_by(mut d: Dive, reef: Reef, i: u64, beat: Beat) {
+    for k in 0u64..2 {
+        if !d.divers[k].here { continue }
+        d.divers[k].air = AIR_MAX
+        d.divers[k].body.at = d.beasts[OCTO].body.at.plus(P3 { x: 1.5 + k.to_f64(), y: 1.0, z: 0.0 })
+        d.divers[k].stroke = Stroke { beat: if k == i { beat } else { .Rest }, act: k == i && beat != .Rest }
+    }
+    d.fight(reef, DT)
+}
+
+/// Sings to the octopus until it is calm, pressing the key at everything it answers. Returns how many
+/// notes it took and how many whole songs, and the calm it had after each.
+fn Dive.sing(mut d: Dive, reef: Reef) -> (u64, Vec<f64>) {
+    let notes: u64 = 0
+    let songs: Vec<f64> = []
+    for step in 0..9000 {
+        let b = d.beasts[OCTO]
+        if b.calm { break }
+        let i: u64 = if d.divers[1].here { notes % 2 } else { 0 }
+        d.stay_by(reef, i, if step % 12 != 0 { .Rest } else { b.notes()[b.song.answered].beat })
+        for e in d.events {
+            if e is .Played { right, .. } { if right { notes += 1 } }
+            if e is .Sung { .. } { songs.push(d.beasts[OCTO].meter) }
+        }
+    }
+    (notes, songs)
+}
+
+test "the octopus hears its song three times through whatever kits its divers carry" {
+    let reef = Reef.cannery_row()
+    let kits: [Option<Kit>; 4] = [.None, .Some(.Harpoon), .Some(.Sonar), .Some(.Medic)]
+    for kit in kits {
+        for two in [false, true] {
+            let d = roused(reef, kit, two)
+            let (notes, songs) = d.sing(reef)
+            assert d.beasts[OCTO].calm
+            assert songs.len() == 3
+            assert songs[0] < 0.4 && songs[1] < 0.7
+            // A ping brings back the first two notes, in the first verse only.
+            assert notes >= 16
+        }
+    }
+}
+
+/// Runs until an arm is on its way.
+fn Dive.await_arm(mut d: Dive, reef: Reef) {
+    for _i in 0..900 {
+        if d.octo().reaching() { return }
+        d.stay_by(reef, 0, .Rest)
+    }
+}
+
+/// Diver 0 swims `right` across the screen while the arm comes. Returns whether it caught them.
+fn Dive.caught(mut d: Dive, reef: Reef, right: f64) -> bool {
+    while d.octo().reaching() { d.step_alone(reef, 0, Stroke { x: right * SQRT1_2, z: -right * SQRT1_2 }) }
+    d.in_arms(0)
+}
+
+test "an arm takes hold of a diver who stays and misses one who swims aside" {
+    let reef = Reef.cannery_row()
+    let stays = roused(reef, .None, false)
+    stays.await_arm(reef)
+    let air = stays.divers[0].air
+    assert stays.caught(reef, 0.0)
+    assert stays.divers[0].air < air - CATCH_AIR
+    let goes = roused(reef, .None, false)
+    goes.await_arm(reef)
+    for _i in 0..8 { goes.step_alone(reef, 0, Stroke {}) }
+    assert !goes.caught(reef, 1.0)
+}
+
+/// Seconds diver 0 is held once caught, with diver `by` playing right notes or nobody.
+fn held_for(reef: Reef, by: Option<u64>) -> f64 {
+    let d = roused(reef, .None, true)
+    d.divers[1].body.at = d.divers[0].body.at.plus(P3 { x: 0.0, y: 2.0, z: 0.0 })
+    while !d.in_arms(0) { d.stay_by(reef, 0, .Rest) }
+    let steps: u64 = 0
+    while d.in_arms(0) && steps < 600 {
+        let b = d.beasts[OCTO]
+        d.stay_by(reef, by ?? 0, if by.is_some() && steps % 15 == 0 { b.notes()[b.song.answered].beat } else { .Rest })
+        steps += 1
+    }
+    steps.to_f64() * DT
+}
+
+test "right notes free a diver from its arm, their buddy's soonest, and it tires if nobody plays" {
+    let reef = Reef.cannery_row()
+    let (nobody, own, buddys) = (held_for(reef, .None), held_for(reef, .Some(0u64)), held_for(reef, .Some(1u64)))
+    assert nobody < 6.0
+    assert own < nobody / 2.0
+    assert buddys < own
+}
+
+test "once a diver misses a note its skin showed, the plate shows that note until somebody plays it" {
+    let reef = Reef.cannery_row()
+    let d = roused(reef, .None, false)
+    assert !d.octo().unwritten()
+    d.beasts[OCTO].mind = .Octopus(Octopus { mood: .Sit { rest: 9.0 }, verse: 1 })
+    d.stay_by(reef, 0, .Rest)
+    assert d.octo().unwritten()
+    let want = d.beasts[OCTO].notes()[0].beat
+    d.stay_by(reef, 0, if want == .Long { .Short } else { .Long })
+    for _i in 0..30 { d.stay_by(reef, 0, .Rest) }
+    assert !d.octo().unwritten()
+    d.stay_by(reef, 0, want)
+    d.stay_by(reef, 0, .Rest)
+    assert d.octo().unwritten()
+}
+
+test "a shudder is felt coming, no arm comes with it, and a note played in it is lost and never wrong" {
+    let reef = Reef.cannery_row()
+    for kit in [Kit.Harpoon, Kit.Medic] {
+        let d = roused(reef, .Some(kit), false)
+        d.beasts[OCTO].mind = .Octopus(Octopus { mood: .Sit { rest: 0.5 }, verse: 2, quake: SHAKES + WARNS + 0.05 })
+        let warned: f64 = 0.0
+        while !d.octo().shaking() {
+            d.stay_by(reef, 0, .Rest)
+            if d.octo().warning() > 0.0 { warned += DT }
+            assert !d.octo().reaching()
+        }
+        assert warned > 1.5
+        let shook: u64 = 0
+        while d.octo().shaking() {
+            shook += 1
+            d.stay_by(reef, 0, if shook % 8 == 1 { .Short } else { .Rest })
+            for e in d.events { assert !(e is .Played { .. }) && !(e is .Turned { .. }) }
+            assert shook < 90
+        }
+        assert d.beasts[OCTO].song.answered == 0
+    }
+}
+
+test "in the last verse it changes one note of its song, and never the first two" {
+    let reef = Reef.cannery_row()
+    for at in 0..8 {
+        let d = roused(reef, .None, false)
+        d.clock = at.to_f64() * 0.37
+        let songs: u64 = 0
+        for step in 0..6000 {
+            if d.octo().verse == 2 { break }
+            let b = d.beasts[OCTO]
+            d.stay_by(reef, 0, if step % 12 != 0 { .Rest } else { b.notes()[b.song.answered].beat })
+            for e in d.events { if e is .Sung { .. } { songs += 1 } }
+        }
+        assert songs == 2
+        let (now, was) = (d.beasts[OCTO].notes(), octopus_song())
+        let changed: Vec<u64> = [i for i in 0..was.len() if now[i].beat != was[i].beat]
+        assert changed.len() == 1
+        assert changed[0] >= 2
+    }
+}
+
+test "calmed, it lets go of everyone and leaves what it had and its reward" {
+    let reef = Reef.cannery_row()
+    let d = roused(reef, .None, true)
+    let _ = d.sing(reef)
+    d.stay_by(reef, 0, .Rest)
+    assert !d.in_arms(0) && !d.in_arms(1)
+    let left: Vec<Item> = []
+    let reaches: u64 = 0
+    for l in d.haul {
+        if l.from != .Some(OCTO) || l.lot != Lot.Lying { continue }
+        match l.thing {
+            .Find { item } => left.push(item)
+            .Gear { piece } => if piece.title is .Named { power: .Octopus } { reaches += 1 }
+        }
+    }
+    assert left.contains(.ShudderRecording) && left.contains(.BrokenSensor)
+    assert reaches == 1
+}
+
+test "it goes back to where it lay once every diver has left it" {
+    let reef = Reef.cannery_row()
+    let d = roused(reef, .None, false)
+    d.beasts[OCTO].mind = .Octopus(Octopus { mood: .Sit { rest: 3.0 }, verse: 1 })
+    d.divers[0].body.at = STATIONS[2].at.at_height(-3.0)
+    for _i in 0..240 { d.step_alone(reef, 0, Stroke {}) }
+    assert !d.octo().awake() && !d.octo().hidden()
+    assert d.octo().verse == 0
+    assert d.beasts[OCTO].body.at.dist(d.beasts[OCTO].home) < 0.1
+}
+
+test "a browser reads the octopus the server wrote, whatever it is doing" {
+    let reef = Reef.cannery_row()
+    let far = P3 { x: 1.5, y: -6.25, z: 3.0 }
+    for mood in [Mood.Hide, Mood.Doze, Mood.Sit { rest: 2.0 }, Mood.Creep { left: 0.5, whole: 1.5, again: true }, Mood.Pour { gone: 3.0 }] {
+        let d = in_the_ruins(reef, .None, true)
+        d.beasts[OCTO].mind = .Octopus(Octopus { mood, verse: 2, twist: 5, shown: true, quake: 2.5, arms: [.Sent { to: far }, .Round { grip: 0.5, at: far }] })
+        let seen = Dive.new(reef, Log.new())
+        assert seen.read(d.write(0, 0, false)).is_some()
+        let (a, b) = (d.octo(), seen.octo())
+        assert a.hidden() == b.hidden() && a.awake() == b.awake() && a.busy() == b.busy() && a.pouring() == b.pouring()
+        assert (a.reach() - b.reach()).abs() < 0.001 && (a.warning() - b.warning()).abs() < 0.001
+        assert b.verse == 2 && b.twist == 5 && b.shown
+        assert seen.in_arms(1) && !seen.in_arms(0)
+        let landed = if b.arms[0] is .Sent { to } { to.dist(far) < 0.001 } else { false }
+        assert landed
+    }
+}

@@ -307,7 +307,7 @@ fn place_in(q: rules.Question, i: u64) -> (f32, f32, f32, f32) {
         .Nitrate => (NITRATE_AT[i], 26.0, 2.0, 119.0)
         .Sickness => (55.0 + i.to_f32() * 110.0, 46.0, 9.0, 119.0)
         .Ammonite => (248.0, 32.0, 10.0, 73.0)
-        .Machine => (55.0, 52.0, 0.0, 120.0)
+        .Machine => (55.0 + i.to_f32() * 112.0, 52.0, 0.0, 120.0)
     }
 }
 
@@ -316,7 +316,7 @@ fn Hud.figure(mut h: Hud, f: Fig, q: rules.Question, g: Drawing) {
         .Nitrate => h.nitrate(f, g)
         .Sickness => h.sickness(f, g)
         .Ammonite => h.ammonite(f, g)
-        .Machine => h.machine_housing(f, g)
+        .Machine => h.machines(f, g)
     }
 }
 
@@ -450,17 +450,26 @@ fn Hud.band(mut h: Hud, f: Fig, from: f32, to: f32, ink: Ink) {
     h.fill(x, y, (to - from) * f.k, 10.0 * f.k, ink)
 }
 
-/// The housing off the drone: a banded drum with its lens dead, and the half of a maker's mark that is left.
-fn Hud.machine_housing(mut h: Hud, f: Fig, g: Drawing) {
+/// The housing off the drone, a banded drum with its lens dead, and the sensor the octopus had, a squat one
+/// with its cable torn off. Each has the same half of a maker's mark left on it.
+fn Hud.machines(mut h: Hud, f: Fig, g: Drawing) {
+    let brass = rank_ink(.Evidence)
+    if g.c.pins.contains(.BrokenSensor) {
+        let s = f.within(112.0, 0.0, 1.0, 0.0)
+        h.engrave(s, "M 6 44 Q 6 34 52 34 Q 98 34 98 44 L 98 82 Q 98 92 52 92 Q 6 92 6 82 L 6 44 Q 6 54 24 54 M 80 54 Q 98 54 98 44 M 98 74 Q 112 74 110 90 L 116 100", 3.0, brass, 1.0)
+        h.makers_mark(s)
+    } else { h.unknown(f, 167.0, 60.0, 42.0) }
     if !g.c.pins.contains(.DroneHousing) {
         h.unknown(f, 55.0, 60.0, 42.0)
         return
     }
-    let brass = rank_ink(.Evidence)
     h.engrave(f, "M 14 28 L 84 28 Q 100 60 84 92 L 14 92 Q -2 60 14 28 M 26 28 L 26 92 M 33 28 L 33 92 M 68 28 L 68 92 M 75 28 L 75 92", 3.0, brass, 1.0)
     h.ring(f, 90.0, 60.0, 13.0, 2.4, brass, false)
-    h.engrave(f, "M 42 72 L 60 72 L 60 50 L 42 50 L 42 72 M 46 66 L 46 56 L 51 62", 2.4, LINE_INK, 1.0)
+    h.makers_mark(f)
 }
+
+/// The plate both machines carry, its mark filed half away.
+fn Hud.makers_mark(mut h: Hud, f: Fig) { h.engrave(f, "M 42 72 L 60 72 L 60 50 L 42 50 L 42 72 M 46 66 L 46 56 L 51 62", 2.4, LINE_INK, 1.0) }
 
 /// Each question's panel: how wide it is, and how far to the next.
 const PANEL: f32 = 326.0
@@ -616,13 +625,13 @@ fn Hud.question(mut h: Hud, d: rules.Dive, me: u64, c: rules.Case, b: Pinboard, 
 fn Hud.strip(mut h: Hud, s: rules.Shelf, b: Pinboard, q: rules.Question, x: f32, y: f32) {
     let p = q.puzzle()
     let wide = COLUMNS * NEXT - (NEXT - PANEL)
-    let under = b.at == .Asked { question: q } || b.at == (.Pinned { item: p.needs[0] })
+    let under = b.at == .Asked { question: q } || p.needs.any({ item => b.at == (.Pinned { item }) })
     h.fill(x, y, wide, STRIP, if under { GOLD.fade(0.10) } else { PAPER.fade(0.035) })
     h.frame(x, y, wide, STRIP, if under { GOLD } else { RULE })
     h.figure(Fig { x: x + 12.0, y: y + 1.0, k: 0.33 }, q, Drawing { c: s.case.clone(), inked: 0.0, late: 0.0 })
-    let end = h.left(p.ask, x + 62.0, y + 27.0, Set { size: 21.0 })
-    if s.case.missing(q) == 0 { let _ = h.left(p.close, end + 24.0, y + 27.0, Set { size: 17.0, face: Face.Italic, ink: SOFT }) }
-    if s.case.pins.len() > 0 && s.case.pins[s.case.pins.len() - 1] == p.needs[0] && b.pinned_for < 0.45 { h.fill(x, y, wide, STRIP, GOLD.fade(0.35 * (1.0 - b.pinned_for / 0.45))) }
+    let end = h.left(p.ask, x + 98.0, y + 27.0, Set { size: 21.0 })
+    if s.case.missing(q) < p.needs.len() { let _ = h.left(p.close, end + 24.0, y + 27.0, Set { size: 17.0, face: Face.Italic, ink: SOFT }) }
+    if s.case.pins.len() > 0 && p.needs.contains(s.case.pins[s.case.pins.len() - 1]) && b.pinned_for < 0.45 { h.fill(x, y, wide, STRIP, GOLD.fade(0.35 * (1.0 - b.pinned_for / 0.45))) }
 }
 
 /// The board's page: the loose clues, what the one you look at says, the questions, and the keys.

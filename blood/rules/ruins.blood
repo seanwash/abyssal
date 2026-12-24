@@ -47,6 +47,7 @@ fn raise_ruins(g: Ground, mut out: Vec<Boulder>) {
             out.push(stand_in(at, t.r, 1.0))
         }
     }
+    for i in 0..=8 { out.push(stand_in(pipe_at(g, i.to_f64() / 8.0), PIPE_ROUND, 1.0)) }
     for w in WALLS {
         let n = (hyp2(w.b.u - w.a.u, w.b.v - w.a.v) / 0.7).ceil()
         for i in 0..=n.to_u64() {

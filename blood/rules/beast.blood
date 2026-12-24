@@ -16,6 +16,8 @@ const DRAW: f64 = 2.0
     pub forgets: f64
     /// It lies out of the water, which then does not move it.
     pub ashore: bool = false
+    /// It pours itself through any gap, so nothing in the reef stops it and the water does not carry it.
+    pub boneless: bool = false
     /// Seconds it goes for a diver after each note they sing to it, however far from its home they
     /// are. One that follows singers hears only those it could get at.
     pub follows: f64 = 0.0
@@ -133,7 +135,7 @@ fn Dive.live(mut d: Dive, i: u64, reef: Reef, dt: f64) {
         .None => .None
     }
     d.think(mut b, reef, prey, dt)
-    if !b.nature().ashore { drift(reef, mut b.body, b.nature().hull, dt) }
+    if !b.nature().ashore && !b.nature().boneless { drift(reef, mut b.body, b.nature().hull, dt) }
     d.beasts[i] = b
 }
 
@@ -219,7 +221,10 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
         b.back_off(2.6)
         d.events.push(Event.Sung { beast: i, by })
     }
-    b.meter = std.f64.min(1.0, b.meter + calm)
+    b.meter = match b.verse_ends() {
+        .Some(end) => std.f64.max(b.meter, if at + 1 == notes.len() { end } else { std.f64.min(end, b.meter + calm) })
+        .None => std.f64.min(1.0, b.meter + calm)
+    }
     let done = b.meter >= 0.9999
     if done { b.meter = 1.0 }
     d.beasts[i] = b

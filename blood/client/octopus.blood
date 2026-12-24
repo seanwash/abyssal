@@ -1,0 +1,321 @@
+/// The giant Pacific octopus's body: a loose sac of a mantle behind two high eyes, and eight arms that
+/// lie over whatever is under them. It lists to one side and rights itself too far, over and over,
+/// until it is calmed. Its skin says what it wants to hear: a pale spot for a tap, a red band for a hold.
+namespace client
+
+const ARM_COUNT: u64 = 8
+const JOINTS: u64 = 15
+/// How long an arm is at rest.
+const LIMB: f32 = 2.3
+/// The mantle from between the eyes back to its tip: how far back and up, and half its width and height.
+const MANTLE: [[f32; 4]; 8] = [
+    [0.34, 0.16, 0.13, 0.12], [0.22, 0.26, 0.25, 0.22], [0.06, 0.34, 0.28, 0.27], [-0.14, 0.44, 0.36, 0.35],
+    [-0.38, 0.54, 0.43, 0.41], [-0.62, 0.60, 0.42, 0.39], [-0.84, 0.60, 0.30, 0.27], [-0.98, 0.57, 0.08, 0.07],
+]
+const GRIT: u64 = 60
+
+pub struct Cephalopod {
+    body: Frame
+    clock: f32
+    breath: f32
+    /// How far its skin has taken on the reef's paint, how drawn out it is to pass through a gap, and how
+    /// strongly each sign stands on its skin, all 0 to 1.
+    hide: f32
+    drawn: f32
+    spot: f32
+    band: f32
+    /// How it blanches as it feels a shudder coming, and how hard one shakes it.
+    pale: f32
+    shake: f32
+    calm: f32
+    flare: f32
+    unseen: bool
+    /// Each arm from its root to its tip.
+    arms: [[math.Vec3; 15]; 8]
+}
+
+pub fn Cephalopod.new(b: rules.Beast) -> Cephalopod {
+    let at = to_v3(b.body.at)
+    Cephalopod {
+        body: Frame.new(at, b.body.yaw.to_f32(), 0.0, 0.0), clock: 0.0, breath: 0.0, hide: 1.0, drawn: 0.0, spot: 0.0, band: 0.0, pale: 0.0, shake: 0.0
+        calm: if b.calm { 1.0 } else { 0.0 }, flare: 0.0, unseen: b.hidden(), arms: [[at; 15]; 8]
+    }
+}
+
+/// `at` laid on top of whatever is under it, an arm `thick` through.
+fn lain(reef: rules.Reef, at: math.Vec3, high: f32, thick: f32) -> math.Vec3 { v3(at.x, reef.surface_at(at.x.to_f64(), at.z.to_f64(), high.to_f64()).to_f32() + thick, at.z) }
+
+/// How thick an arm is the share `k` of the way to its tip.
+fn girth(k: f32) -> f32 { 0.125 * std.f32.pow(1.0 - k, 0.8) + 0.012 }
+
+/// Returns how far it is through its breathing.
+pub fn Cephalopod.step(mut c: Cephalopod, b: rules.Beast, o: rules.Octopus, at: math.Vec3, reef: rules.Reef, dt: f32) -> f32 {
+    c.clock += dt
+    let t = c.clock
+    c.unseen = o.hidden()
+    c.breath += dt * (if c.unseen { 1.0f32 } else if b.calm { 1.4 } else { 2.4 })
+    c.hide = near_to(c.hide, if c.unseen { 1.0 } else if !o.awake() && !b.calm { 0.85 } else { 0.0 }, 1.8, dt)
+    c.drawn = near_to(c.drawn, if o.pouring() { 1.0 } else { 0.0 }, 5.0, dt)
+    c.calm = near_to(c.calm, if b.calm { 1.0 } else { 0.0 }, 0.7, dt)
+    c.shake = near_to(c.shake, if o.shaking() { 1.0 } else { 0.0 }, 10.0, dt)
+    c.pale = near_to(c.pale, if o.shaking() { 1.0 } else { o.warning().to_f32() * (0.65 + 0.35 * std.f32.sin(t * 14.0)) }, 14.0, dt)
+    c.flare = near_to(c.flare, o.reach().to_f32(), 12.0, dt)
+    // In every verse but the first its skin alone shows the next note, so it holds still until that is played.
+    let notes = b.notes()
+    let long = notes[std.num.min(b.song.answered, notes.len() - 1)].beat == rules.Beat.Long
+    let shows = o.awake() && o.verse > 0 && !b.calm && !b.busy()
+    let beat = 0.80 + 0.20 * std.f32.sin(t * 5.0)
+    c.spot = near_to(c.spot, if shows && !long { beat } else { 0.0 }, 11.0, dt)
+    c.band = near_to(c.band, if shows && long { beat } else { 0.0 }, 11.0, dt)
+    // Sick, it tips slowly to one side and catches itself with a lurch.
+    let sway = t * 0.9
+    let lurch = std.f32.pow(std.f32.max(std.f32.sin(sway), 0.0), 6.0)
+    let sick = (1.0 - c.calm) * (if c.unseen { 0.15f32 } else { 1.0 })
+    let roll = sick * (0.34 * std.f32.sin(sway - 0.7) + 0.16 - 0.40 * lurch) + jerk(t * 27.0) * c.shake * 0.12
+    let yaw = b.body.yaw.to_f32() + sick * std.f32.sin(t * 0.53) * 0.22 + jerk(t * 21.0) * c.shake * 0.08
+    let veer = c.drawn * sick * std.f32.sin(t * 6.0) * 0.18
+    c.body = Frame.new(at.add(v3(veer, 0.0, -veer)), yaw, 0.0, roll)
+    for i in 0u64..ARM_COUNT {
+        // The front two are the ones it sends.
+        let turn = yaw + (if i == 0 { 0.32f32 } else if i == 1 { -0.32 } else { 0.42 + (i - 1).to_f32() * 0.78 })
+        let root = at.add(v3(std.f32.sin(turn) * 0.20, 0.06, std.f32.cos(turn) * 0.20))
+        if i < 2 && !(o.arms[i] is .Loose) { c.reach_out(i, root, o, reef) } else { c.lie(i, root, turn, reef) }
+    }
+    c.breath
+}
+
+/// Lays arm `i` out over the ground from `root`, curling at its tip. Pouring through a gap, it trails behind.
+fn Cephalopod.lie(mut c: Cephalopod, i: u64, root: math.Vec3, turn: f32, reef: rules.Reef) {
+    let t = c.clock
+    let n = i.to_f32()
+    let still: f32 = if c.unseen { 0.12 } else { 1.0 }
+    let spread = c.body.at.y + 0.9
+    let at = root
+    let step = LIMB * (0.82 + 0.18 * std.f32.sin(n * 2.4)) / (JOINTS - 1).to_f32()
+    let back = std.f32.atan2(-c.body.ahead.x, -c.body.ahead.z) + (n - 3.5) * 0.10
+    c.arms[i][0] = root
+    for k in 1u64..JOINTS {
+        let s = k.to_f32() / (JOINTS - 1).to_f32()
+        let curl: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let way = turn + (std.f32.sin(t * 0.7 * still + s * 3.0 + n * 1.7) * 0.40 + std.f32.sin(n * 3.1) * 0.3) * s + curl * s * s * s * 3.4
+        // Trailing arms all stream the one way.
+        let aside = turn_to(way, back + std.f32.sin(t * 7.0 + s * 4.0 + n) * 0.22 * s, c.drawn)
+        at = at.add(v3(std.f32.sin(aside) * step, 0.0, std.f32.cos(aside) * step))
+        let low = lain(reef, at, spread, girth(s) * 0.7)
+        // An arm bends over an edge and does not break at it.
+        let y = if c.drawn > 0.5 { root.y } else { std.f32.max(low.y, c.arms[i][k - 1].y - step * 0.9) }
+        let lifted = std.f32.max(std.f32.sin(t * 0.9 + n * 2.1), 0.0) * s * s * 0.10 * still * (1.0 - c.shake)
+        c.arms[i][k] = v3(at.x, y + lifted, at.z)
+    }
+}
+
+/// The heading `a` turned the share `k` of the way to `b`.
+fn turn_to(a: f32, b: f32, k: f32) -> f32 { a + rules.wrap_angle((b - a).to_f64()).to_f32() * k }
+
+/// Draws arm `i` out along the ground to where it is going, or round the diver it holds.
+fn Cephalopod.reach_out(mut c: Cephalopod, i: u64, root: math.Vec3, o: rules.Octopus, reef: rules.Reef) {
+    let t = c.clock
+    let (goal, gone, holds) = match o.arms[i] {
+        .Sent { to } => (to_v3(to), o.reach().to_f32(), false)
+        .Round { at, .. } => (to_v3(at), 1.0f32, true)
+        .Loose => (root, 0.0f32, false)
+    }
+    // It creeps, then snatches.
+    let far = 0.22 + 0.60 * std.f32.min(gone / 0.85, 1.0) + 0.18 * rise(0.85, 1.0, gone)
+    let across = goal.sub(root)
+    let level = v3(across.x, 0.0, across.z)
+    let side = level.cross(math.Vec3.Y).normalize_or_zero()
+    let coils: u64 = if holds { 7 } else { 0 }
+    let run = JOINTS - 1 - coils
+    for k in 0u64..=run {
+        let s = k.to_f32() / run.to_f32()
+        let weave = std.f32.sin(s * 7.0 - t * 5.0) * 0.22 * std.f32.sin(s * 3.1415927)
+        let at = root.add(level.scale(s * far)).add(side.scale(weave))
+        let low = lain(reef, at, root.y + 1.2, girth(s)).y
+        // The tip rears up toward the diver as it comes near.
+        let up = rise(if holds { 0.35 } else { 0.55 }, 1.0, s) * (if holds { 1.0f32 } else { rise(0.45, 1.0, gone) })
+        c.arms[i][k] = v3(at.x, std.f32.max(mix(low, goal.y, up), low), at.z)
+    }
+    for k in 0..coils {
+        let a = std.f32.atan2(-level.x, -level.z) + (k + 1).to_f32() * 1.15
+        c.arms[i][run + 1 + k] = goal.add(v3(std.f32.sin(a) * 0.40, k.to_f32() * 0.05 - 0.12, std.f32.cos(a) * 0.40))
+    }
+}
+
+/// A point on its mantle's skin: `back` of the way along it, `round` from its top.
+fn Cephalopod.mantle(c: Cephalopod, i: u64, swell: f32) -> Rib {
+    let thin = 1.0 - c.drawn * 0.45
+    let long = 1.0 + c.drawn * 0.35
+    let m = MANTLE[i]
+    let fill = if i > 2 { 1.0 + swell } else { 1.0 }
+    // Relaxed, the sac sinks down behind it.
+    let sag = (c.calm * 0.10 + c.drawn * 0.30) * std.f32.max(-m[0], 0.0)
+    rib(c.body.out(v3(0.0, (m[1] - sag) * thin, m[0] * long)), m[2] * thin * fill, m[3] * thin * fill)
+}
+
+pub fn Mesh.octopus(mut m: Mesh, c: Cephalopod, health: Health) {
+    // Its signs have to read from the far side of the plate, so they stand on a skin that hardly glows.
+    let signs = std.f32.max(c.spot, c.band)
+    let glow = if c.unseen { math.Vec3.ZERO } else { health.glow(0.0).scale(0.30 * (1.0 - signs * 0.75) * (1.0 - c.hide)).add(v3(0.9, 0.24, 0.05).scale(c.flare * 0.22)).add(v3(0.46, 0.36, 0.30).scale(c.band * 0.55)) }
+    let rest = rgb(0x9a4a30).lerp(rgb(0xa8623e), c.calm).lerp(rgb(0x6a5a40), c.hide * 0.8)
+    // The skin goes pale round a red band and dark round a pale spot.
+    let paint = rest.lerp(rgb(0xd9b39a), std.f32.max(c.band, c.pale * 0.85)).lerp(rgb(0x5a1c12), c.spot * 0.75)
+    let mottle = if c.hide > 0.02 { 1.0 + c.hide } else { 0.75 * (1.0 - signs) }
+    let hide = Skin { color: paint, glow, mottle }
+    let limb = Skin { color: paint.scale(0.88), glow: glow.scale(0.8), mottle }
+    let up = c.body.up
+    let swell = std.f32.sin(c.breath) * 0.07 + health.singing * 0.10
+    let ribs: Vec<Rib> = []
+    for i in 0u64..8 { ribs.push(c.mantle(i, swell)) }
+    m.tube(ribs, up, hide)
+    // The web its arms stand out from.
+    m.lump(c.body, v3(0.0, 0.02, 0.05), v3(0.42 - c.drawn * 0.18, 0.20, 0.42), hide)
+
+    for i in 0u64..ARM_COUNT {
+        let line: Vec<Rib> = []
+        for k in 0u64..JOINTS {
+            let r = girth(k.to_f32() / (JOINTS - 1).to_f32())
+            line.push(rib(c.arms[i][k], r, r * 0.85))
+        }
+        m.tube(line, math.Vec3.Y, limb)
+        // The arms it sends show their suckers as they come off the ground, and burn at the tip.
+        if c.flare < 0.05 || i > 1 { continue }
+        let hot = Skin { color: rgb(0xf0c8a8), glow: v3(1.0, 0.42, 0.14).scale(c.flare * 1.3) }
+        for k in 3u64..JOINTS {
+            let r = girth(k.to_f32() / (JOINTS - 1).to_f32())
+            m.lump(Frame { at: c.arms[i][k], ..c.body }, v3(0.0, r * 0.7, 0.0), v3(r * 0.6 + 0.012, r * 0.35 + 0.008, r * 0.6 + 0.012), hot)
+        }
+    }
+
+    if c.spot > 0.03 {
+        // One round spot over the top of the mantle, seen from anywhere above.
+        let mid = c.mantle(4, swell)
+        let grown = std.f32.min(c.spot * 1.3, 1.0)
+        m.lump(Frame { at: mid.at, ..c.body }, v3(0.0, mid.tall * 0.62, 0.0), v3(0.33 * grown, mid.tall * 0.52, 0.33 * grown), Skin { color: rgb(0xfff6e4), glow: v3(1.0, 0.94, 0.82).scale(1.15 * c.spot) })
+    }
+    if c.band > 0.03 {
+        // One band right round its middle, with pale skin well clear on both sides.
+        let (a, b, d) = (c.mantle(3, swell), c.mantle(4, swell), c.mantle(5, swell))
+        let ink = Skin { color: rgb(0x2c0a08), glow: v3(0.20, 0.035, 0.02).scale(c.band) }
+        let out = 1.0 + 0.07 * std.f32.min(c.band * 2.0, 1.0)
+        let from = b.at.lerp(a.at, 0.55)
+        let to = b.at.lerp(d.at, 0.45)
+        m.tube([
+            rib(from, mix(b.wide, a.wide, 0.75) * 0.9, mix(b.tall, a.tall, 0.75) * 0.9), rib(from.lerp(b.at, 0.12), mix(b.wide, a.wide, 0.66) * out, mix(b.tall, a.tall, 0.66) * out),
+            rib(b.at, b.wide * out, b.tall * out), rib(to.lerp(b.at, 0.12), mix(b.wide, d.wide, 0.66) * out, mix(b.tall, d.tall, 0.66) * out), rib(to, mix(b.wide, d.wide, 0.75) * 0.9, mix(b.tall, d.tall, 0.75) * 0.9),
+        ], up, ink)
+    }
+
+    // High eyes with a level bar for a pupil. A dark bar runs back from each while it is upset.
+    let glint = if c.unseen { std.f32.pow(std.f32.max(std.f32.sin(c.clock * 0.8), 0.0), 16.0) * 0.4 } else { 0.35 }
+    let bar = (1.0 - c.calm) * (if c.unseen { 0.0f32 } else { 1.0 })
+    for side in [-1.0f32, 1.0] {
+        let eye = Frame { at: c.body.out(v3(side * 0.19, 0.44, 0.17)), ..c.body }
+        m.lump(eye, v3(-side * 0.02, -0.05, 0.0), v3(0.085, 0.095, 0.10), hide)
+        m.lump(eye, v3(side * 0.045, 0.0, 0.01), v3(0.045, 0.058, 0.066), Skin { color: rgb(0xd8b060), glow: v3(0.9, 0.66, 0.26).scale(glint) })
+        m.lump(eye, v3(side * 0.078, 0.004, 0.01), v3(0.016, 0.016, 0.050), Skin.plain(0x040303))
+        if bar > 0.05 {
+            m.tube([
+                rib(eye.out(v3(side * 0.05, -0.02, 0.10)), 0.012, 0.03 * bar), rib(eye.out(v3(side * 0.085, -0.03, -0.06)), 0.012, 0.045 * bar), rib(eye.out(v3(side * 0.12, -0.02, -0.26)), 0.012, 0.035 * bar), rib(eye.out(v3(side * 0.15, 0.01, -0.42)), 0.006, 0.012 * bar),
+            ], up, Skin.plain(0x120706))
+        }
+    }
+    m.lump(c.body, v3(0.24, 0.20, 0.10), v3(0.07, 0.07, 0.12), hide)
+    m.fallen_grit(c)
+}
+
+/// Silt that comes down off the pier as a shudder nears, and thick as it passes.
+fn Mesh.fallen_grit(mut m: Mesh, c: Cephalopod) {
+    let much = std.f32.max(c.pale * 0.6, c.shake)
+    if much < 0.05 { return }
+    let rng = rules.Rng.new(191)
+    let skin = Skin { color: rgb(0xb7a888), glow: rgb(0xb7a888).scale(0.16) }
+    for _i in 0..(GRIT.to_f32() * much).to_u64() {
+        let (s, k) = std.f32.sin_cos(rng.next().to_f32() * 6.2831853)
+        let r = std.f32.sqrt(rng.next().to_f32()) * 5.5
+        let fall = (rng.next().to_f32() + c.clock * (0.35 + rng.next().to_f32() * 0.25)) % 1.0
+        let at = c.body.at.add(v3(s * r, 4.6 - fall * 5.0, k * r))
+        let size = 0.018 + rng.next().to_f32() * 0.022
+        m.tube([rib(at.sub(v3(size, 0.0, 0.0)), 0.001, 0.001), rib(at, size, size), rib(at.add(v3(size, 0.0, 0.0)), 0.001, 0.001)], math.Vec3.Y, skin)
+    }
+}
+
+/// How hard a shudder shakes the view of a diver at `at`, 0 to 1.
+pub fn shaken_by(d: rules.Dive, at: math.Vec3) -> f32 {
+    for b in d.beasts {
+        if b.mind is .Octopus(o) {
+            let near = 1.0 - rise(12.0, 24.0, to_v3(b.body.at).sub(at).length())
+            return near * (if o.shaking() { 1.0f32 } else { o.warning().to_f32() * 0.22 })
+        }
+    }
+    0.0
+}
+
+pub fn octopus_words(o: rules.Octopus) -> Words {
+    Words {
+        latin: "Enteroctopus dofleini", name: "Giant Pacific octopus"
+        found: "An octopus! It was lying there in the colours of the rock."
+        closer: "Swim closer to calm it"
+        calm: "It rests at its door, level at last, and watches you."
+        busy: "Wait until it settles"
+        sung: if o.verse == 1 { "Its song, whole. It pours itself into the pipe. Watch its skin now." } else { "Its song, whole. It makes for its door, and it knows the tune as well as you." }
+        calmed: "You calmed the octopus. It lets go, and gives up what it was holding."
+        calmed_by_buddy: "Your buddy calmed the octopus. It lets go, and gives up what it was holding."
+    }
+}
+
+/// What a diver by the octopus should do now, when that is not simply to play the note on the plate.
+fn octopus_act(d: rules.Dive, me: u64, o: rules.Octopus) -> Option<(str, bool)> {
+    if o.shaking() { return .Some(("The ruins shake. Nothing you play is heard until it passes", true)) }
+    if o.warning() > 0.0 { return .Some(("It feels a shudder coming: wait before your next note", true)) }
+    if d.in_arms(me) { return .Some((if o.unwritten() { "It has hold of you: play the note on its skin to get free" } else { "It has hold of you: play its song to get free" }, true)) }
+    if o.pouring() { return .Some((if o.verse == 1 { "It is in the pipe. Follow it" } else { "It is going back through the pipe to its door. Follow it" }, false)) }
+    if o.reaching() {
+        if d.target(me) is rules.Target.Calm { if kit_act(d, me) is .Some(act) { return .Some((act, true)) } }
+        return .Some((if o.arms[me] is .Sent { .. } { "An arm is coming: turn and swim aside" } else { "It is reaching for your buddy" }, true))
+    }
+    if o.awake() && o.unwritten() && d.target(me) is rules.Target.Calm { return .Some(("Watch its skin: tap [Space] for a pale spot, hold for a red band", false)) }
+    .None
+}
+
+/// Breath through a wide pipe: a puff for a tap, and a long hollow note for a hold.
+pub fn octopus_voice() -> Voice needs { Speaker } {
+    let short = Tape.new(0.55)
+    short.tone(0.0, 0.5, note(-12.0), note(-12.0), 0.30, 0.8, 0.0, Swell { attack: 0.012, hold: 0.09, fade: 11.0 })
+    short.tone(0.0, 0.4, note(0.0), note(0.0), 0.16, 0.4, 0.0, Swell { attack: 0.012, hold: 0.06, fade: 13.0 })
+    short.hiss(0.0, 0.14, 0.03, 0.30, 0.30, 0.6)
+    let long = Tape.new(1.4)
+    long.tone(0.0, 1.4, note(-12.0), note(-12.0), 0.26, 0.8, 0.010, Swell { attack: 0.10, hold: 0.80, fade: 7.0 })
+    long.tone(0.0, 1.4, note(0.0), note(0.0), 0.16, 0.5, 0.014, Swell { attack: 0.14, hold: 0.78, fade: 7.0 })
+    long.hiss(0.0, 1.1, 0.02, 0.16, 0.22, 0.6)
+    // An arm coming over shell and grit, faster and faster, and the snatch.
+    let whole = rules.CREEPS + rules.DAWDLES
+    let reach = Tape.new(whole + 0.3)
+    let when: f64 = 0.0
+    while when < whole - 0.1 {
+        let k = when / whole
+        reach.hiss(when, 0.09, 0.05, 0.5, 0.10 + 0.34 * k, 0.6)
+        reach.tone(when, 0.10, 190.0 + 260.0 * k, 120.0 + 200.0 * k, 0.05 + 0.12 * k, 0.8, 0.0, Swell { attack: 0.004, fade: 26.0 })
+        when += 0.22 - 0.14 * k
+    }
+    reach.hiss(whole - 0.12, 0.36, 0.05, 0.6, 0.6, 0.5)
+    // The shudder: a hammering felt more than heard, that swells from nothing as it comes.
+    let span = rules.WARNS + rules.SHAKES
+    let shudder = Tape.new(span + 0.6)
+    for i in 0..(span / 0.16).to_u64() {
+        let at = i.to_f64() * 0.16
+        let hard = if at < rules.WARNS { 0.05 + 0.20 * at / rules.WARNS } else { 0.50 }
+        shudder.tone(at, 0.22, 64.0, 38.0, hard, 1.1, 0.0, Swell { attack: 0.004, fade: 13.0 })
+        shudder.hiss(at, 0.10, 0.01, 0.10, hard * 0.8, 0.6)
+    }
+    shudder.tone(0.0, span + 0.5, 34.0, 41.0, 0.16, 1.4, 0.0, Swell { attack: rules.WARNS, hold: span, fade: 5.0 })
+    Voice {
+        hum_short: Speaker.load(short.s, false)
+        hum_long: Speaker.load(long.s, false)
+        winding: Speaker.load(reach.s, false)
+        lead: rules.DAWDLES
+        held: .Some((Speaker.load(shudder.s, false), span))
+        calmed: Speaker.load(whole_song(rules.octopus_song()), false)
+        carries: 22.0
+    }
+}

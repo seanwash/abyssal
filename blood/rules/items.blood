@@ -30,6 +30,8 @@ namespace rules
     SiltCore,
     WornBolt,
     DroneHousing,
+    ShudderRecording,
+    BrokenSensor,
 }
 
 pub struct Facts {
@@ -91,6 +93,8 @@ pub fn Item.facts(i: Item) -> Facts {
         .SiltCore => silt_clue()
         .WornBolt => bolt_clue()
         .DroneHousing => housing_clue()
+        .ShudderRecording => shudder_clue()
+        .BrokenSensor => sensor_clue()
     }
 }
 

@@ -94,6 +94,21 @@ fn housing_clue() -> Facts {
     }
 }
 
+/// What the calmed octopus leaves, for the same page. Low sound is known to harm its relatives. No
+/// published trial on this species turned up, so the note says so and draws nothing from it.
+fn shudder_clue() -> Facts {
+    Facts {
+        latin: "Hydrophone, 40 s", name: "Recording of the shudder", rank: .Sample
+        note: "A slow hammering, too low to hear well. In trials, sound this low scarred the balance organs of squid, cuttlefish and smaller octopuses. No published trial on a giant Pacific octopus turned up."
+    }
+}
+fn sensor_clue() -> Facts {
+    Facts {
+        latin: "Brass and steel, flooded", name: "Broken sensor, given up", rank: .Evidence
+        note: "The octopus had it in its arms and let it go. A housing for listening through the seabed, stamped with a maker’s mark someone filed half away."
+    }
+}
+
 /// The page's questions, in the order they stand on it. To add one, give it a line here and its
 /// puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
 @derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite, Machine }
@@ -154,7 +169,7 @@ pub fn Question.puzzle(q: Question) -> Puzzle {
         }
         .Machine => Puzzle {
             ask: "Whose machine was it?"
-            needs: [.DroneHousing]
+            needs: [.DroneHousing, .BrokenSensor]
             answers: []
             close: "The maker’s mark is filed half away. It will take more than this."
         }

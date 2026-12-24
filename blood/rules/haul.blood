@@ -56,7 +56,7 @@ fn Dive.lay_out(mut d: Dive, reef: Reef) {
         d.haul.push(Loot { thing: .Find { item: s.item }, lot: if d.log.done_with(s.item) { .Away } else { .Lying }, at, home: at })
     }
     for i in 0..d.beasts.len() {
-        if d.beasts[i].leaves() is .Some(item) { d.haul.push(Loot { thing: .Find { item }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(i) }) }
+        for item in d.beasts[i].leaves() { d.haul.push(Loot { thing: .Find { item }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(i) }) }
     }
     d.haul.push(Loot { thing: .Find { item: .DroneHousing }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(d.beasts.len()) })
     d.lay_gear(left)
@@ -73,11 +73,17 @@ fn Dive.leave_find(mut d: Dive, i: u64) {
         let yaw = d.beasts[i].body.yaw
         at = at.plus(P3 { x: std.f64.sin(yaw), y: 0.0, z: std.f64.cos(yaw) }.times(ROCK_EDGE))
     }
+    // Two finds lie side by side in front of what left them, clear of it.
+    let two = d.beasts[i].leaves().len() > 1
+    let aside: f64 = if two { -1.1 } else { 0.0 }
+    if two { at = at.plus(P3 { x: 1.3, y: 0.0, z: 1.3 }) }
     for k in 0..d.haul.len() {
         let l = d.haul[k]
         let .Find { item } = l.thing else { continue }
         if l.from != .Some(i) || l.lot != Lot.Away || d.log.done_with(item) { continue }
-        d.haul[k] = Loot { lot: .Lying, at, home: at, fall: -0.2, ..l }
+        let by = P3 { x: at.x + aside * 0.7, z: at.z - aside * 0.7, ..at }
+        d.haul[k] = Loot { lot: .Lying, at: by, home: by, fall: -0.2, ..l }
+        aside += 2.2
         d.events.push(Event.Left { find: k })
     }
 }

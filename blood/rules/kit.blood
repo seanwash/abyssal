@@ -123,7 +123,7 @@ fn Dive.ping(mut d: Dive, by: u64) {
         if b.calm || b.body.at.dist(at) > reach { continue }
         b.find()
         if gear.has(.Dolphin) && !b.busy() { b.meter = std.f64.max(b.meter, std.f64.min(MELON_MOST, b.meter + MELON)) }
-        let known = std.num.min(ECHO, b.notes().len() - 1)
+        let known = std.num.min(b.echoes(), b.notes().len() - 1)
         if b.song.answered >= known {
             d.beasts[i] = b
             continue
@@ -143,12 +143,13 @@ pub fn Dive.tended(d: Dive, b: Beast) -> bool {
     false
 }
 
-/// Whether diver `me` is a medic beside a buddy who needs some of their air. Sharing that has begun goes
+/// Whether diver `me` is a medic beside a buddy, or on the Surge Gate's line with one, who needs some of their air. Sharing that has begun goes
 /// on until they have as much as each other.
 fn Dive.can_share(d: Dive, me: u64) -> bool {
     let v = d.divers[me]
     let other = d.divers[1 - me]
-    if !v.carries(.Medic) || !other.swimming() || v.body.at.dist(other.body.at) >= v.buddy_reach() || v.air <= SHARE_KEEP { return false }
+    let near = v.body.at.dist(other.body.at) < v.buddy_reach() || d.on_line(me) || d.on_line(1 - me)
+    if !v.carries(.Medic) || !other.swimming() || !near || v.air <= SHARE_KEEP { return false }
     if v.giving { v.air > other.air } else { other.air < SHARE_BELOW && v.air > other.air + SHARE_GAP }
 }
 

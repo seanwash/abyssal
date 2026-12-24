@@ -86,8 +86,8 @@ pub fn Creature.new(b: rules.Beast) -> Creature needs { Gpu, Speaker } {
 }
 
 /// Moves its body to `at`, where it is drawn this frame.
-pub fn Creature.step(mut c: Creature, b: rules.Beast, at: math.Vec3, dt: f32) {
-    let beat = c.move_form(b, at, dt)
+pub fn Creature.step(mut c: Creature, b: rules.Beast, at: math.Vec3, reef: rules.Reef, dt: f32) {
+    let beat = c.move_form(b, at, reef, dt)
     c.health.step(b, beat, dt)
 }
 
