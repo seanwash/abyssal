@@ -1,0 +1,36 @@
+/// Fins: thin blades between a leading and a trailing edge, which a tube cannot sweep back.
+namespace client
+
+/// A fin through `edges`, each its leading and its trailing edge, from the root out to the tip. Its paint
+/// is laid out as how far across it, from -0.5 at the front to 0.5, which face, and metres out from the root.
+pub fn Mesh.fin(mut m: Mesh, edges: [(math.Vec3, math.Vec3)], thick: f32, skin: Skin) {
+    let front: Vec<Rib> = []
+    let rear: Vec<Rib> = []
+    for (a, b) in edges {
+        front.push(rib(a, 0.0, 0.0))
+        rear.push(rib(b, 0.0, 0.0))
+    }
+    let parts: u32 = if m.fine { 6 } else { 3 }
+    front = rounded(front, parts)
+    rear = rounded(rear, parts)
+    let n = front.len()
+    let first = m.count
+    let around: u32 = 10
+    let run: f32 = 0.0
+    for i in 0..n {
+        let (a, b) = (front[i].at, rear[i].at)
+        let mid = a.lerp(b, 0.5)
+        if i > 0 { run += mid.sub(front[i - 1].at.lerp(rear[i - 1].at, 0.5)).length() }
+        let (before, after) = (if i == 0 { 0 } else { i - 1 }, std.num.min(i + 1, n - 1))
+        let out = front[after].at.add(rear[after].at).sub(front[before].at.add(rear[before].at))
+        let chord = a.sub(b).scale(0.5)
+        let face = chord.cross(out).normalize_or_zero()
+        let way = chord.normalize_or_zero()
+        let deep = thick * (1.0 - 0.85 * i.to_f32() / (n - 1).to_f32())
+        for k in 0..=around {
+            let (s, c) = std.f32.sin_cos(k.to_f32() / around.to_f32() * 6.2831853)
+            m.corner(mid.add(chord.scale(c)).add(face.scale(s * deep)), face.scale(s).add(way.scale(c * c * c * 0.8)).normalize_or_zero(), skin, v3(-c * 0.5, s, run))
+        }
+    }
+    m.grid(first, n.to_u32(), around + 1)
+}
