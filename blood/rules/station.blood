@@ -130,7 +130,7 @@ pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
 
 /// What a new evening waits for: everyone out of the water, then every animal calm.
 pub fn Dive.evening_waits(d: Dive) -> Option<Refusal> {
-    for v in d.divers { if v.here && !v.aboard { return .Some(.InWater) } }
+    for i in 0u64..2 { if d.stays(i) && !d.divers[i].aboard { return .Some(.InWater) } }
     if d.all_calm() { .None } else { .Some(.StillSick) }
 }
 

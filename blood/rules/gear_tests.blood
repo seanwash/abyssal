@@ -192,6 +192,8 @@ test "a piece is on one diver at a time, one to a slot, and cannot be given away
     assert d.give_away(7).is_none()
     assert d.wear(1, 7) == .Some(Refusal.NoPiece)
     d.leave(0)
+    assert d.wear(1, 8) == .Some(Refusal.Worn)
+    d.hold(0, HOLD)
     assert d.wear(1, 8).is_none()
     assert d.build_of(1).has(.Killdeer) && !d.build_of(0).has(.Killdeer)
 }

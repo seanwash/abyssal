@@ -87,13 +87,26 @@ test "a diver at the station does not start again when their buddy runs out of a
     assert d.divers[1].swimming()
 }
 
-test "a leaving diver's unlogged finds go back to the reef" {
+test "a diver who drops out keeps their place, air, kit and finds, which go back once they are gone too long" {
     let reef = Reef.cannery_row()
     let d = evening(reef)
     let k = d.beside(1, .SeaLemon)
     d.hold_key(reef, [false, true], 0.6)
+    d.divers[1].air = 41.0
+    let was = d.divers[1]
     d.leave(1)
+    assert !d.divers[1].here && d.evening_waits() == .Some(Refusal.InWater)
+    d.hold_key(reef, [false, false], 1.0)
+    d.hold(1, HOLD - 1.0)
+    d.come_back(reef, 1)
+    assert d.divers[1].swimming() && d.divers[1].air == 41.0 && d.divers[1].kit == was.kit
+    assert d.divers[1].body.at.dist(was.body.at) < 0.001
+    assert d.haul[k].lot == Lot.Bagged { by: 1 }
+    d.leave(1)
+    d.hold(1, HOLD)
     assert d.haul[k].lot == Lot.Lying
+    d.come_back(reef, 1)
+    assert d.divers[1].swimming() && d.divers[1].body.at.dist(was.body.at) > 1.0
 }
 
 test "the ammonite comes loose only while both divers hold the key, and is found once" {

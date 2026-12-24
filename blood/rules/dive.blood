@@ -104,6 +104,8 @@ pub struct Dive {
     pub log: Log
     /// Who sits in each seat, as the log names them.
     who: [str; 2]
+    /// Seconds each seat is still kept for a diver who dropped out of it.
+    holds: [f64; 2]
     /// Seconds until everyone starts again, once all are down.
     pub wiped: f64
     /// Rolls gear. Seed it afresh for each dive, or every party finds the same.
@@ -127,6 +129,7 @@ pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
         fell: [0, 0]
         log: move log
         who: ["", ""]
+        holds: [0.0, 0.0]
         wiped: 0.0
         chance: Rng.new(1)
         shelters: []
@@ -150,7 +153,8 @@ pub fn Dive.seat(mut d: Dive, reef: Reef, i: u64, who: str) {
     // Gear is worn by name, so whoever comes last keeps it. Anyone else by that name is an old
     // connection not yet dropped, or another window of the same browser.
     let other = 1 - i
-    if d.divers[other].here && d.who[other] == who {
+    d.let_go(i)
+    if d.stays(other) && d.who[other] == who {
         d.who[other] = "$who-ii"
         d.divers[other].build = d.build_of(other)
     }
@@ -166,10 +170,38 @@ pub fn Dive.seat(mut d: Dive, reef: Reef, i: u64, who: str) {
     }
 }
 
-/// Diver `i` is gone, and what they had not logged goes back.
+/// How long a diver who drops out can come back to where they were, in seconds. A dive with nobody in it
+/// is kept as long.
+pub const HOLD: f64 = 900.0
+
+/// Diver `i` drops out of the dive. Where they were, their air, kit and bag are kept for `HOLD`.
 pub fn Dive.leave(mut d: Dive, i: u64) {
+    if !d.divers[i].here { return }
+    d.divers[i] = Diver { here: false, stroke: Stroke {}, held: false, spent: false, giving: false, ..d.divers[i] }
+    d.holds[i] = HOLD
+}
+
+/// Whether diver `i` is in the dive, or may still come back to it.
+pub fn Dive.stays(d: Dive, i: u64) -> bool { d.divers[i].here || d.holds[i] > 0.0 }
+
+/// Diver `i` goes on from where they dropped out, or starts again if that was not kept.
+pub fn Dive.come_back(mut d: Dive, reef: Reef, i: u64) {
+    if !d.stays(i) {
+        let who = d.who[i].clone()
+        d.seat(reef, i, who)
+    }
+    d.divers[i].here = true
+    d.holds[i] = 0.0
+}
+
+/// Another `dt` of keeping seat `i` for the diver who dropped out of it.
+pub fn Dive.hold(mut d: Dive, i: u64, dt: f64) { if d.holds[i] > dt { d.holds[i] -= dt } else { d.let_go(i) } }
+
+/// Stops keeping seat `i`, and what its diver had not logged goes back.
+fn Dive.let_go(mut d: Dive, i: u64) {
+    if d.holds[i] <= 0.0 { return }
+    d.holds[i] = 0.0
     d.give_back(i)
-    d.divers[i].here = false
 }
 
 /// Puts everyone who was in the water back in. Only the areas they ran out of air in are as they were
@@ -354,7 +386,7 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
     let out = d.divers[0].here && d.divers[0].down || d.divers[1].here && d.divers[1].down
     if out && !d.divers[0].swimming() && !d.divers[1].swimming() {
         d.wiped = WIPE_RESET
-        for i in 0u64..2 { d.give_back(i) }
+        for i in 0u64..2 { if d.divers[i].here { d.give_back(i) } }
         d.events.push(Event.Wiped)
     }
 }

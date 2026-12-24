@@ -9,13 +9,18 @@ const LONGEST_REQUEST: u64 = 16_384
 /// Steps a diver may have waiting. A browser that was held up catches up two at a time.
 const BACKLOG: u64 = 90
 const MOST_PARTIES: u64 = 64
+/// Steps without a word from a browser before its diver drops out of the dive until it speaks again:
+/// its line is dead, or its page is hidden.
+const SILENCE: u32 = 90
 
 /// A party's dive, for each seat the inputs waiting and the last one used, and what divers at the
 /// station have chosen since the last step, with their seats. `saved` is the
-/// version of its log last written to its file, and `told` the one each diver last heard.
-struct Party { id: u64, code: str, dive: rules.Dive, waiting: [Vec<rules.Input>; 2], choices: Vec<(u64, rules.Choice)>, used: [u32; 2], seated: [bool; 2], saved: u32, told: [u32; 2] }
+/// version of its log last written to its file, and `told` the one each diver last heard. `names` and
+/// `pages` say which diver and page hold each seat and `turns` which of its connections, counting up, and
+/// `silent` counts the steps since each was heard. `empty` is how many seconds nobody has been connected.
+struct Party { id: u64, code: str, dive: rules.Dive, waiting: [Vec<rules.Input>; 2], choices: Vec<(u64, rules.Choice)>, used: [u32; 2], seated: [bool; 2], saved: u32, told: [u32; 2], names: [str; 2], pages: [str; 2], turns: [u32; 2], silent: [u32; 2], empty: f64 }
 
-@derive(Copy) enum Role { Asking, Leaving, Diving { party: u64, seat: u64 } }
+@derive(Copy) enum Role { Asking, Leaving, Diving { party: u64, seat: u64, turn: u32 } }
 
 linear struct Caller { fd: std.os.Fd, heard: std.bytes.Bytes, saying: std.bytes.Bytes, said: u64, role: Role, gone: bool }
 
@@ -81,7 +86,7 @@ fn run(port: u16, folder: str, saves: str) needs { std.sys.Net, std.sys.Clock, s
         }
         for c in mut callers { c.send() }
         callers = part(move callers, mut parties)
-        parties.retain { p => p.seated[0] || p.seated[1] }
+        parties.retain { p => p.empty < rules.HOLD }
         std.sys.Clock.sleep(std.time.millis(if parties.len() > 0 { 2 } else { 15 }))
     }
     for c in move callers { c.close() }
@@ -95,8 +100,8 @@ fn part(move callers: Vec<Caller>, mut parties: Vec<Party>) -> Vec<Caller> needs
             staying.push(move c)
             continue
         }
-        if c.role is Role.Diving { party, seat } {
-            for p in mut parties { if p.id == party { p.leave(seat) } }
+        if c.role is Role.Diving { party, seat, turn } {
+            for p in mut parties { if p.id == party && p.turns[seat] == turn { p.leave(seat) } }
         }
         c.close()
     }
@@ -142,14 +147,33 @@ fn Party.save(mut p: Party, saves: str) needs { std.sys.Fs, std.sys.Stdio } {
     }
 }
 
-/// Seats a diver. Their steps count on from the dive's clock, so the swell moves both alike.
-fn Party.join(mut p: Party, reef: rules.Reef, seat: u64, who: str) {
+/// Whether seat `i` is taken, or kept for a diver who lost the line.
+fn Party.kept(p: Party, i: u64) -> bool { p.seated[i] || p.dive.stays(i) }
+
+/// The seat this page has or had, or else one this diver left. Another window of a browser that is
+/// still diving has its diver's name too, but not its page.
+fn Party.seat_of(p: Party, who: str, page: str) -> Option<u64> {
+    for i in 0u64..2 { if p.kept(i) && p.pages[i] == page { return .Some(i) } }
+    for i in 0u64..2 { if !p.seated[i] && p.kept(i) && p.names[i] == who { return .Some(i) } }
+    .None
+}
+
+/// Seats a diver, or puts one who lost the line back where they were. Their steps count on from the
+/// dive's clock, so the swell moves both alike.
+fn Party.join(mut p: Party, reef: rules.Reef, seat: u64, who: str, page: str) {
+    let back = p.seat_of(who, page) == .Some(seat)
+    p.names[seat] = who.clone()
+    p.pages[seat] = page.clone()
+    p.empty = 0.0
+    // A connection this page had before may not have closed yet. Its turn is over.
+    p.turns[seat] += 1
+    p.silent[seat] = 0
     p.seated[seat] = true
     p.used[seat] = std.f64.round(p.dive.clock / rules.DT).to_u32()
     p.waiting[seat].clear()
     // Who wears what changes with who is here, so the shelf goes to both.
     p.told = [0, 0]
-    p.dive.seat(reef, seat, who)
+    if back { p.dive.come_back(reef, seat) } else { p.dive.seat(reef, seat, who) }
 }
 
 fn Party.leave(mut p: Party, seat: u64) {
@@ -162,11 +186,24 @@ fn Party.leave(mut p: Party, seat: u64) {
 
 /// One step: each diver moves by the inputs they have sent, then the fight goes on.
 fn Party.step(mut p: Party, reef: rules.Reef) {
+    // Time stops while nobody is connected.
+    if !p.seated[0] && !p.seated[1] {
+        p.empty += rules.DT
+        return
+    }
     for i in 0u64..2 {
         // A diver whose browser is late keeps still, and a note already played is not played twice. A
         // key that was down stays down, so its next input does not look like a new press.
         p.dive.divers[i].stroke = rules.Stroke { act: p.seated[i] && p.dive.divers[i].stroke.act }
-        if !p.seated[i] { continue }
+        if !p.seated[i] {
+            p.dive.hold(i, rules.DT)
+            continue
+        }
+        p.silent[i] = if p.waiting[i].len() > 0 { 0 } else { p.silent[i] + 1 }
+        if p.silent[i] == 0 && !p.dive.divers[i].here { p.dive.come_back(reef, i) }
+        if p.silent[i] == SILENCE { p.dive.leave(i) }
+        // A hidden page keeps its place for as long as nobody else is waiting on it.
+        if p.silent[i] > SILENCE && p.dive.divers[1 - i].here { p.dive.hold(i, rules.DT) }
         let n: u64 = std.num.min(p.waiting[i].len(), if p.waiting[i].len() > 4 { 2 } else { 1 })
         for k in 0..n {
             // Only the last step's note is judged, so a note ends the tick.
@@ -182,7 +219,8 @@ fn Party.step(mut p: Party, reef: rules.Reef) {
         for k in n..p.waiting[i].len() { rest.push(p.waiting[i][k]) }
         p.waiting[i] = rest
     }
-    p.dive.fight(reef, rules.DT)
+    // With nobody in it the dive waits.
+    if p.dive.divers[0].here || p.dive.divers[1].here { p.dive.fight(reef, rules.DT) }
     for (seat, choice) in p.choices { p.dive.choose(reef, seat, choice) }
     p.choices.clear()
 }
@@ -205,48 +243,58 @@ fn Caller.hear(mut c: Caller, mut parties: Vec<Party>, pages: [Page], saves: str
     }
     match c.role {
         .Asking => c.answer(mut parties, pages, saves, reef)
-        .Diving { party, seat } => {
-            for p in mut parties { if p.id == party { c.take_inputs(mut p, seat) } }
+        .Diving { party, seat, turn } => {
+            for p in mut parties { if p.id == party && p.turns[seat] == turn { c.take_inputs(mut p, seat) } }
         }
         .Leaving => {}
     }
 }
 
+/// Hangs up on a diver, and logs why. One who leaves by themselves is not logged.
+fn Caller.drop(mut c: Caller, p: Party, seat: u64, why: str) needs { std.sys.Stdio } {
+    c.gone = true
+    log("Dropped seat $seat of party ${p.code}: $why")
+}
+
 /// Reads whole frames and queues the inputs and choices in them.
-fn Caller.take_inputs(mut c: Caller, mut p: Party, seat: u64) {
+fn Caller.take_inputs(mut c: Caller, mut p: Party, seat: u64) needs { std.sys.Stdio } {
     loop {
         match http.ws_decode_frame(c.heard.view_of(), 256) {
             .Incomplete => return
             .Frame { frame, consumed } => {
                 c.heard.consume(consumed)
-                if frame.opcode == http.WS_OPCODE_CLOSE || !frame.masked {
+                if frame.opcode == http.WS_OPCODE_CLOSE {
                     c.gone = true
+                    return
+                }
+                if !frame.masked {
+                    c.drop(p, seat, "a frame was not masked")
                     return
                 }
                 if frame.opcode == http.WS_OPCODE_PING { http.ws_encode_frame_into(mut c.saying, true, http.WS_OPCODE_PONG, frame.payload, .None) }
                 if frame.opcode != http.WS_OPCODE_BINARY { continue }
                 if rules.Choice.read(frame.payload) is .Some(choice) {
                     if p.choices.len() >= BACKLOG {
-                        c.gone = true
+                        c.drop(p, seat, "too many choices waiting")
                         return
                     }
                     p.choices.push((seat, choice))
                     continue
                 }
                 let .Some(input) = rules.Input.read(frame.payload) else {
-                    c.gone = true
+                    c.drop(p, seat, "a message made no sense")
                     return
                 }
                 // Steps only go forward, one at a time, so nobody can swim faster by sending more.
                 let last = if p.waiting[seat].len() > 0 { p.waiting[seat][p.waiting[seat].len() - 1].step } else { p.used[seat] }
                 if input.step != last + 1 || p.waiting[seat].len() >= BACKLOG {
-                    c.gone = true
+                    c.drop(p, seat, "step ${input.step} came after $last, with ${p.waiting[seat].len()} waiting")
                     return
                 }
                 p.waiting[seat].push(input)
             }
             _ => {
-                c.gone = true
+                c.drop(p, seat, "a frame made no sense")
                 return
             }
         }
@@ -281,11 +329,11 @@ fn Caller.answer(mut c: Caller, mut parties: Vec<Party>, pages: [Page], saves: s
     if path.starts_with("/dive/") {
         let seats = path[6..].clone()
         let names = seats.split("/")
-        if names.len() != 2 || !plain(names[0]) || !plain(names[1]) {
+        if names.len() != 3 || names.any({ n => !plain(n) }) {
             c.reply("400 Bad Request", "text/plain", "That is not a party.")
             return
         }
-        c.seat(names[0].clone(), names[1].clone(), header(request, "sec-websocket-key"), mut parties, saves, reef)
+        c.seat(names[0].clone(), names[1].clone(), names[2].clone(), header(request, "sec-websocket-key"), mut parties, saves, reef)
         return
     }
     for p in pages {
@@ -311,8 +359,9 @@ fn plain(name: str) -> bool {
     name.len() >= 4 && name.len() <= 36
 }
 
-/// Seats diver `who` in party `code`, starting its dive if nobody is there yet.
-fn Caller.seat(mut c: Caller, code: str, who: str, key: str, mut parties: Vec<Party>, saves: str, reef: rules.Reef) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+/// Seats diver `who` in party `code`, starting its dive if nobody is there yet. `page` is the page
+/// they call from, which gets the seat it had if it lost the line.
+fn Caller.seat(mut c: Caller, code: str, who: str, page: str, key: str, mut parties: Vec<Party>, saves: str, reef: rules.Reef) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     if key.len() != 24 {
         c.reply("400 Bad Request", "text/plain", "That is not a WebSocket.")
         return
@@ -325,8 +374,16 @@ fn Caller.seat(mut c: Caller, code: str, who: str, key: str, mut parties: Vec<Pa
     }
     if at == parties.len() {
         if at >= MOST_PARTIES {
-            c.reply("503 Service Unavailable", "text/plain", "Too many parties are diving.")
-            return
+            // The dive left longest makes way.
+            let left = 0u64
+            for k in 1..at { if parties[k].empty > parties[left].empty { left = k } }
+            if parties[left].empty == 0.0 {
+                c.reply("503 Service Unavailable", "text/plain", "Too many parties are diving.")
+                return
+            }
+            let id = parties[left].id
+            parties.retain { p => p.id != id }
+            at = parties.len()
         }
         let kept = try { Option.Some(open_log(saves, code)?) } catch {
             e => {
@@ -341,10 +398,11 @@ fn Caller.seat(mut c: Caller, code: str, who: str, key: str, mut parties: Vec<Pa
         let saved = l.version
         let dive = rules.Dive.new(reef, move l)
         dive.chance = rules.Rng.new(std.sys.Clock.wall().ns.to_u32())
-        parties.push(Party { id: next, code: code.clone(), dive: move dive, waiting: [[], []], choices: [], used: [0, 0], seated: [false, false], saved, told: [0, 0] })
+        parties.push(Party { id: next, code: code.clone(), dive: move dive, waiting: [[], []], choices: [], used: [0, 0], seated: [false, false], saved, told: [0, 0], names: ["", ""], pages: ["", ""], turns: [0, 0], silent: [0, 0], empty: 0.0 })
     }
-    let seat: u64 = if !parties[at].seated[0] { 0 } else { 1 }
-    if parties[at].seated[seat] {
+    let had = parties[at].seat_of(who, page)
+    let seat = had ?? (if !parties[at].kept(0) { 0u64 } else { 1 })
+    if had.is_none() && parties[at].kept(seat) {
         c.reply("409 Conflict", "text/plain", "Both divers are already down there.")
         return
     }
@@ -352,20 +410,24 @@ fn Caller.seat(mut c: Caller, code: str, who: str, key: str, mut parties: Vec<Pa
         c.reply("400 Bad Request", "text/plain", "That is not a WebSocket.")
         return
     }
-    parties[at].join(reef, seat, who)
-    c.role = Role.Diving { party: parties[at].id, seat }
+    parties[at].join(reef, seat, who, page)
+    c.role = Role.Diving { party: parties[at].id, seat, turn: parties[at].turns[seat] }
 }
 
 /// Tells a diver how the dive stands.
-fn Caller.tell(mut c: Caller, mut parties: Vec<Party>) {
-    if c.role is Role.Diving { party, seat } {
+fn Caller.tell(mut c: Caller, mut parties: Vec<Party>) needs { std.sys.Stdio } {
+    if c.role is Role.Diving { party, seat, turn } {
         for p in mut parties {
             if p.id != party { continue }
+            if p.turns[seat] != turn {
+                c.gone = true
+                return
+            }
             let news = p.told[seat] != p.dive.log.version
             p.told[seat] = p.dive.log.version
             http.ws_encode_frame_into(mut c.saying, true, http.WS_OPCODE_BINARY, p.dive.write(seat, p.used[seat], news), .None)
+            if c.saying.len() > TOO_FAR_BEHIND { c.drop(p, seat, "${c.saying.len()} bytes behind") }
         }
-        if c.saying.len() > TOO_FAR_BEHIND { c.gone = true }
     }
 }
 

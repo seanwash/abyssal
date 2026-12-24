@@ -492,7 +492,7 @@ fn Dive.wear(mut d: Dive, i: u64, id: u16) -> Option<Refusal> {
     let .Some(piece) = d.log.locker.find(id) else { return .Some(.NoPiece) }
     let who = d.who[i].clone()
     let on = d.log.locker.wearer(id)
-    if on is .Some(w) && w != who && d.divers[1 - i].here && w == d.who[1 - i] { return .Some(.Worn) }
+    if on is .Some(w) && w != who && d.stays(1 - i) && w == d.who[1 - i] { return .Some(.Worn) }
     d.log.locker.clear(piece, who)
     if on != .Some(who.clone()) { d.log.locker.worn.push(Worn { who, id }) }
     d.log.version += 1

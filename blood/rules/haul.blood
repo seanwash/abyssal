@@ -1,6 +1,6 @@
 /// Finds: where each lies, and whose bag it is in. Holding the action key on one bags it, and some
 /// take both divers at once, or a lone diver longer. A bag counts only once it is logged at a
-/// station. Until then, running out of air or leaving the dive sends what is in it back where it
+/// station. Until then, running out of air or leaving the dive for good sends what is in it back where it
 /// was found.
 namespace rules
 

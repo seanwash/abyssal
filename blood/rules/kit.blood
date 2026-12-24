@@ -42,7 +42,7 @@ fn Diver.buddy_reach(v: Diver) -> f64 { v.reach(if v.carries(.Medic) { MEDIC_REA
 fn Diver.revive_speed(v: Diver) -> f64 { (if v.carries(.Medic) { MEDIC_SPEED } else { 1.0 }) * (1.0 + v.build.share(.Medic)) }
 
 /// Whether diver `me`'s buddy carries `kit`.
-pub fn Dive.buddy_carries(d: Dive, me: u64, kit: Kit) -> bool { d.divers[1 - me].here && d.divers[1 - me].carries(kit) }
+pub fn Dive.buddy_carries(d: Dive, me: u64, kit: Kit) -> bool { d.stays(1 - me) && d.divers[1 - me].carries(kit) }
 
 /// Makes sure diver `i` has a kit their buddy does not. `back` says they were in this seat before, so
 /// they keep the one they had if it is still free.

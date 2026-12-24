@@ -150,6 +150,7 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Speaker } {
     defer { std.hot.box_put<Game>(game, move g) }
     let before = g.dive.divers[g.me]
     let fresh = !g.line.open
+    let found = g.line.lost
     let .Some(told) = g.dive.read(bytes) else { return }
     g.me = told.seat
     if told.shelf is .Some(s) { g.shelf = s.clone() }
@@ -157,7 +158,7 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Speaker } {
     if fresh {
         g.was[g.me] = g.dive.divers[g.me].body
         g.focus = to_v3(g.was[g.me].at)
-        if !g.dive.divers[g.me].aboard { g.hud.brief(g.dive.divers[g.me]) }
+        if found { g.hud.tell("The line is back.", PAPER, 3.0) } else if !g.dive.divers[g.me].aboard { g.hud.brief(g.dive.divers[g.me]) }
     } else {
         // The step before moves with the correction, so the drawn diver does not jump.
         let shift = g.dive.divers[g.me].body.at.less(before.body.at)
@@ -170,14 +171,16 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Speaker } {
 /// The server hung up, or never answered. You dive on alone from where you are.
 @export("abyssal_hung_up")
 pub fn hung_up(game: u64) {
-    std.hot.with_box_mut<Game, ()>(game, { mut g =>
-        if g.line.open {
-            g.dive.divers[1 - g.me].here = false
-            g.was = g.dive.bodies()
-            g.hud.tell("The line to the surface went quiet. You dive on alone.", ALARM, 4.0)
-        }
-        g.line.hang_up()
-    })
+    std.hot.with_box_mut<Game, ()>(game, { mut g => g.cut_off() })
+}
+
+fn Game.cut_off(mut g: Game) {
+    if g.line.open {
+        g.dive.divers[1 - g.me].here = false
+        g.was = g.dive.bodies()
+        g.hud.tell("The line to the surface went quiet. You dive on alone.", ALARM, 4.0)
+    }
+    g.line.hang_up()
 }
 
 /// Draws a frame `w` by `h` screen dots, `dot` of them to one of the page's pixels.
@@ -236,6 +239,10 @@ fn Game.choose(mut g: Game, choice: rules.Choice) needs { Speaker, Wire } {
 fn Game.simulate(mut g: Game, dt: f32) needs { Speaker, Wire } {
     g.take_keys()
     g.line.tend(dt.to_f64())
+    if g.line.dead() {
+        Wire.hang_up()
+        g.cut_off()
+    }
     g.taps.step(dt)
     g.play_keys()
     g.owed += dt.to_f64()

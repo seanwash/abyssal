@@ -41,6 +41,15 @@ const diver = () => {
   return localStorage.diver;
 };
 
+/**
+ * This page's own name, so the server knows it when it calls again after losing the line. A reload keeps
+ * it. A duplicated tab copies the storage but is another page, so it gets a new one.
+ */
+const reloaded =
+  performance.getEntriesByType("navigation")[0]?.type === "reload";
+const page = (reloaded && sessionStorage.page) || crypto.randomUUID();
+sessionStorage.page = page;
+
 const compile = (kind, source) => {
   const s = gl.createShader(kind);
   gl.shaderSource(s, source);
@@ -235,16 +244,31 @@ const imports = {
     it.start(0, from);
   },
   wire_call(p, n) {
-    const at = new URL(`dive/${text(p, n)}/${diver()}`, location.href);
+    const at = new URL(`dive/${text(p, n)}/${diver()}/${page}`, location.href);
     at.protocol = at.protocol.replace("http", "ws");
     at.search = "";
-    wire = new WebSocket(at);
-    wire.binaryType = "arraybuffer";
-    wire.addEventListener("message", ({ data }) => heard(new Uint8Array(data)));
-    wire.addEventListener("close", () => hungUp());
+    wire?.close();
+    const it = new WebSocket(at);
+    wire = it;
+    it.binaryType = "arraybuffer";
+    // A line already given up on has nothing more to say.
+    it.addEventListener("message", ({ data }) => {
+      if (wire === it) {
+        heard(new Uint8Array(data));
+      }
+    });
+    it.addEventListener("close", () => {
+      if (wire === it) {
+        hungUp();
+      }
+    });
+  },
+  wire_hang_up() {
+    wire?.close();
+    wire = undefined;
   },
   wire_send(p, n) {
-    if (wire.readyState === WebSocket.OPEN) {
+    if (wire?.readyState === WebSocket.OPEN) {
       wire.send(u8(p, n));
     }
   },
