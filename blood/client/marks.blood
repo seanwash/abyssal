@@ -1,0 +1,44 @@
+/// The three companies' marks. Each is a bar with one thing standing on its left half and another hanging
+/// under its right. Thole & Marrow's shares its left half with Scarrowby's and its right with Venmarrick's,
+/// so one half alone never says whose it is.
+namespace client
+
+@derive(Copy, Eq) pub enum Company { Thole, Scarrowby, Venmarrick }
+
+/// The left half's strokes, each from one end to the other: an upright pin on the bar, or a sextant. The
+/// bar runs from -1 to 1 along the middle, and up is positive.
+fn left_half(c: Company) -> Vec<((f32, f32), (f32, f32))> {
+    match c {
+        .Thole | .Scarrowby => [((-1.0, 0.0), (0.0, 0.0)), ((-0.5, 0.0), (-0.5, 0.8))]
+        .Venmarrick => [
+            ((-1.0, 0.0), (0.0, 0.0)), ((-0.5, 0.85), (-0.88, 0.24)), ((-0.5, 0.85), (-0.12, 0.24)), ((-0.5, 0.85), (-0.38, 0.12)),
+            ((-0.88, 0.24), (-0.70, 0.13)), ((-0.70, 0.13), (-0.5, 0.09)), ((-0.5, 0.09), (-0.30, 0.13)), ((-0.30, 0.13), (-0.12, 0.24)),
+        ]
+    }
+}
+
+/// The right half: three drill teeth under the bar, or a bucket.
+fn right_half(c: Company) -> Vec<((f32, f32), (f32, f32))> {
+    match c {
+        .Thole | .Venmarrick => {
+            let out: Vec<((f32, f32), (f32, f32))> = [((0.0, 0.0), (1.0, 0.0))]
+            for i in 0..3 {
+                let x = 0.05 + i.to_f32() * 0.3
+                out.push(((x, 0.0), (x + 0.15, -0.55)))
+                out.push(((x + 0.15, -0.55), (x + 0.3, 0.0)))
+            }
+            out
+        }
+        .Scarrowby => [((0.0, 0.0), (1.0, 0.0)), ((0.14, 0.0), (0.26, -0.62)), ((0.26, -0.62), (0.74, -0.62)), ((0.74, -0.62), (0.86, 0.0))]
+    }
+}
+
+/// A company's painted board, lying on its back with its mark uppermost.
+pub fn Mesh.sign(mut m: Mesh, f: Frame, c: Company, lit: f32) {
+    let board = match c { .Thole => 0x3c4a50u32, .Scarrowby => 0x7a3a2a, .Venmarrick => 0x2c4a6a }
+    m.block(Frame { at: f.out(v3(0.0, 0.06, 0.0)), ..f }, v3(0.36, 0.022, 0.25), Skin { mottle: 0.4, ..shiny(board, 0xa0c0c8, lit * 0.4) })
+    let paint = shiny(0xf0e8d0, 0xffe0a0, lit)
+    for half in [left_half(c), right_half(c)] {
+        for (a, b) in half { m.tube([rib(f.out(v3(a.0 * 0.27, 0.088, -a.1 * 0.22)), 0.014, 0.010), rib(f.out(v3(b.0 * 0.27, 0.088, -b.1 * 0.22)), 0.014, 0.010)], f.up, paint) }
+    }
+}

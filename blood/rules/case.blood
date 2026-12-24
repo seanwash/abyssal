@@ -119,6 +119,35 @@ fn kirby_clue() -> Facts {
     }
 }
 
+/// What a water sample was tested for: its nitrate in micromoles a litre, and its salt in tenths of a gram
+/// a kilo. Farm water adds nitrate and takes salt away. The docks are one part of it to nine of the bay.
+@derive(Copy) pub struct Reading { pub nitrate: u64, pub salt: u64 }
+pub const FARM_WATER: Reading = Reading { nitrate: 1000, salt: 50 }
+pub const DOCK_WATER: Reading = Reading { nitrate: 104, salt: 307 }
+pub const PIPE_WATER: Reading = Reading { nitrate: 1500, salt: 336 }
+pub const LINE_NEAR: Reading = Reading { nitrate: 12, salt: 336 }
+pub const LINE_FAR: Reading = Reading { nitrate: 34, salt: 336 }
+
+pub fn Reading.nitrate_words(r: Reading) -> str { if r.nitrate < 1000 { "${r.nitrate}" } else { "${r.nitrate / 1000},${r.nitrate % 1000 / 100}${r.nitrate % 100 / 10}${r.nitrate % 10}" } }
+pub fn Reading.salt_words(r: Reading) -> str { "${r.salt / 10}.${r.salt % 10}" }
+
+fn salt_clue(r: Reading, place: str, note: str) -> Facts {
+    Facts { latin: "Nitrate, ${r.nitrate_words()} μmol/L · salinity ${r.salt_words()}", name: "Water sample, $place", rank: .Sample, note: note.clone() }
+}
+fn farm_clue() -> Facts { salt_clue(FARM_WATER, "farm channel", "Taken up the Old Salinas Arm, where ditches drain the fields. Nearly fresh.") }
+fn docks_clue() -> Facts { salt_clue(DOCK_WATER, "the docks", "Taken among the pilings, where the farm channel’s water meets the bay’s.") }
+fn pipe_clue() -> Facts { salt_clue(PIPE_WATER, "under the jetty", "Taken at the mouth of the pipe, before it had time to mix.") }
+fn line_near_clue() -> Facts { salt_clue(LINE_NEAR, "Anchovy Line, near, again", "Taken again where the line leaves the kelp, and tested for salt this time.") }
+fn line_far_clue() -> Facts { salt_clue(LINE_FAR, "Anchovy Line, far, again", "Taken again at the last of the line before the dark, and tested for salt this time.") }
+
+/// The three companies' signs. A note says what a company does. Its mark is for the divers to see.
+fn sign_clue(name: str, does: str) -> Facts {
+    Facts { latin: "Painted board, weathered", name: "Sign, $name", rank: .Evidence, note: "It fell off the docks and lies face up in the mud. Under the mark it says: $does." }
+}
+fn thole_clue() -> Facts { sign_clue("Thole & Marrow", "minerals from the seabed") }
+fn scarrowby_clue() -> Facts { sign_clue("Scarrowby Dredging", "harbors and channels, kept deep") }
+fn venmarrick_clue() -> Facts { sign_clue("Venmarrick Survey", "seabed surveys and charts") }
+
 /// What the wrecked hammer leaves.
 fn plate_clue() -> Facts {
     Facts {

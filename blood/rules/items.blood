@@ -38,6 +38,14 @@ namespace rules
     RidgeCore,
     BatRaySwab,
     HeartbeatRecording,
+    NitrateFarm,
+    NitrateDocks,
+    NitratePipe,
+    SaltAnchovyNear,
+    SaltAnchovyFar,
+    SignThole,
+    SignScarrowby,
+    SignVenmarrick,
 }
 
 pub struct Facts {
@@ -110,6 +118,14 @@ pub fn Item.facts(i: Item) -> Facts {
         }
         .BatRaySwab => ray_clue()
         .HeartbeatRecording => heartbeat_clue()
+        .NitrateFarm => farm_clue()
+        .NitrateDocks => docks_clue()
+        .NitratePipe => pipe_clue()
+        .SaltAnchovyNear => line_near_clue()
+        .SaltAnchovyFar => line_far_clue()
+        .SignThole => thole_clue()
+        .SignScarrowby => scarrowby_clue()
+        .SignVenmarrick => venmarrick_clue()
     }
 }
 
@@ -120,7 +136,7 @@ pub fn Item.once(i: Item) -> bool {
 }
 
 /// The zone a find is from. Until that zone is open the shelf does not count it as missing.
-pub fn Item.zone(i: Item) -> Zone { match i { .NitrateKirby | .OlympiaOyster | .HammerPlate | .RidgeCore | .BatRaySwab | .HeartbeatRecording => .ElkhornSlough, _ => .CanneryRow } }
+pub fn Item.zone(i: Item) -> Zone { match i { .NitrateKirby | .OlympiaOyster | .HammerPlate | .RidgeCore | .BatRaySwab | .HeartbeatRecording | .NitrateFarm | .NitrateDocks | .NitratePipe | .SignThole | .SignScarrowby | .SignVenmarrick => .ElkhornSlough, _ => .CanneryRow } }
 
 /// Where a find lies on the reef.
 @derive(Copy) pub struct Spot { pub item: Item, pub at: Uv }
