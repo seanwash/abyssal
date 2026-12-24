@@ -130,16 +130,16 @@ fn Frame.turned(f: Frame, at: math.Vec3, yaw: f32, pitch: f32) -> Frame {
 }
 
 /// A frame whose spine bends: `swing` sends the hips to its left and `arch` up, below the shoulders.
-@derive(Copy) struct Stance { f: Frame, swing: f32 = 0.0, arch: f32 = 0.0 }
+@derive(Copy) struct Spine { f: Frame, swing: f32 = 0.0, arch: f32 = 0.0 }
 
-fn Stance.of(f: Frame) -> Stance { Stance { f } }
-fn Stance.bent(s: Stance, at: math.Vec3) -> math.Vec3 {
+fn Spine.of(f: Frame) -> Spine { Spine { f } }
+fn Spine.bent(s: Spine, at: math.Vec3) -> math.Vec3 {
     let t = std.f32.max(0.26 - at.z, 0.0)
     at.add(v3(s.swing * t * t, s.arch * t * t, 0.0))
 }
 
 /// How the trunk lies: the hips swing out of a turn and give a little to each kick.
-fn Pose.stance(p: Pose, f: Frame) -> Stance { Stance { f, swing: p.trail * 1.1, arch: 0.10 * p.tuck - 0.30 * p.limp + std.f32.sin(p.kick) * 0.03 * p.effort } }
+fn Pose.spine(p: Pose, f: Frame) -> Spine { Spine { f, swing: p.trail * 1.1, arch: 0.10 * p.tuck - 0.30 * p.limp + std.f32.sin(p.kick) * 0.03 * p.effort } }
 
 /// The head: its middle, with `ahead` the way the face looks. It leads a turn, and hangs when limp.
 fn Pose.head(p: Pose, f: Frame) -> Frame {
@@ -200,7 +200,7 @@ fn round(at: math.Vec3, r: f32) -> Ring { Ring { at, wide: r, high: r, low: r } 
 
 /// Draws a smooth skin over `rings`. Unlike a tube, its top may differ from its underside, it turns with
 /// its spine instead of twisting, and its normals follow its shape.
-fn Mesh.loft(mut m: Mesh, s: Stance, rings: [Ring], cut: Cut, skin: Skin) {
+fn Mesh.loft(mut m: Mesh, s: Spine, rings: [Ring], cut: Cut, skin: Skin) {
     let n = rings.len()
     let all: Vec<Ring> = []
     for i in 0..n - 1 {
@@ -304,7 +304,7 @@ pub fn Mesh.diver(mut m: Mesh, f: Frame, pose: Pose, v: rules.Diver, suit: u64, 
 }
 
 fn Mesh.trunk(mut m: Mesh, f: Frame, p: Pose, o: Outfit) {
-    let s = p.stance(f)
+    let s = p.spine(f)
     let breath = std.f32.sin(p.idle * 1.5) * 0.004
     let head = p.head(f)
     m.loft(s, [
@@ -331,7 +331,7 @@ fn tank(z: f32, r: f32) -> Ring { round(v3(0.0, 0.232, z), r) }
 
 /// The tank on its wing, the valve and first stage behind the head, and the hoses.
 fn Mesh.back_gear(mut m: Mesh, f: Frame, p: Pose, o: Outfit, medic: bool) {
-    let s = p.stance(f)
+    let s = p.spine(f)
     // The wing swells either side of the tank and is flat under it.
     for side in [1.0f32, -1.0] {
         m.loft(s, [
@@ -366,7 +366,7 @@ fn Mesh.back_gear(mut m: Mesh, f: Frame, p: Pose, o: Outfit, medic: bool) {
     m.loft(s, [round(spare.add(v3(0.0, 0.012, 0.0)), 0.010), round(spare, 0.034), round(spare.add(v3(0.0, -0.028, 0.0)), 0.030), round(spare.add(v3(0.0, -0.032, 0.0)), 0.004)], Cut { up: math.Vec3.Z, sides: 12, steps: 2 }, yellow)
 }
 
-fn Mesh.hose(mut m: Mesh, s: Stance, line: [math.Vec3], r: f32, skin: Skin) {
+fn Mesh.hose(mut m: Mesh, s: Spine, line: [math.Vec3], r: f32, skin: Skin) {
     let rings: Vec<Ring> = []
     for at in line { rings.push(round(at, r)) }
     m.loft(s, rings, Cut { up: math.Vec3.Y, sides: 8, steps: 5 }, skin)
@@ -379,7 +379,7 @@ fn second_stage(z: f32, r: f32) -> Ring { round(v3(0.0, -0.075, z), r) }
 
 /// The hood, mask and regulator. `h` is the head's own frame, with `ahead` the way the face looks.
 fn Mesh.masked_head(mut m: Mesh, h: Frame, o: Outfit) {
-    let s = Stance.of(h)
+    let s = Spine.of(h)
     let crown = Cut { up: math.Vec3.Z, square: 2.2, sides: 24 }
     m.loft(s, [
         level(-0.140, -0.020, 0.030, 0.03, 0.03), level(-0.128, -0.010, 0.060, 0.062, 0.058), level(-0.085, 0.0, 0.074, 0.084, 0.078), level(-0.025, 0.0, 0.082, 0.088, 0.098), level(0.040, 0.0, 0.084, 0.088, 0.108),
@@ -417,10 +417,10 @@ fn leg_way(side: f32, down: f32, out: f32, swing: f32) -> math.Vec3 {
 fn Mesh.leg(mut m: Mesh, f: Frame, p: Pose, i: u64, side: f32, o: Outfit) {
     let bend = p.bend(i)
     let out = p.trail
-    let hip = p.stance(f).bent(v3(side * 0.088, -0.004, -0.31))
+    let hip = p.spine(f).bent(v3(side * 0.088, -0.004, -0.31))
     let knee = hip.add(leg_way(side, bend.hip, bend.spread, out * 0.30).scale(THIGH))
     let foot = knee.add(leg_way(side, bend.hip - bend.knee, bend.spread * 0.35, out * 0.55).scale(SHIN))
-    let s = Stance.of(f)
+    let s = Spine.of(f)
     m.loft(s, [
         ring(hip.lerp(knee, -0.14), 0.060, 0.070, 0.060), ring(hip.lerp(knee, 0.05), 0.090, 0.100, 0.090), ring(hip.lerp(knee, 0.35), 0.083, 0.086, 0.088), ring(hip.lerp(knee, 0.72), 0.066, 0.064, 0.072),
         ring(hip.lerp(knee, 0.94), 0.061, 0.056, 0.064), ring(knee.lerp(foot, 0.08), 0.058, 0.056, 0.062), ring(knee.lerp(foot, 0.28), 0.061, 0.073, 0.052), ring(knee.lerp(foot, 0.50), 0.055, 0.064, 0.047),
@@ -439,7 +439,7 @@ fn Mesh.leg(mut m: Mesh, f: Frame, p: Pose, i: u64, side: f32, o: Outfit) {
 
 /// A boot in its foot pocket, and the blade: stiff rails either side of a panel that carries their colour.
 fn Mesh.fin(mut m: Mesh, f: Frame, p: Pose, i: u64, side: f32, foot: math.Vec3, bend: Bend, o: Outfit) {
-    let s = Stance.of(f)
+    let s = Spine.of(f)
     let out = p.trail
     let splay = bend.spread * 0.9
     let along = bend.foot - p.bow[i] * 0.10
@@ -478,7 +478,7 @@ fn Mesh.arm(mut m: Mesh, f: Frame, p: Pose, side: f32, carries: bool, o: Outfit)
     let root = shoulder(side)
     let hand = p.hand(side, carries)
     let elbow = joint(root, hand, UPPER_ARM, FOREARM, v3(side * 0.75, -0.75 + p.limp * 0.6, -0.35))
-    let s = Stance.of(f)
+    let s = Spine.of(f)
     let inner = v3(side * 0.095, 0.030, 0.335)
     m.loft(s, [ring(inner, 0.070, 0.074, 0.080), ring(inner.lerp(root, 0.65), 0.078, 0.082, 0.086), ring(root.lerp(elbow, 0.10), 0.074, 0.076, 0.076), ring(root.lerp(elbow, 0.20), 0.064, 0.066, 0.066)], Cut { up: math.Vec3.Y, sides: 18 }, o.trim.worn(if side > 0.0 { 0.45 } else { 0.8 }))
     m.loft(s, [
