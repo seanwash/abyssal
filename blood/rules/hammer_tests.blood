@@ -259,6 +259,31 @@ test "its wreck leaves a plate, a core and gear on the mud, and the plate only o
     assert d.lies(.HammerPlate).is_none() && d.lies(.RidgeCore).is_some()
 }
 
+test "a lone diver with a full bag brings home all that the ray and the hammer leave" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = by_the_hammer(reef, .None, 1.7, 0.9)
+    d.only_gathered(0)
+    d.haul[0].lot = .Away
+    let room = d.divers[0].build.room()
+    d.beasts[0].body.at = d.divers[0].body.at.plus(P3 { x: 6.0, y: 1.0, z: 0.0 })
+    d.beasts[0].calm = true
+    d.calm_for_good(0, 0)
+    for b in 0..BOLTS { d.turn_bolt(0, b, 0, 1.0) }
+    d.hold_key(reef, [false, false], 1.5)
+    // Two finds and gear from each.
+    for k in 0..d.haul.len() {
+        // Another left beside it may be nearer, and goes first.
+        for _i in 0..4 {
+            if d.haul[k].lot != Lot.Lying { continue }
+            d.divers[0].air = AIR_MAX
+            d.divers[0].body.at = d.haul[k].at.plus(P3 { x: 0.2, y: 0.4, z: 0.0 })
+            d.hold_key(reef, [false, false], 0.2)
+            d.hold_key(reef, [true, false], 0.1)
+        }
+    }
+    assert d.bag(0).len() == room + 6
+}
+
 test "a hammer waits as it was left while the party is in another zone" {
     let slough = Zone.ElkhornSlough.reef()
     let trial = Zone.Trial.reef()

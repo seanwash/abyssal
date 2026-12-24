@@ -382,18 +382,104 @@ test "a find still sinking is bagged by one hold, from anywhere it is offered" {
     }
 }
 
-test "a diver with a full bag cannot hang a sinking find in the water" {
+/// Fills diver `i`'s bag with what lies on the reef, all but find `but`.
+fn Dive.fill_bag(mut d: Dive, i: u64, but: u64) {
+    for k in 0..d.haul.len() {
+        if d.bag(i).len() < d.divers[i].build.room() && k != but && d.haul[k].from.is_none() && d.haul[k].lot == Lot.Lying { d.haul[k].lot = .Bagged { by: i } }
+    }
+}
+
+test "everything an animal or the drone leaves goes in a full bag and takes none of its room, and all of it is logged" {
     let reef = Reef.cannery_row()
-    let d = alone_by_the_drone(reef, .Medic)
-    let k = d.sinking(reef, P3 { x: 0.0, y: 0.5, z: 0.5 })
-    let n: u64 = 0
-    for i in 0..d.haul.len() { if i != k && n < d.divers[0].build.room() {
-        d.haul[i].lot = .Bagged { by: 0 }
-        n += 1
-    } }
-    let from = d.haul[k].at.y
-    for _i in 0..10 { d.step_alone(reef, 0, Stroke { act: true }) }
-    assert d.haul[k].at.y < from - 0.2
+    for by in [0u64, 1] {
+        let d = evening(reef)
+        for i in 0u64..2 { d.fill_bag(i, 999) }
+        for b in 0..d.beasts.len() {
+            d.divers[by].body.at = d.beasts[b].body.at.plus(P3 { x: 1.0, y: 0.5, z: 0.0 })
+            d.beasts[b].calm = true
+            d.calm_for_good(b, by)
+        }
+        // Away from what the animals left, since breaking the drone takes many presses.
+        d.divers[0].body.at = uv(-34.0, 10.0).at_height(-4.0)
+        d.wreck_drone(reef)
+        let won: u64 = 0
+        for k in 0..d.haul.len() {
+            if d.haul[k].from.is_none() { continue }
+            // One that lay beside another may have come with it.
+            assert d.haul[k].lot != Lot.Away
+            won += 1
+            d.hold_key(reef, [false, false], SEEN)
+            d.divers[by].air = AIR_MAX
+            d.divers[by].body.at = d.haul[k].at.plus(P3 { x: 0.2, y: 0.4, z: 0.0 })
+            d.hold_key(reef, [by == 0, by == 1], 0.2)
+            // Others won beside it may be nearer, and go first.
+            for _i in 0..4 {
+                d.hold_key(reef, [false, false], 0.1)
+                d.hold_key(reef, [by == 0, by == 1], 0.1)
+            }
+            assert d.haul[k].lot == Lot.Bagged { by }
+        }
+        assert won > 0 && d.bag(by).len() == BAG + won
+        // Of two more on the reef, only the one there is room for goes in.
+        let one: u64 = 0
+        while d.haul[one].lot != (Lot.Bagged { by }) { one += 1 }
+        d.haul[one].lot = .Lying
+        d.haul[one].at = d.divers[by].body.at
+        let two: u64 = 0
+        while two == one || d.haul[two].from.is_some() || d.haul[two].thing.pry() { two += 1 }
+        d.haul[two].lot = .Lying
+        d.haul[two].at = d.divers[by].body.at
+        for _i in 0..3 {
+            d.hold_key(reef, [false, false], 0.1)
+            d.hold_key(reef, [by == 0, by == 1], 0.1)
+        }
+        assert d.bag(by).len() == BAG + won
+        d.climb_out(reef, by)
+        assert d.log.finds.len() + d.log.locker.pieces.len() == BAG + won
+    }
+}
+
+test "a find there is no room for leaves the key to the valve and to a station's line" {
+    let reef = Reef.cannery_row()
+    for full in [false, true] {
+        let d = evening(reef)
+        d.divers[1].here = false
+        let k = d.beside(0, .UrchinTest)
+        if full { d.fill_bag(0, k) }
+        d.divers[0].body = Body { at: valve_at(reef).plus(P3 { x: 0.5, y: 0.0, z: 0.0 }), vel: P3.ZERO, yaw: 0.0 }
+        d.haul[k].at = d.divers[0].body.at.plus(P3 { x: 0.0, y: -0.3, z: 0.4 })
+        assert (d.target(0) is .Valve) == full
+        d.hold_key(reef, [true, false], 1.0)
+        assert d.gate.open > 0.0 && (d.haul[k].lot == Lot.Lying) == full
+        d.haul[k].lot = .Lying
+        d.divers[0].body.at = d.place.lines[0].at.at_height(-1.0).plus(P3 { x: 1.5, y: 0.0, z: 0.0 })
+        d.haul[k].at = d.divers[0].body.at.plus(P3 { x: 0.0, y: -0.3, z: 0.3 })
+        d.hold_key(reef, [false, false], 0.1)
+        let _ = d.tap_key(reef, 0)
+        assert d.divers[0].aboard == full
+    }
+}
+
+test "with a full bag a press takes what an animal left, though a reef find lies nearer, and never the reef find" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.divers[1].here = false
+    let near = d.beside(0, .UrchinTest)
+    d.fill_bag(0, near)
+    let at = d.haul[near].at
+    let k: u64 = 0
+    while d.haul[k].from.is_none() { k += 1 }
+    for l in mut d.haul { if l.lot == Lot.Lying { l.lot = .Away } }
+    d.haul[near].lot = .Lying
+    d.haul[k].lot = .Lying
+    d.haul[k].at = at.plus(P3 { x: 0.0, y: 0.0, z: 1.7 })
+    d.divers[0].body = Body { at: at.plus(P3 { x: 0.0, y: 0.3, z: -0.5 }), vel: P3.ZERO, yaw: 0.0 }
+    let _ = d.tap_key(reef, 0)
+    assert d.haul[k].lot == Lot.Bagged { by: 0 }
+    d.hold_key(reef, [false, false], 0.5)
+    d.hold_key(reef, [true, false], 1.0)
+    // It is still offered, so that the caption can say why it will not go in.
+    assert d.haul[near].lot == Lot.Lying && d.target(0) is .Bag { find } && find == near && !d.fits(0, near)
 }
 
 test "a diver gliding past a find still bags it, and not one they glide nearer to" {

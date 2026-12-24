@@ -167,6 +167,30 @@ test "the key at a rung or the wheel takes a find close by and then holds on, an
     }
 }
 
+/// Fills diver 0's bag with what is gathered in the slough, all but find `but`, and leaves nothing else lying.
+fn Dive.only_gathered(mut d: Dive, but: u64) {
+    for l in mut d.haul { l.lot = if l.from.is_none() { .Lying } else { .Away } }
+    d.fill_bag(0, but)
+    for k in 0..d.haul.len() { if k != but && d.haul[k].lot == Lot.Lying { d.haul[k].lot = .Away } }
+}
+
+test "a find there is no room for leaves the key to a rung, the wheel and a hammer's bolts" {
+    let reef = Zone.ElkhornSlough.reef()
+    for by in 0u64..3 {
+        for off in [0.5f64, 1.5] {
+            let d = match by {
+                0 => in_slough(reef, 105.0, uv(RUNGS[1].u, RUNGS[1].v - 0.9), -5.0)
+                1 => in_slough(reef, 105.0, uv(FLAP_WHEEL.u, FLAP_WHEEL.v + 1.0), -4.6)
+                _ => by_the_hammer(reef, .None, 1.7, 0.9)
+            }
+            d.only_gathered(0)
+            d.haul[0].at = d.divers[0].body.at.plus(P3 { x: 0.0, y: 0.0, z: off })
+            assert d.haul[0].lot == Lot.Lying && d.reaches(0, 0) && !d.fits(0, 0)
+            assert match by { 0 => d.target(0) is .Rung { .. }, 1 => d.target(0) is .Wheel, _ => d.target(0) is .Bolt { .. } }
+        }
+    }
+}
+
 test "a zone keeps its tide while the party is elsewhere, and a browser is told of it" {
     let reef = Reef.cannery_row()
     let slough = Zone.ElkhornSlough.reef()
