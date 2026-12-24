@@ -3,13 +3,13 @@
 /// All of them read one array of globals, `G`, which `View.globals` fills in.
 namespace client
 
-pub const GLOBALS: u64 = 21
+pub const GLOBALS: u64 = 22
 
 pub const HEAD: str = r#"#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2DShadow;
-uniform vec4 G[21];
+uniform vec4 G[22];
 #define TIME G[3].w
 #define BACK G[3].xyz
 #define DIVER G[10].xyz
@@ -250,7 +250,13 @@ void main() {
     base = mix(mix(base, reef, m.x), mix(bare, fill, m.z), max(m.y, m.z));
     h = mix(h, crag * 0.34 + fine * 0.036 + grain * 0.003 + u.x * u.y * 0.09 * m.y, rock);
   }
-  color = seen(waterline(light(p, bump(p, normalize(n), h), base, 0.0, wet), p), p);
+  vec3 lit = light(p, bump(p, normalize(n), h), base, 0.0, wet);
+  // The shadow of a wide animal gliding over: G[21].x is how dark, and G[21].y which way it lies.
+  if (G[21].x > 0.0) {
+    vec2 o = p.xz - BEAST.xz, w = vec2(sin(G[21].y), cos(G[21].y));
+    lit *= 1.0 - G[21].x * smoothstep(1.0, 0.3, length(vec2(w.y * o.x - w.x * o.y, w.x * o.x + w.y * o.y) / vec2(1.70, 0.85)));
+  }
+  color = seen(waterline(lit, p), p);
 }"#
 
 pub const ROCK_VS: str = r#"

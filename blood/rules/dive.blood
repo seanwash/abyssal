@@ -79,6 +79,8 @@ fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
     Turned { beast: u64, by: u64 },
     Pinged { by: u64 },
     Echoed { beast: u64, by: u64 },
+    /// Diver `by`'s harpoon turned the shark away from animal `beast`.
+    Shooed { beast: u64, by: u64 },
     /// Diver `by` began to share air.
     Shared { who: u64, by: u64 },
     /// The Surge Gate's valve is open.
@@ -325,7 +327,7 @@ pub fn Dive.walled_off(d: Dive, me: u64, b: Beast) -> bool {
 fn Dive.heard_by(d: Dive, me: u64, b: Beast) -> bool {
     let far = d.away(me, b)
     let usual = b.nature().earshot
-    far < d.divers[me].reach(usual) && b.threatens(d.divers[me].body.at) && !d.walled_off(me, b) && (far < usual || d.carries(me, b))
+    b.listens() && far < d.divers[me].reach(usual) && b.threatens(d.divers[me].body.at) && !d.walled_off(me, b) && (far < usual || d.carries(me, b))
 }
 
 /// The animal nearest diver `me`, calm or not, of those that can be seen.

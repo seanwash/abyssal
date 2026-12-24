@@ -107,6 +107,8 @@ pub struct Moment {
     pub tide: f32
     pub mood: Mood
     pub hurt: f32
+    /// How dark a shadow that animal casts on the floor under it, 0 to 1, and which way it lies.
+    pub shade: (f32, f32)
     /// How far your lamp reaches, as a multiple of the usual.
     pub sight: f32
 }
@@ -209,6 +211,7 @@ fn View.set_globals(mut v: View, m: Moment, bed: f32) {
     v.row(c.at, m.mood.settled)
     v.row(math.Vec3.ZERO, 0.0)
     v.row(m.beast, if m.ashore { 1.0 } else { -m.parts })
+    v.row(v3(m.shade.0, m.shade.1, 0.0), 0.0)
 }
 
 /// Sets `G[19]`, which only some passes read.
@@ -226,7 +229,7 @@ fn View.full(v: View, program: u32) needs { Gpu } {
 
 pub fn View.draw(
     mut v: View, m: Moment, reef: rules.Reef, mut scenery: Scenery, forest: Forest, plankton: Plankton,
-    bubbles: Bubbles, shafts: Shafts, creatures: [Creature], w: u32, h: u32,
+    bubbles: Bubbles, mud: Mud, shafts: Shafts, creatures: [Creature], w: u32, h: u32,
 ) needs { Gpu } {
     v.fit(
         std.num.max((w.to_f32() * v.quality).to_u32(), 64),
@@ -275,6 +278,7 @@ pub fn View.draw(
     Gpu.state(true, true, false)
     Gpu.use_program(v.speck, v.globals)
     plankton.draw()
+    mud.draw(v.globals)
     Gpu.use_program(v.bubble, v.globals)
     bubbles.draw()
     Gpu.use_program(shafts.program, v.globals)

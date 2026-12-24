@@ -14,6 +14,7 @@ struct Game {
     rung: Vec<u16>
     surge: Surge
     shoal: Shoal
+    flats: Flats
     flesh: Mesh
     hud: Hud
     keys: Keys
@@ -114,6 +115,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool) ->
         rung: []
         surge: Surge.open()
         shoal: Shoal.new()
+        flats: Flats.open()
         flesh: Mesh.new()
         keys: Keys {}
         pressed: []
@@ -408,6 +410,7 @@ fn Game.listen(mut g: Game) needs { Speaker } {
         let b = g.dive.beasts[i]
         let (loud, side) = g.heard(b.body.at, g.stage.creatures[i].voice.carries)
         g.stage.creatures[i].sing(b, loud, side)
+        g.stage.creatures[i].wingbeat(loud, side)
         if g.stage.creatures[i].came_out(b) { g.hud.tell(words_of(b).found, ALARM, 4.0) }
     }
     if !g.dive.drone.here { return }
@@ -498,6 +501,14 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 g.bubbles.burst(nose)
                 g.poses[by].glow = 1.0
                 g.hud.tell(if by == g.me { "You turned it aside." } else { "Your buddy turned it aside." }, PAPER, 2.0)
+            }
+            .Shooed { by, .. } => {
+                let nose = to_v3(g.dive.divers[by].body.at)
+                for b in g.dive.beasts { if b.mind is .Ray(r) { if r.shark is .Some(s) { nose = to_v3(rules.shark_at(s).0.plus(rules.P3 { x: 0.0, y: g.dive.divers[by].body.at.y, z: 0.0 })) } } }
+                g.gadgets.fire(by, nose, if by == g.me { 1.0 } else { 0.5 })
+                g.bubbles.burst(nose)
+                g.poses[by].glow = 1.0
+                g.hud.tell(if by == g.me { "You turned the shark away." } else { "Your buddy turned the shark away." }, PAPER, 2.0)
             }
             .Pinged { by } => g.gadgets.ping(by, g.dive.divers[by], if by == g.me { 0.9 } else { 0.5 })
             .Echoed { beast, by } => {
@@ -608,6 +619,10 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         g.stage.creatures[i].step(b, beasts[i], g.stage.reef, dt)
         // Chrome waits a frame for every 16 MB of shapes it is sent, so only bodies on screen are sent.
         if camera.sees(beasts[i], spread(b)) { g.flesh.creature(g.stage.creatures[i]) }
+        if b.mind is .Ray(r) {
+            g.flats.step(g.dive, g.stage.reef, beasts[i], b, r, dt)
+            g.flesh.flats(g.flats, g.stage.reef, camera)
+        }
     }
     let hull = bodies[2 + g.stage.creatures.len()]
     let drone = to_v3(hull.at)
@@ -677,13 +692,14 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
 
     let other = 1 - g.me
     if g.dive.divers[g.me].aboard { g.hud.portrait.ready(g.hud.dot) }
+    let machine: Option<math.Vec3> = if g.dive.drone.here && hull.at.dist(me.at) < SPOKEN { .Some(drone) } else { g.hammer_by(me.at) }
     g.view.draw(Moment {
         camera
         lamp: lamps[g.me]
         clock: clock.to_f32()
         diver: at
         // Rock is cut away before a machine as it is before an animal.
-        beast: if g.dive.drone.here && hull.at.dist(me.at) < SPOKEN { drone } else { g.hammer_by(me.at) ?? (match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) }) }
+        beast: machine ?? (match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) })
         ashore: match near { .Some(i) => g.dive.beasts[i].nature().ashore, .None => false }
         parts: match near { .Some(i) => g.stage.creatures[i].parts_haze(), .None => 0.0 }
         buddy: if g.dive.divers[other].here && !g.dive.divers[other].aboard { .Some(to_v3(bodies[other].at)) } else { .None }
@@ -691,8 +707,10 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         tide: (g.dive.tide.speed(clock) / rules.EBB_SPEED).to_f32()
         mood: g.mood
         hurt: g.hurt
+        // The shadow falls under `beast`, so a machine there must not wear an animal's.
+        shade: match near { .Some(i) if machine.is_none() => g.stage.creatures[i].shade(g.stage.reef), _ => (0.0, 0.0) }
         sight: sight(g.dive.divers[g.me])
-    }, g.stage.reef, mut g.stage.scenery, g.stage.forest, g.plankton, g.bubbles, g.shafts, g.stage.creatures, w, h)
+    }, g.stage.reef, mut g.stage.scenery, g.stage.forest, g.plankton, g.bubbles, g.flats.mud, g.shafts, g.stage.creatures, w, h)
     if g.dive.divers[g.me].aboard {
         g.hud.draw_station(g.dive, g.me, g.shelf, g.desk, g.line.party.len() > 0, dt, w, h, dot, mut g.view.globals)
         return

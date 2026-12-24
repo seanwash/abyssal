@@ -1,0 +1,529 @@
+/// The bat ray's body: two broad wings bent anew each frame, a blunt head with wide-set eyes and a whip of
+/// a tail that follows her round. Her wings say how she feels. They beat fast when she is afraid and
+/// slowly when she trusts, and they sing her song with her: down, up, and a glide. Sick, she shivers,
+/// less with every phrase.
+///
+/// What shares the flats with her is here too: the mud she throws up, the flounder that lies in a pit
+/// unafraid of her, and the leopard shark that passes as the tide turns.
+namespace client
+
+/// From her middle to a wingtip.
+const WING: f32 = 1.42
+const WHIP: u64 = 10
+const WHIP_LINK: f32 = 0.14
+
+@derive(Copy) pub struct Flier {
+    body: Frame
+    clock: f32
+    /// How far round her wingbeat is, how fast it goes, and how wide it is.
+    stroke: f32
+    pace: f32
+    reach: f32
+    /// Whether a downstroke has begun that has not been heard yet.
+    pub beats: bool
+    /// How far a note holds her wings, 0 to 1, and how high.
+    held: f32
+    lift: f32
+    /// How far she has reared, how much she shivers and how settled she is, all 0 to 1.
+    reared: f32
+    shiver: f32
+    calm: f32
+    yaw: f32
+    bank: f32
+    whip: [math.Vec3; 10]
+}
+
+fn Flier.at(at: math.Vec3, yaw: f32, calm: bool) -> Flier {
+    let f = Flier {
+        body: Frame.new(at, yaw, 0.0, 0.0), clock: 0.0, stroke: 0.6, pace: 2.0, reach: if calm { 0.05 } else { 0.4 }, beats: false, held: 0.0, lift: 0.0
+        reared: 0.0, shiver: 0.0, calm: if calm { 1.0 } else { 0.0 }, yaw, bank: 0.0, whip: [at; 10]
+    }
+    f.trail_out()
+    f
+}
+
+pub fn Flier.new(b: rules.Beast) -> Flier { Flier.at(to_v3(b.body.at), b.body.yaw.to_f32(), b.calm) }
+
+/// Lays her tail out straight behind her.
+fn Flier.trail_out(mut f: Flier) { for i in 0u64..WHIP { f.whip[i] = f.body.out(v3(0.0, 0.03, -0.42 - i.to_f32() * WHIP_LINK)) } }
+
+/// How fast her wings beat, in radians a second, and how wide.
+fn wingbeat(b: rules.Beast, r: rules.Ray) -> (f32, f32) {
+    if b.calm { return if b.body.vel.length() > 0.4 { (1.9, 0.34) } else { (1.0, 0.04) } }
+    let (pace, reach): (f32, f32) = match r.doing {
+        .Roam { .. } => (2.5, 0.48)
+        .Look { .. } => (2.0, 0.42)
+        .Come { .. } => (1.8, 0.42)
+        .Over { .. } => (2.1, 0.26)
+        .Round { .. } => (3.0, 0.50)
+        .Rear { .. } => (1.0, 0.05)
+        .Bolt { gone, .. } => if gone < rules.DASHES { (13.0, 0.80) } else { (6.0, 0.62) }
+        .Shy { .. } => (6.0, 0.62)
+    }
+    if b.busy() { (pace, reach) } else { (pace + r.fear.to_f32() * 3.6, reach) }
+}
+
+/// Returns how far round her wingbeat is.
+pub fn Flier.step(mut f: Flier, b: rules.Beast, r: rules.Ray, at: math.Vec3, dt: f32) -> f32 {
+    f.clock += dt
+    let (pace, reach) = wingbeat(b, r)
+    f.pace = near_to(f.pace, pace, 6.0, dt)
+    f.reach = near_to(f.reach, reach, 4.0, dt)
+    let before = (f.stroke / 6.2831853).floor()
+    f.stroke += f.pace * dt
+    if (f.stroke / 6.2831853).floor() > before && f.reach > 0.15 { f.beats = true }
+    f.calm = near_to(f.calm, if b.calm { 1.0 } else { 0.0 }, 0.6, dt)
+    f.reared = near_to(f.reared, r.reared().to_f32(), 12.0, dt)
+    // She shivers less with every phrase, and more while she is afraid.
+    let sick = (1.0 - f.calm) * (1.0 - b.meter.to_f32() * 0.9)
+    f.shiver = near_to(f.shiver, sick * (0.55 + r.fear.to_f32() * 0.45), 3.0, dt)
+    let sung: Option<u64> = match b.song.pulse(b.notes()) { .Some(p) => .Some(p.0), .None => .None }
+    if sung is .Some(i) { f.lift = near_to(f.lift, if i == 0 { -0.52 } else if i == 1 { 0.56 } else { 0.14 }, 6.0, dt) }
+    f.held = near_to(f.held, if sung.is_some() && !b.calm { 1.0 } else { 0.0 }, 5.0, dt)
+
+    let turn = rules.wrap_angle(b.body.yaw - f.yaw.to_f64()).to_f32()
+    f.yaw += turn
+    let rate = std.f32.clamp(turn / std.f32.max(dt, 0.001), -3.0, 3.0)
+    f.bank = near_to(f.bank, -rate * 0.24, 4.0, dt)
+    // Hovering, she tips one wing and then the other to look at whoever is under her.
+    let looks = if r.doing is .Over { .. } { std.f32.sin(f.clock * 0.8) * 0.12 } else { 0.0 }
+    let shake = f.shiver * 0.012
+    let from = at.add(v3(jerk(f.clock * 23.0) * shake, 0.24 * f.reared + std.f32.sin(f.stroke + 0.9) * f.reach * 0.10, jerk(f.clock * 19.0 + 1.0) * shake))
+    f.body = Frame.new(from, f.yaw + jerk(f.clock * 17.0) * f.shiver * 0.012, b.pitch.to_f32(), f.bank + looks + jerk(f.clock * 21.0) * f.shiver * 0.020)
+    f.drag_tail(dt)
+    f.stroke
+}
+
+/// Her tail follows each link after the one before it, and stands up over her back as she rears.
+fn Flier.drag_tail(mut f: Flier, dt: f32) {
+    let root = f.body.out(v3(0.0, 0.03, -0.42))
+    if f.whip[0].sub(root).length() > 3.0 { f.trail_out() }
+    f.whip[0] = root
+    for i in 1u64..WHIP {
+        let k = i.to_f32() / WHIP.to_f32()
+        let ahead = f.whip[i - 1]
+        let sway = std.f32.sin(f.clock * 1.3 - k * 2.6) * 0.10 * (1.0 - f.reared) + std.f32.sin(f.clock * 9.0 - k * 2.0) * 0.12 * f.reared
+        let goal = ahead.add(f.body.turn(v3(sway * k, f.reared * 0.10 - 0.012 * (1.0 - f.reared), -WHIP_LINK)))
+        let p = f.whip[i].lerp(goal, 1.0 - std.f32.exp(-(4.0 + f.reared * 8.0) * dt))
+        f.whip[i] = ahead.add(p.sub(ahead).normalize_or_zero().scale(WHIP_LINK))
+    }
+}
+
+/// How steeply her wing rises the share `s` of the way to its tip. The beat runs out along it.
+fn Flier.bend(f: Flier, s: f32) -> f32 {
+    let flap = std.f32.sin(f.stroke - s * 1.25) * f.reach * (0.25 + 0.95 * s) + 0.08 * s
+    let sung = f.lift * (0.30 + 0.85 * s)
+    let rests = 0.10 * s + std.f32.sin(f.clock * 1.1 - s * 2.0) * 0.035
+    let up = mix(mix(flap, sung, f.held), rests, f.calm * (1.0 - std.f32.min(f.reach * 3.0, 1.0)))
+    // Reared, she stands on her wingtips.
+    mix(up, -(0.30 + 1.05 * s), f.reared) + std.f32.sin(f.clock * 33.0 + s * 5.0) * 0.045 * s * f.shiver
+}
+
+/// The front and back edges of her wing, the share `s` of the way to its tip.
+fn wing_edges(s: f32) -> (f32, f32) { (0.46 - 0.12 * s - 0.50 * s * s * s, -0.52 + 0.34 * std.f32.pow(s, 0.65)) }
+
+/// Her back or her belly as one sheet from wingtip to wingtip. `face` is 1 for her back and -1 for her belly.
+fn Mesh.sheet(mut m: Mesh, f: Flier, face: f32, health: Health) {
+    let steps: u64 = if m.fine { 26 } else { 13 }
+    let chord: u64 = if m.fine { 18 } else { 9 }
+    // Where the wing runs, out from her middle.
+    let run: Vec<(f32, f32)> = [(0.0, 0.0)]
+    for k in 0..steps {
+        let a = f.bend((k.to_f32() + 0.5) / steps.to_f32())
+        let (x, y) = run[k]
+        run.push((x + std.f32.cos(a) * WING / steps.to_f32(), y + std.f32.sin(a) * WING / steps.to_f32()))
+    }
+    let rows = steps * 2 + 1
+    let cols = chord + 1
+    let points: Vec<math.Vec3> = []
+    for i in 0..rows {
+        let left = i >= steps
+        let k = if left { i - steps } else { steps - i }
+        let s = k.to_f32() / steps.to_f32()
+        let (x, y) = run[k]
+        let (front, rear) = wing_edges(s)
+        let deep = 0.105 * std.f32.pow(1.0 - s, 1.3) + 0.075 * std.f32.exp(-s * s * 34.0) + 0.006
+        for c in 0..cols {
+            let v = 0.5 - 0.5 * std.f32.cos(c.to_f32() / chord.to_f32() * 3.1415927)
+            // Fullest a third of the way back, as a wing is.
+            let full = std.f32.sin(3.1415927 * std.f32.pow(v, 0.72))
+            // The back edge ripples after the front.
+            let ripple = std.f32.sin(f.stroke - s * 1.25 - 1.1) * f.reach * 0.10 * v * v * s
+            points.push(f.body.out(v3(if left { x } else { -x }, y + ripple + face * deep * full * (if face > 0.0 { 1.0 } else { 0.55 }), front + (rear - front) * v)))
+        }
+    }
+    let first = m.count
+    let glow = health.glow(0.0)
+    // Her colour comes back as she is calmed.
+    let back = rgb(0x5c4530).lerp(rgb(0x94744c), f.calm)
+    let pale = rgb(0xe2d6bf)
+    for i in 0..rows {
+        let k = if i >= steps { i - steps } else { steps - i }
+        let s = k.to_f32() / steps.to_f32()
+        for c in 0..cols {
+            let across = points[std.num.min(i + 1, rows - 1) * cols + c].sub(points[(if i == 0 { 0 } else { i - 1 }) * cols + c])
+            let along = points[i * cols + std.num.min(c + 1, chord)].sub(points[i * cols + (if c == 0 { 0 } else { c - 1 })])
+            let v = c.to_f32() / chord.to_f32()
+            // Her glow lies along the rim of her wings, so that her skin shows. With each note light runs along the front.
+            let edge = (1.0 - v) * (1.0 - v) * (1.0 - v)
+            let rim = std.f32.max(std.f32.max(edge, v * v * v * v), s * s * s)
+            let lit = glow.scale((if face > 0.0 { 0.10 } else { 0.06 }) + rim * 0.42).add(v3(0.95, 0.70, 0.38).scale(f.calm * (0.09 + rim * 0.40))).add(v3(0.62, 0.90, 1.0).scale(edge * health.singing * (0.35 + 0.65 * s)))
+            m.v3(points[i * cols + c])
+            m.v3(across.cross(along).scale(face).normalize_or_zero())
+            m.v3(if face > 0.0 { back.lerp(rgb(0x3f3022), s * 0.7) } else { pale.lerp(rgb(0x8d7a62), s * s) })
+            m.v3(lit)
+            m.verts.push(if face > 0.0 { 0.38 } else { 0.10 })
+            m.count += 1
+        }
+    }
+    m.grid(first, rows.to_u32(), cols.to_u32())
+}
+
+/// Her head's parts are laid out for a ray this much smaller.
+const HEAD_SIZE: f32 = 1.28
+fn Mesh.head_part(mut m: Mesh, f: Frame, at: math.Vec3, size: math.Vec3, skin: Skin) { m.lump(f, at.scale(HEAD_SIZE), size.scale(HEAD_SIZE), skin) }
+
+pub fn Mesh.ray(mut m: Mesh, f: Flier, health: Health) {
+    m.sheet(f, 1.0, health)
+    m.sheet(f, -1.0, health)
+    let hide = Skin { color: rgb(0x64492f).lerp(rgb(0x94744c), f.calm), glow: health.glow(0.0).scale(0.13).add(v3(0.95, 0.70, 0.38).scale(f.calm * 0.10)), mottle: 0.3 }
+    // A high blunt head, set forward of her wings, with a soft snout under it.
+    m.head_part(f.body, v3(0.0, 0.045, 0.33), v3(0.185, 0.115, 0.27), hide)
+    m.head_part(f.body, v3(0.0, -0.012, 0.47), v3(0.140, 0.050, 0.13), Skin { color: rgb(0x7d6245), ..hide })
+    // Her eyes stand out at the sides. They widen when she is afraid, blink now and then, and close to rest.
+    let blink = 1.0 - std.f32.pow(std.f32.max(std.f32.sin(f.clock * 0.9), 0.0), 60.0)
+    let open = mix(0.75 + 0.35 * f.shiver, 0.22, f.calm) * std.f32.max(blink, 0.12)
+    for side in [-1.0f32, 1.0] {
+        m.head_part(f.body, v3(side * 0.145, 0.072, 0.43), v3(0.052, 0.054, 0.070), hide)
+        m.head_part(f.body, v3(side * 0.186, 0.076, 0.440), v3(0.022, 0.036 * open, 0.038), Skin { color: rgb(0xd9a84a), glow: v3(0.80, 0.56, 0.20).scale(0.45) })
+        m.head_part(f.body, v3(side * 0.201, 0.076, 0.444), v3(0.012, 0.026 * open, 0.021), Skin.plain(0x050403))
+        m.head_part(f.body, v3(side * 0.208, 0.086 + 0.004 * open, 0.452), v3(0.005, 0.007 * open, 0.007), Skin { color: rgb(0xf0f4ff), glow: v3(1.0, 1.0, 1.0) })
+        // The hole behind each eye that she breathes through.
+        m.head_part(f.body, v3(side * 0.128, 0.112, 0.290), v3(0.024, 0.014, 0.036 + 0.008 * std.f32.sin(f.clock * 2.2)), Skin.plain(0x120c08))
+    }
+    let tail: Vec<Rib> = []
+    for i in 0u64..WHIP {
+        let r = 0.034 * std.f32.pow(1.0 - i.to_f32() / WHIP.to_f32(), 0.8) + 0.004
+        tail.push(rib(f.whip[i], r, r))
+    }
+    m.tube(tail, f.body.up, Skin { color: rgb(0x2b2119), ..hide })
+    // One small fin where her tail begins.
+    m.tube([rib(f.body.out(v3(0.0, 0.05, -0.36)), 0.010, 0.012), rib(f.body.out(v3(0.0, 0.085, -0.45)), 0.011, 0.045), rib(f.body.out(v3(0.0, 0.095, -0.53)), 0.005, 0.022)], f.body.up, hide)
+}
+
+/// How dark the shadow under her is, 0 to 1, and which way she lies. It fades as she rises.
+fn Flier.shade(f: Flier, reef: rules.Reef) -> (f32, f32) {
+    let high = f.body.at.y - reef.ground.height_at(f.body.at.x.to_f64(), f.body.at.z.to_f64()).to_f32()
+    (0.80 * (1.0 - rise(0.8, 4.0, high)), f.yaw)
+}
+
+pub fn batray_words() -> Words {
+    Words {
+        latin: "Myliobatis californica", name: "Bat ray"
+        found: ""
+        closer: "She is shaking"
+        calm: "She lies still in the pit, and her wings hardly stir."
+        busy: "She is frightened"
+        sung: "A phrase of her song, whole. She shakes a little less."
+        calmed: "You calmed the bat ray. She lies down beside you, still at last."
+        calmed_by_buddy: "Your buddy calmed the bat ray. She lies down beside them, still at last."
+    }
+}
+
+const SCARED: str = "The shark scared her. She will be back when it has gone"
+
+/// What the plate says of her wherever she is: that a diver waiting in a pit should go on waiting while the
+/// shark is about, or how to go about it once the flats have not taught it by themselves.
+fn ray_hint(d: rules.Dive, me: u64) -> Option<str> {
+    for b in d.beasts { if b.mind is .Ray(r) { if !b.calm && r.doing is .Shy { .. } && d.rests(me) { return .Some(SCARED.clone()) } } }
+    match d.ray_hint(me) {
+        0 => .None
+        1 => .Some("She shies from swimmers.")
+        _ => .Some("Settle in a pit and let go of the keys.")
+    }
+}
+
+/// What a diver by the bat ray should do now. It never gives her trick away before `ray_hint` does.
+fn batray_act(d: rules.Dive, me: u64, r: rules.Ray) -> Option<(str, bool)> {
+    if d.shark_near(me) && d.divers[me].carries(.Harpoon) && d.kit_answers(me) { return .Some(("A leopard shark. Press [Space] to turn it before it scares her", true)) }
+    if d.target(me) is rules.Target.Calm { return .None }
+    if r.doing is .Shy { .. } { return .Some((SCARED, false)) }
+    if d.rests_high(me) { return .Some(("Sink [J] into the pit", false)) }
+    if d.rests(me) {
+        return .Some(match r.doing {
+            .Come { .. } | .Over { .. } => ("She is coming to you", false)
+            .Round { .. } => ("She is circling back", false)
+            _ => ("The water is still in here", false)
+        })
+    }
+    if ray_hint(d, me) is .Some(says) { return .Some((says, false)) }
+    .Some(if r.doing is .Rear { .. } { ("She lifts onto her wingtips", true) } else { ("She is shaking", false) })
+}
+
+/// A soft low call with breath in it, and wings pushing water.
+pub fn batray_voice() -> Voice needs { Speaker } {
+    let short = Tape.new(0.6)
+    short.tone(0.0, 0.55, note(0.0), note(0.0), 0.24, 0.30, 0.004, Swell { attack: 0.03, hold: 0.12, fade: 9.0 })
+    short.tone(0.0, 0.50, note(12.0), note(12.0), 0.09, 0.15, 0.004, Swell { attack: 0.04, hold: 0.10, fade: 11.0 })
+    short.hiss(0.0, 0.30, 0.02, 0.14, 0.22, 0.8)
+    let long = Tape.new(1.4)
+    // It swells in the middle, as a wing does its work halfway down.
+    long.tone(0.0, 1.35, note(-0.35), note(0.0), 0.25, 0.30, 0.007, Swell { attack: 0.22, hold: 0.72, fade: 6.0 })
+    long.tone(0.05, 1.25, note(12.0), note(12.0), 0.10, 0.15, 0.007, Swell { attack: 0.30, hold: 0.66, fade: 7.0 })
+    long.hiss(0.0, 1.0, 0.01, 0.10, 0.42, 0.8)
+    // Her warning: a low shudder that tightens.
+    let warns = Tape.new(rules.REARS + 0.2)
+    let when: f64 = 0.0
+    while when < rules.REARS - 0.04 {
+        let k = when / rules.REARS
+        warns.tone(when, 0.09, 88.0 + 46.0 * k, 66.0 + 30.0 * k, 0.16 + 0.26 * k, 0.8, 0.0, Swell { attack: 0.004, fade: 24.0 })
+        warns.hiss(when, 0.05, 0.02, 0.22, 0.20 + 0.25 * k, 0.8)
+        when += 0.075 - 0.03 * k
+    }
+    let wing = Tape.new(0.9)
+    wing.hiss(0.0, 0.85, 0.006, 0.055, 1.5, 1.4)
+    wing.tone(0.05, 0.6, 58.0, 40.0, 0.16, 0.2, 0.0, Swell { attack: 0.16, hold: 0.1, fade: 6.0 })
+    Voice {
+        hum_short: Speaker.load(short.s, false)
+        hum_long: Speaker.load(long.s, false)
+        winding: Speaker.load(warns.s, false)
+        wings: .Some(Speaker.load(wing.s, false))
+        calmed: Speaker.load(whole_song(rules.batray_song()), false)
+        carries: 24.0
+    }
+}
+
+/// Sounds each downstroke of an animal with wings. The faster they beat, the higher and shorter it is.
+pub fn Creature.wingbeat(mut c: Creature, loud: f32, side: f32) needs { Speaker } {
+    let .Ray(f) = c.form else { return }
+    if !f.beats { return }
+    f.beats = false
+    c.form = .Ray(f)
+    if c.voice.wings is .Some(sound) { Speaker.play(sound, loud * (0.45 + f.reach * 0.7), 0.80 + f.pace * 0.075, side) }
+}
+
+/// A puff of mud hanging in the water.
+@derive(Copy) struct Puff { at: math.Vec3, vel: math.Vec3, r: f32, age: f32, life: f32, dense: f32, seed: f32 }
+
+/// The mud she throws up, drawn as soft clouds that hide what is behind them.
+pub struct Mud { puffs: Vec<Puff>, rng: rules.Rng, mesh: u32, program: u32, data: Vec<f32> }
+
+/// More than this many puffs at once would cost more than they show.
+const PUFFS: u64 = 44
+
+const MUD_VS: str = r#"
+layout(location = 0) in vec2 corner; layout(location = 8) in vec4 where; layout(location = 9) in vec2 how;
+out vec2 q; out vec3 p; flat out vec2 h;
+void main() { q = corner; h = how; p = where.xyz + (G[16].xyz * corner.x + G[17].xyz * corner.y) * where.w; // It is drawn this side of the floor it hangs over, which would cut it off sharp.
+  gl_Position = project(p + BACK * where.w * 1.6);
+}"#
+
+const MUD_FS: str = r#"
+in vec2 q; in vec3 p; flat in vec2 h;
+void main() {
+  float r = length(q); if (r > 1.0) discard;
+  float torn = noise(vec3(q * 1.7 + h.y, TIME * 0.18 + h.y)) * 0.65 + noise(vec3(q * 4.3 - h.y, TIME * 0.25)) * 0.35;
+  float a = h.x * smoothstep(1.0, 0.15, r + (torn - 0.5) * 0.9) * (1.0 - r * r);
+  vec3 to, c = mix(vec3(0.075, 0.058, 0.034), vec3(0.20, 0.160, 0.100), smoothstep(0.25, 0.75, torn));
+  c *= daylight(p.y) * (0.62 + 0.5 * (q.y * 0.5 + 0.5)) + 0.03 + landed(beam(p, G[8], G[9], to)) * 0.22 + landed(beam(p, G[14], G[15], to)) * 0.22;
+  color = vec4(murk(c, p) * a, a);
+}"#
+
+fn Mud.open() -> Mud needs { Gpu } {
+    let mesh = Gpu.mesh([2u8])
+    let corners: [f32; 8] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0]
+    let index: [u32; 6] = [0, 1, 2, 1, 3, 2]
+    Gpu.fill(mesh, corners, index)
+    Mud { puffs: [], rng: rules.Rng.new(61), mesh, program: Gpu.program("${HEAD}${MUD_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${MUD_FS}"), data: [] }
+}
+
+fn Mud.some(mut m: Mud, spread: f32) -> f32 { (m.rng.next().to_f32() - 0.5) * 2.0 * spread }
+
+/// Throws up a puff `r` wide within `spread` metres of `at`.
+fn Mud.puff(mut m: Mud, at: math.Vec3, spread: f32, r: f32, dense: f32, life: f32) {
+    if m.puffs.len() >= PUFFS { return }
+    let off = v3(m.some(spread), 0.0, m.some(spread))
+    let vel = v3(off.x * 0.5 + m.some(0.12), 0.18 + m.rng.next().to_f32() * 0.30, off.z * 0.5 + m.some(0.12))
+    let big = r * (0.75 + m.rng.next().to_f32() * 0.5)
+    let seed = m.rng.next().to_f32() * 40.0
+    m.puffs.push(Puff { at: at.add(off), vel, r: big, age: 0.0, life: life * (0.8 + m.rng.next().to_f32() * 0.5), dense, seed })
+}
+
+/// `here` is where one too thin to see is drawn, so that the first frame has the shader ready.
+fn Mud.step(mut m: Mud, here: math.Vec3, stream: math.Vec3, dt: f32) {
+    m.data.clear()
+    for x in [here.x, here.y, here.z, 0.1, 0.0, 0.0] { m.data.push(x) }
+    let slow = std.f32.exp(-1.1 * dt)
+    for p in mut m.puffs {
+        p.age += dt
+        p.vel = p.vel.scale(slow)
+        p.at = p.at.add(p.vel.add(stream).scale(dt))
+        p.r += dt * 0.22
+        let k = p.age / p.life
+        let seen = p.dense * rise(0.0, 0.10, k) * (1.0 - rise(0.35, 1.0, k))
+        for x in [p.at.x, p.at.y, p.at.z, p.r, seen, p.seed] { m.data.push(x) }
+    }
+    m.puffs.retain { p => p.age < p.life }
+}
+
+pub fn Mud.draw(m: Mud, globals: [f32]) needs { Gpu } {
+    if m.data.len() == 0 { return }
+    Gpu.use_program(m.program, globals)
+    Gpu.instances(m.mesh, [4u8, 2], m.data)
+    Gpu.draw(m.mesh, (m.data.len() / 6).to_u32())
+}
+
+/// What else moves on the mudflats, as it was last drawn.
+pub struct Flats {
+    pub mud: Mud
+    clock: f32
+    /// Seconds before she stirs up the next puff of a trail.
+    next: f32
+    /// Whether she was dashing away, and lying down, a frame ago.
+    dashed: bool
+    lay: bool
+    /// How far the shark is along its way, and turned off it.
+    gone: f32
+    off: f32
+    swims: bool
+    shooed: bool
+    /// Where the flounder lies, from the middle of its pit, and how far it has dug itself out, 0 to 1.
+    aside: math.Vec3
+    up: f32
+}
+
+pub fn Flats.open() -> Flats needs { Gpu } {
+    Flats { mud: Mud.open(), clock: 0.0, next: 0.0, dashed: false, lay: true, gone: 0.0, off: 0.0, swims: false, shooed: false, aside: math.Vec3.ZERO, up: 0.0 }
+}
+
+/// `at` is where the ray is drawn this frame.
+pub fn Flats.step(mut s: Flats, d: rules.Dive, reef: rules.Reef, at: math.Vec3, b: rules.Beast, r: rules.Ray, dt: f32) {
+    s.clock += dt
+    s.next -= dt
+    let floor = v3(at.x, reef.ground.height_at(at.x.to_f64(), at.z.to_f64()).to_f32() + 0.25, at.z)
+    let dashing = r.dashing() > 0.0
+    if dashing && !s.dashed { for _i in 0..20 { s.mud.puff(floor, 0.9, 0.62, 0.62, 4.2) } }
+    if dashing && s.next <= 0.0 {
+        s.mud.puff(floor.lerp(at, 0.4), 0.3, 0.50, 0.50, 2.8)
+        s.next = 0.09
+    }
+    s.dashed = dashing
+    let pit = nearest_pit(at)
+    // She fans the mud out of a pit as she feeds, and a little as she lies down.
+    if r.doing is .Roam { .. } && !b.calm && pit.0 < 1.8 && s.next <= 0.0 {
+        s.mud.puff(floor, 0.5, 0.34, 0.34, 2.0)
+        s.next = 0.22
+    }
+    let lies = b.calm && at.y - floor.y < 0.35
+    if lies && !s.lay { for _i in 0..8 { s.mud.puff(floor, 0.8, 0.36, 0.30, 2.6) } }
+    s.lay = lies
+    let push = to_v3(d.stream(rules.P3 { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64() }, d.clock))
+    s.mud.step(at, push, dt)
+    s.follow_shark(r, dt)
+    s.tend_flounder(d, reef, b, at, dt)
+}
+
+/// How far `at` is from the middle of the nearest pit, and which that is.
+fn nearest_pit(at: math.Vec3) -> (f32, u64) {
+    let best: (f32, u64) = (1.0e9, 0)
+    for i in 0..rules.PITS.len() {
+        let mid = to_v3(rules.PITS[i].at.at_height(0.0))
+        let far = v3(at.x - mid.x, 0.0, at.z - mid.z).length()
+        if far < best.0 { best = (far, i) }
+    }
+    best
+}
+
+/// Keeps the shark swimming smoothly between what the dive says of it.
+fn Flats.follow_shark(mut s: Flats, r: rules.Ray, dt: f32) {
+    let .Some(is) = r.shark else {
+        s.swims = false
+        return
+    }
+    let (gone, off) = (is.gone.to_f32(), is.off.to_f32())
+    if !s.swims || (gone - s.gone).abs() > 3.0 {
+        s.gone = gone
+        s.off = off
+    }
+    s.gone += dt * 2.2 + (gone - s.gone) * std.f32.min(dt * 4.0, 1.0)
+    s.off = near_to(s.off, off, 8.0, dt)
+    s.shooed = is.shooed
+    s.swims = true
+}
+
+/// The flounder minds divers who swim into its pit and the ray when she lies down there, but never her passing.
+fn Flats.tend_flounder(mut s: Flats, d: rules.Dive, reef: rules.Reef, b: rules.Beast, ray: math.Vec3, dt: f32) {
+    let mid = to_v3(reef.floor_at(rules.PITS[0].at))
+    let from = Option<math.Vec3>.None
+    for v in d.divers { if v.swimming() && to_v3(v.body.at).sub(mid).length() < 1.9 { from = .Some(to_v3(v.body.at)) } }
+    if b.calm && v3(ray.x - mid.x, 0.0, ray.z - mid.z).length() < 1.9 { from = .Some(ray) }
+    let goal = v3(0.0, 0.0, 0.0)
+    if from is .Some(p) { goal = v3(mid.x - p.x, 0.0, mid.z - p.z).normalize_or_zero().scale(1.55) }
+    let was = s.aside
+    s.aside = s.aside.lerp(goal, 1.0 - std.f32.exp(-(if from.is_some() { 3.0f32 } else { 0.5 }) * dt))
+    let moves = std.f32.min(s.aside.sub(was).length() / std.f32.max(dt, 0.001), 1.0)
+    s.up = near_to(s.up, moves, 6.0, dt)
+}
+
+/// Draws the shark and the flounder, those that are in view.
+pub fn Mesh.flats(mut m: Mesh, s: Flats, reef: rules.Reef, camera: Camera) {
+    let bed = rules.PITS[0].at.at_height(0.0)
+    let at = v3(bed.x.to_f32() + s.aside.x, 0.0, bed.z.to_f32() + s.aside.z)
+    at.y = reef.ground.height_at(at.x.to_f64(), at.z.to_f64()).to_f32()
+    if camera.sees(at, 0.6) { m.flounder(at, s) }
+    if !s.swims { return }
+    let (to, heads) = rules.shark_at(rules.Shark { gone: s.gone.to_f64(), off: s.off.to_f64(), shooed: s.shooed })
+    let swims = v3(to.x.to_f32(), reef.ground.height_at(to.x, to.z).to_f32() + 2.10 + std.f32.sin(s.clock * 0.7) * 0.15, to.z.to_f32())
+    if camera.sees(swims, 1.4) { m.leopard_shark(Frame.new(swims, heads.to_f32(), 0.0, 0.0), s.clock) }
+}
+
+/// A flatfish the colour of the mud, dusted over with it, so that its two eyes are what shows.
+fn Mesh.flounder(mut m: Mesh, at: math.Vec3, s: Flats) {
+    let f = Frame.new(at.add(v3(0.0, 0.03 + s.up * 0.06, 0.0)), 0.9 + s.aside.x * 0.4, 0.0, 0.0)
+    let sand = Skin { color: rgb(0x6a5c42), glow: math.Vec3.ZERO, mottle: 0.9 }
+    let wave = std.f32.sin(s.clock * 9.0) * 0.02 * s.up
+    m.tube([
+        rib(f.out(v3(0.0, 0.0, -0.612)), 0.017, 0.009), rib(f.out(v3(0.0, wave, -0.459)), 0.111, 0.015), rib(f.out(v3(0.0, 0.0, -0.357)), 0.060, 0.021),
+        rib(f.out(v3(0.0, 0.0, -0.136)), 0.264, 0.039), rib(f.out(v3(0.0, 0.0, 0.085)), 0.297, 0.048), rib(f.out(v3(0.0, 0.0, 0.289)), 0.178, 0.042), rib(f.out(v3(0.0, 0.0, 0.408)), 0.051, 0.018),
+    ], f.up, sand)
+    // Its eyes stand up out of the mud and look about, one after the other.
+    for (x, turn) in [(-0.068f32, 0.0f32), (0.076, 1.9)] {
+        let blink = 1.0 - 0.85 * std.f32.pow(std.f32.max(std.f32.sin(s.clock * 0.7 + turn), 0.0), 40.0)
+        m.lump(f, v3(x, 0.078, 0.280), v3(0.055, 0.062, 0.055), sand)
+        m.lump(f, v3(x + std.f32.sin(s.clock * 0.5 + turn) * 0.010, 0.116, 0.292), v3(0.042, 0.040 * blink, 0.042), Skin { color: rgb(0xe6cf86), glow: v3(0.85, 0.72, 0.36).scale(0.95) })
+        m.lump(f, v3(x + std.f32.sin(s.clock * 0.5 + turn) * 0.017, 0.140, 0.302), v3(0.019, 0.022 * blink, 0.023), Skin.plain(0x040303))
+    }
+}
+
+/// A slim grey shark with dark saddles down its back. It is well, and has no glow.
+fn Mesh.leopard_shark(mut m: Mesh, f: Frame, clock: f32) {
+    let grey = Skin { color: rgb(0xb0a68e), glow: v3(0.16, 0.18, 0.17), mottle: 0.12 }
+    let dark = Skin { color: rgb(0x2e2820), glow: math.Vec3.ZERO }
+    let spine: Vec<Rib> = []
+    for (z, wide, tall) in [(0.78f32, 0.012f32, 0.010f32), (0.70, 0.075, 0.045), (0.55, 0.118, 0.082), (0.32, 0.128, 0.110), (0.08, 0.112, 0.106), (-0.18, 0.082, 0.082), (-0.44, 0.052, 0.056), (-0.66, 0.030, 0.036), (-0.80, 0.012, 0.020)] {
+        // The bend grows as it runs down to the tail.
+        let k = (0.78 - z) / 1.58
+        spine.push(rib(f.out(v3(std.f32.sin(clock * 5.0 - k * 4.2) * 0.17 * k * k, 0.0, z)), wide, tall))
+    }
+    m.tube(spine, f.up, grey)
+    for i in 2..8 {
+        let a = spine[i]
+        let mid = Frame { at: a.at, ..f }
+        m.lump(mid, v3(0.0, a.tall * 0.30, 0.0), v3(a.wide * 0.93, a.tall * 0.76, 0.050), dark)
+        m.lump(mid, v3(a.wide * 0.55, a.tall * 0.15, 0.12), v3(a.wide * 0.48, a.tall * 0.42, 0.028), dark)
+        m.lump(mid, v3(-a.wide * 0.55, a.tall * 0.15, 0.12), v3(a.wide * 0.48, a.tall * 0.42, 0.028), dark)
+    }
+    for (i, tall) in [(4u64, 0.17f32), (6, 0.12)] {
+        let root = Frame { at: spine[i].at, ..f }
+        let foot = spine[i].tall * 0.8
+        m.tube([rib(root.out(v3(0.0, foot, 0.08)), 0.010, 0.012), rib(root.out(v3(0.0, foot + tall * 0.4, 0.0)), 0.012, tall * 0.42), rib(root.out(v3(0.0, foot + tall * 0.6, -0.10)), 0.006, tall * 0.38)], f.up, grey)
+    }
+    for x in [-1.0f32, 1.0] {
+        m.flipper(f.out(v3(x * 0.10, -0.04, 0.40)), f.turn(v3(x * 0.86, -0.18, -0.46)).normalize_or_zero(), f.ahead, 0.30, 0.080, grey)
+        m.lump(f, v3(x * 0.092, 0.035, 0.62), v3(0.014, 0.018, 0.024), Skin { color: rgb(0x0a0806), glow: v3(0.10, 0.12, 0.10) })
+    }
+    // Most of its tail fin is the long upper half.
+    let end = spine[8].at
+    let whip = end.sub(spine[7].at).normalize_or_zero()
+    m.tube([rib(end.sub(whip.scale(0.06)), 0.012, 0.030), rib(end.add(whip.scale(0.12)).add(v3(0.0, 0.045, 0.0)), 0.009, 0.062), rib(end.add(whip.scale(0.28)).add(v3(0.0, 0.10, 0.0)), 0.004, 0.022)], f.up, grey)
+}

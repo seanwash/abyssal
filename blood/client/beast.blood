@@ -46,6 +46,8 @@ pub fn Health.glow(h: Health, flare: f32) -> math.Vec3 {
     /// What it sounds while it holds, set to strike, for longer than usual, and the longest it does.
     /// The sound ends with the strike.
     pub held: Option<(u32, f64)> = Option<(u32, f64)>.None
+    /// The push of its wings, if it has any.
+    pub wings: Option<u32> = Option<u32>.None
     /// Its song played whole, for when it is calmed for good.
     pub calmed: u32
     /// Metres its voice carries.
