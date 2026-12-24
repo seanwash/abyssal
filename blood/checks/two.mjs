@@ -14,7 +14,7 @@ const JIT = Number(process.env.JIT ?? 20);
 const APART = 4;
 
 const source = (path) =>
-  readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  readFileSync(new URL(`../${path}`, import.meta.url), "utf-8");
 const CLIENT = readdirSync(new URL("../client/", import.meta.url))
   .filter((file) => file.endsWith(".blood"))
   .map((file) => source(`client/${file}`))
@@ -23,7 +23,7 @@ const CLIENT = readdirSync(new URL("../client/", import.meta.url))
 /** The text of the function called `name`, up to the brace that closes it. */
 const body = (name, text = CLIENT) => {
   const from = text.indexOf(`fn ${name}(`);
-  if (from < 0) {
+  if (from === -1) {
     throw new Error(
       `two.mjs names sounds from the source, and found no ${name}`
     );
@@ -34,19 +34,23 @@ const body = (name, text = CLIENT) => {
 /** What a function calls each sound it loads: the field it goes in, or else the tape it is on. */
 const loads = (name) =>
   [
-    ...body(name).matchAll(/(?:(\w+): (?:\.Some\(\()?)?Speaker\.load\((\w+)/gu),
-  ].map(([, field, tape]) => field ?? tape);
+    ...body(name).matchAll(
+      /(?:(?<field>\w+): (?:\.Some\(\()?)?Speaker\.load\((?<tape>\w+)/gu
+    ),
+  ].map(({ groups: { field, tape } }) => field ?? tape);
 
 /** Sounds in the order the client loads them: as `open` makes each part, with the animals as `stock` lists them. */
 const SOUNDS = [
-  ...body("open").matchAll(/(each_creature)\(|(\w+\.open)\(/gu),
-].flatMap(([, animals, part]) =>
+  ...body("open").matchAll(
+    /(?<animals>each_creature)\(|(?<part>\w+\.open)\(/gu
+  ),
+].flatMap(({ groups: { animals, part } }) =>
   animals
     ? [
         ...body("stock", source("rules/creatures.blood")).matchAll(
-          /^ {8}(\w+)\(/gmu
+          /^ {8}(?<kind>\w+)\(/gmu
         ),
-      ].flatMap(([, kind]) => loads(`${kind}_voice`))
+      ].flatMap(({ groups: { kind } }) => loads(`${kind}_voice`))
     : loads(part)
 );
 
