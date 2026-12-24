@@ -620,8 +620,12 @@ fn Hud.begin(mut h: Hud, dt: f32, w: u32, tall: u32, dot: f32) {
 fn Hud.flash(mut h: Hud) {
     if h.news_left <= 0.0 { return }
     let news = h.news.clone()
-    let ink = h.news_ink.fade(std.f32.min(1.0, h.news_left * 2.0))
-    let half = h.middle(news, h.w / 2.0, 41.0, Set { size: 20.0, ink })
+    let seen = std.f32.min(1.0, h.news_left * 2.0)
+    let set = Set { size: 20.0, ink: h.news_ink.fade(seen) }
+    let half = h.run(news, 0.0, 0.0, set, false) / 2.0
+    // Dark behind the words, as behind the caption, so that they read on brown water and on clear.
+    h.shape(h.w / 2.0 - half * 1.5 - 60.0, -14.0, half * 3.0 + 120.0, 98.0, Shape.Shade, Ink { r: 0.012, g: 0.031, b: 0.043, a: 0.85 * seen })
+    h.middle(news, h.w / 2.0, 41.0, set)
     h.fill(h.w / 2.0 - half - 54.0, 35.0, 40.0, 1.0, RULE)
     h.fill(h.w / 2.0 + half + 14.0, 35.0, 40.0, 1.0, RULE)
 }

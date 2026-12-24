@@ -8,6 +8,8 @@ namespace client
 const POUNDS: f64 = 75.0
 const WHINES: f64 = 20.0
 const LAMPS: u64 = 12
+/// Seconds the bank of silt a blow sends out is seen.
+const ROLLS: f32 = 1.25
 /// How high its crown stands, and how far its weight climbs.
 const CROWN: f32 = 2.5
 const TRAVEL: f32 = 1.12
@@ -231,7 +233,6 @@ fn Game.hammer_by(g: Game, at: rules.P3) -> Option<math.Vec3> {
 /// Adds every hammer on screen to the frame's flesh. `held` is the part your key reaches.
 fn Mesh.hammers(mut m: Mesh, h: Hammers, d: rules.Dive, ground: rules.Ground, held: rules.Target, cam: Camera) {
     for i in 0..h.all.len() {
-        m.tremor(h.all[i], d.hammers[i], ground, cam)
         if !cam.sees(to_v3(d.hammers[i].foot), 7.0) { continue }
         let bolt = Option<u64>.None
         let lever = false
@@ -388,42 +389,30 @@ fn Mesh.blow(mut m: Mesh, k: Pounder, h: rules.Hammer, ground: rules.Ground) {
     }
 }
 
-/// Past its ring, a blow still runs on through the mud as far as it breaks a song: a low ripple that comes
-/// from the hammer's side and passes under whoever `cam` follows. It is far lower than the ring, for it does no harm.
-fn Mesh.tremor(mut m: Mesh, k: Pounder, h: rules.Hammer, ground: rules.Ground, cam: Camera) {
-    let at = cam.at
-    let foot = to_v3(h.foot)
-    let far = rules.hyp2((at.x - foot.x).to_f64(), (at.z - foot.z).to_f64()).to_f32()
-    if h.wrecked() || k.since > 0.8 || far < rules.RING_REACH.to_f32() + 5.0 || far > rules.DIN.to_f32() + 2.0 { return }
-    let mid = std.f32.atan2(at.x - foot.x, at.z - foot.z)
-    let live = std.f32.sin(k.since / 0.8 * 3.1415927)
-    for row in 0..3 {
-        let r = far - 4.5 + k.since * 12.0 - row.to_f32() * 1.1
-        let swell: Vec<Rib> = []
-        for n in 0..=24 {
-            let across = n.to_f32() / 12.0 - 1.0
-            let (s, c) = std.f32.sin_cos(mid + across * 5.0 / far)
+/// Past its ring, a blow still runs on through the mud as far as it breaks a song: a low bank of silt that
+/// rolls in along the floor from the hammer's side and passes under whoever `cam` follows. It does no harm.
+fn Mud.roll(mut m: Mud, h: Hammers, d: rules.Dive, ground: rules.Ground, cam: Camera) {
+    for i in 0..h.all.len() {
+        let since = h.all[i].since
+        let foot = to_v3(d.hammers[i].foot)
+        let far = rules.hyp2((cam.at.x - foot.x).to_f64(), (cam.at.z - foot.z).to_f64()).to_f32()
+        if d.hammers[i].wrecked() || since > ROLLS || far < rules.RING_REACH.to_f32() + 5.0 || far > rules.DIN.to_f32() + 2.0 { continue }
+        let mid = std.f32.atan2(cam.at.x - foot.x, cam.at.z - foot.z)
+        let live = rise(0.0, 0.15, since) * (1.0 - rise(ROLLS * 0.55, ROLLS, since))
+        for n in 0..64 {
+            let odd = ((n * 37) % 64).to_f32() / 64.0
+            let across = (n.to_f32() + 0.5) / 32.0 - 1.0
+            // Its middle runs ahead of its ends. Most of it is in the front, and the rest thins out behind.
+            let back = across * across * 2.4 + odd * odd * odd * 4.5
+            let r = far - 6.0 + since * 9.0 - back
+            let (s, c) = std.f32.sin_cos(mid + across * 4.6 / far)
             let p = v3(foot.x + s * r, 0.0, foot.z + c * r)
-            p.y = ground.height_at(p.x.to_f64(), p.z.to_f64()).to_f32()
-            let size = live * (1.0 - across * across) * (1.0 - row.to_f32() * 0.28)
-            swell.push(rib(p, 0.30 * size, 0.08 * size))
-        }
-        m.tube(swell, math.Vec3.Y, Skin { color: rgb(0x5e4a2e), glow: THROWN.scale(0.22 * live), mottle: 1.0 })
-        for n in 0..44 {
-            let odd = ((n * 17 + row * 13) % 44).to_f32() / 44.0
-            let across = (n.to_f32() + odd) / 44.0 * 2.0 - 1.0
-            let (s, c) = std.f32.sin_cos(mid + across * 5.0 / far)
-            let from = r + (odd - 0.5) * 0.7
-            let base = v3(foot.x + s * from, 0.0, foot.z + c * from)
-            base.y = ground.height_at(base.x.to_f64(), base.z.to_f64()).to_f32()
-            // It dies away to each side, and each row is lower than the one before.
-            let tall = (0.14 + 0.40 * odd) * live * (1.0 - across * across) * (1.0 - row.to_f32() * 0.25)
-            // Flat to the camera, since from the hammer's side the ripple would be seen edge on.
-            let half = cam.right.scale(0.03 + 0.05 * odd)
-            let skin = Skin { color: rgb(0x5e4a2e), glow: THROWN.scale((0.25 + odd * 0.35) * live), mottle: 0.9 }
-            let first = m.count
-            for corner in [base.sub(half), base.add(half), base.add(v3(0.0, tall, 0.0)).add(half.scale(0.4)), base.add(v3(0.0, tall * 0.85, 0.0)).sub(half.scale(0.5))] { m.dot(corner, math.Vec3.Y, skin) }
-            for x in [0u32, 1, 2, 0, 2, 3] { m.index.push(first + x) }
+            let size = (0.80 - 0.34 * odd) * (1.0 - 0.45 * across * across)
+            // Each clot heaves up and over as it goes.
+            let heave = std.f32.sin(since * 11.0 + odd * 40.0) * 0.07
+            p.y = ground.height_at(p.x.to_f64(), p.z.to_f64()).to_f32() + size * 0.30 + heave
+            let dense = 0.88 * live * (1.0 - 0.7 * odd) * (1.0 - 0.6 * across * across)
+            for x in [p.x, p.y, p.z, size, dense, odd * 40.0, 1.0] { m.data.push(x) }
         }
     }
 }

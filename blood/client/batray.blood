@@ -312,20 +312,25 @@ pub struct Mud { puffs: Vec<Puff>, rng: rules.Rng, mesh: u32, program: u32, data
 const PUFFS: u64 = 44
 
 const MUD_VS: str = r#"
-layout(location = 0) in vec2 corner; layout(location = 8) in vec4 where; layout(location = 9) in vec2 how;
-out vec2 q; out vec3 p; flat out vec2 h;
-void main() { q = corner; h = how; p = where.xyz + (G[16].xyz * corner.x + G[17].xyz * corner.y) * where.w; // It is drawn this side of the floor it hangs over, which would cut it off sharp.
-  gl_Position = project(p + BACK * where.w * 1.6);
+layout(location = 0) in vec2 corner; layout(location = 8) in vec4 where; layout(location = 9) in vec3 how;
+out vec2 q; out vec3 p; flat out vec3 h;
+void main() {
+  // What a hammer's blow sends rolling lies flatter, how.z 1, and passes under a diver instead of before them.
+  q = corner; h = how; p = where.xyz + (G[16].xyz * corner.x + G[17].xyz * corner.y * mix(1.0, 0.62, how.z)) * where.w;
+  // It is drawn this side of the floor it hangs over, which would cut it off sharp.
+  gl_Position = project(p + BACK * where.w * mix(1.6, 0.6, how.z));
 }"#
 
 const MUD_FS: str = r#"
-in vec2 q; in vec3 p; flat in vec2 h;
+in vec2 q; in vec3 p; flat in vec3 h;
 void main() {
   float r = length(q); if (r > 1.0) discard;
   float torn = noise(vec3(q * 1.7 + h.y, TIME * 0.18 + h.y)) * 0.65 + noise(vec3(q * 4.3 - h.y, TIME * 0.25)) * 0.35;
   float a = h.x * smoothstep(1.0, 0.15, r + (torn - 0.5) * 0.9) * (1.0 - r * r);
   vec3 to, c = mix(vec3(0.075, 0.058, 0.034), vec3(0.20, 0.160, 0.100), smoothstep(0.25, 0.75, torn));
   c *= daylight(p.y) * (0.62 + 0.5 * (q.y * 0.5 + 0.5)) + 0.03 + landed(beam(p, G[8], G[9], to)) * 0.22 + landed(beam(p, G[14], G[15], to)) * 0.22;
+  // That silt is paler, and its crest catches the light.
+  c += h.z * vec3(0.25, 0.178, 0.095) * smoothstep(-0.5, 0.7, q.y + (torn - 0.5) * 1.4);
   color = vec4(murk(c, p) * a, a);
 }"#
 
@@ -352,7 +357,7 @@ fn Mud.puff(mut m: Mud, at: math.Vec3, spread: f32, r: f32, dense: f32, life: f3
 /// `here` is where one too thin to see is drawn, so that the first frame has the shader ready.
 fn Mud.step(mut m: Mud, here: math.Vec3, stream: math.Vec3, dt: f32) {
     m.data.clear()
-    for x in [here.x, here.y, here.z, 0.1, 0.0, 0.0] { m.data.push(x) }
+    for x in [here.x, here.y, here.z, 0.1, 0.0, 0.0, 0.0] { m.data.push(x) }
     let slow = std.f32.exp(-1.1 * dt)
     for p in mut m.puffs {
         p.age += dt
@@ -361,7 +366,7 @@ fn Mud.step(mut m: Mud, here: math.Vec3, stream: math.Vec3, dt: f32) {
         p.r += dt * 0.22
         let k = p.age / p.life
         let seen = p.dense * rise(0.0, 0.10, k) * (1.0 - rise(0.35, 1.0, k))
-        for x in [p.at.x, p.at.y, p.at.z, p.r, seen, p.seed] { m.data.push(x) }
+        for x in [p.at.x, p.at.y, p.at.z, p.r, seen, p.seed, 0.0] { m.data.push(x) }
     }
     m.puffs.retain { p => p.age < p.life }
 }
@@ -369,8 +374,8 @@ fn Mud.step(mut m: Mud, here: math.Vec3, stream: math.Vec3, dt: f32) {
 pub fn Mud.draw(m: Mud, globals: [f32]) needs { Gpu } {
     if m.data.len() == 0 { return }
     Gpu.use_program(m.program, globals)
-    Gpu.instances(m.mesh, [4u8, 2], m.data)
-    Gpu.draw(m.mesh, (m.data.len() / 6).to_u32())
+    Gpu.instances(m.mesh, [4u8, 3], m.data)
+    Gpu.draw(m.mesh, (m.data.len() / 7).to_u32())
 }
 
 /// What else moves on the mudflats, as it was last drawn.
