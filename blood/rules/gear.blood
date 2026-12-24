@@ -123,7 +123,7 @@ pub fn Power.facts(p: Power) -> PowerFacts {
         }
         .Oystercatcher => PowerFacts {
             name: "Oystercatcher’s Chisel", slot: .Rig, perks: [Perk { stat: .Guard, amount: 12 }, Perk { stat: .Harpoon, amount: 15 }]
-            power: "Your harpoon goes through plating from any side."
+            power: "Your harpoon goes through shut plating, but bites deeper where it’s open."
             note: "The black oystercatcher works the rocks at low tide, prying mussels open and knocking limpets loose with a bill like a chisel."
             lost: "plating stops your harpoon again"
         }
