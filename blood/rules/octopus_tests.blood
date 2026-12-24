@@ -70,7 +70,7 @@ test "a diver swims from the gate to the exit and back past the den at any depth
 
 test "what lies in the ruins can be bagged without rousing the octopus" {
     let reef = Reef.cannery_row()
-    for s in spots() {
+    for s in Zone.CanneryRow.place().spots {
         if s.at.u > -70.0 { continue }
         let d = in_the_ruins(reef, .None, false)
         d.divers[0].body.at = reef.floor_at(s.at).plus(P3 { x: 0.0, y: 1.0, z: 0.0 })
@@ -336,7 +336,7 @@ test "it goes back to where it lay once every diver has left it" {
     let reef = Reef.cannery_row()
     let d = roused(reef, .None, false)
     d.beasts[OCTO].mind = .Octopus(Octopus { mood: .Sit { rest: 3.0 }, verse: 1 })
-    d.divers[0].body.at = STATIONS[2].at.at_height(-3.0)
+    d.divers[0].body.at = d.place.lines[2].at.at_height(-3.0)
     for _i in 0..240 { d.step_alone(reef, 0, Stroke {}) }
     assert !d.octo().awake() && !d.octo().hidden()
     assert d.octo().verse == 0

@@ -1,0 +1,35 @@
+/// Every zone in the game. To add one, write its map, its place and its animals in a file of its own
+/// beside cannery_row.blood, then give it a line in each list here. The compiler names every list
+/// that lacks one.
+namespace rules
+
+/// Saves hold these by name, so renaming one forgets who was there.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Zone { CanneryRow }
+
+/// What a zone is, apart from its reef and what lives in it.
+pub struct Place {
+    pub zone: Zone
+    pub name: str
+    /// How the plate is headed there.
+    pub plate: str
+    pub areas: Vec<Area>
+    /// Its station lines, the last of them at the exit, and the one a new party goes in at.
+    pub lines: Vec<Station>
+    first: u64
+    /// Every find that lies on its reef as an evening begins.
+    spots: Vec<Spot>
+    /// Where the tide can uncover gear, if anywhere.
+    tide: Vec<Uv>
+    /// The corners of a drone's patrol, and how deep each is. Without any, no drone comes here.
+    patrol: Vec<(Uv, f64)>
+    /// Whether the Surge Gate is here.
+    gated: bool = false
+}
+
+pub fn Zone.place(z: Zone) -> Place { match z { .CanneryRow => cannery_place() } }
+
+/// Builds a zone's reef.
+pub fn Zone.reef(z: Zone) -> Reef { match z { .CanneryRow => Reef.cannery_row() } }
+
+/// Every animal in this reef, at home. They keep this order, by which browsers and finds know them.
+fn Reef.animals(r: Reef) -> Vec<Beast> { match r.zone { .CanneryRow => cannery_animals(r) } }

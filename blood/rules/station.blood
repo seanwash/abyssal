@@ -11,46 +11,37 @@ const PASSED: f64 = 6.0
 
 pub struct Station { pub name: str, pub at: Uv }
 
-pub const STATIONS: [Station; 3] = [
-    Station { name: "San Carlos Beach", at: Uv { u: 112.0, v: -23.0 } },
-    Station { name: "McAbee Fork", at: MID_LINE },
-    Station { name: "Cannery Row exit", at: Uv { u: -114.0, v: -12.0 } },
-]
-/// Where a new party goes in, by the lingcod.
-const FIRST_LINE: u64 = 1
-
 /// How far `p` is from station `i`'s line, across the water.
-pub fn line_away(i: u64, p: P3) -> f64 {
-    let at = STATIONS[i].at.at_height(0.0)
+pub fn Dive.line_away(d: Dive, i: u64, p: P3) -> f64 {
+    let at = d.place.lines[i].at.at_height(0.0)
     hyp2(at.x - p.x, at.z - p.z)
 }
 
 /// The station whose line is nearest `p`.
-pub fn nearest_line(p: P3) -> u64 {
+pub fn Dive.nearest_line(d: Dive, p: P3) -> u64 {
     let best: u64 = 0
-    for i in 1..STATIONS.len() { if line_away(i, p) < line_away(best, p) { best = i } }
+    for i in 1..d.place.lines.len() { if d.line_away(i, p) < d.line_away(best, p) { best = i } }
     best
 }
 
-/// Where seat `i` goes in beside station `line`: a little way down, and off the floor.
-fn entry(reef: Reef, line: u64, i: u64) -> Body {
+/// Where seat `i` goes in beside the station line at `at`: a little way down, and off the floor.
+fn entry(reef: Reef, at: Uv, i: u64) -> Body {
     let side: f64 = if i == 0 { 0.0 } else { 2.2 }
-    let at = STATIONS[line].at
     let p = uv(at.u + 1.0, at.v - 1.5 - side).at_height(-3.0)
     p.y = std.f64.max(p.y, reef.ground.height_at(p.x, p.z) + 1.0)
     Body { at: p, vel: P3.ZERO, yaw: 2.356 }
 }
 
 /// Whether a diver at `p` could climb out.
-fn at_line(p: P3) -> bool { p.y > SURFACE_Y - CLIMB_DEPTH && line_away(nearest_line(p), p) < LINE_REACH }
+fn Dive.at_line(d: Dive, p: P3) -> bool { p.y > SURFACE_Y - CLIMB_DEPTH && d.line_away(d.nearest_line(p), p) < LINE_REACH }
 
 /// Makes a line any diver is passing the one everyone goes back in at.
 fn Dive.pass_lines(mut d: Dive) {
     for i in 0u64..2 {
         if !d.divers[i].swimming() { continue }
         let at = d.divers[i].body.at
-        let line = nearest_line(at)
-        if line != d.line && line_away(line, at) < PASSED {
+        let line = d.nearest_line(at)
+        if line != d.line && d.line_away(line, at) < PASSED {
             d.line = line
             d.events.push(Event.Passed { line })
         }
@@ -59,7 +50,7 @@ fn Dive.pass_lines(mut d: Dive) {
 
 /// Diver `i` climbs out and logs what they bagged.
 fn Dive.climb(mut d: Dive, i: u64) {
-    d.line = nearest_line(d.divers[i].body.at)
+    d.line = d.nearest_line(d.divers[i].body.at)
     let finds: Vec<Find> = []
     let trip = d.log.trips + 1
     let gear: u64 = 0
@@ -79,7 +70,7 @@ fn Dive.climb(mut d: Dive, i: u64) {
         }
     }
     d.divers[i].aboard = true
-    if d.line == STATIONS.len() - 1 { d.divers[i].kept = false }
+    if d.line == d.place.lines.len() - 1 { d.divers[i].kept = false }
     d.divers[i].body.vel = P3.ZERO
     d.events.push(Event.Climbed { who: i, finds: finds.len() + gear })
     // An empty bag leaves what the trip before brought still marked new.
@@ -139,9 +130,9 @@ pub fn Dive.evening_waits(d: Dive) -> Option<Refusal> {
 fn Dive.renew(mut d: Dive, reef: Reef) -> Option<Refusal> {
     if d.evening_waits() is .Some(why) { return .Some(why) }
     for b in mut d.beasts { b = b.anew() }
-    d.drone = Drone.new(0)
+    d.drone = d.place.drone(0)
     for i in 0u64..2 { d.divers[i].kept = false }
-    d.gate = Gate {}
+    d.gate = d.place.gate()
     d.lay_out(reef)
     d.events.push(Event.Evening)
     .None

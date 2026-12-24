@@ -1,23 +1,11 @@
-/// Zone 1, Cannery Row, as authored in the TypeScript game's `shared/zones`, and the builder that
-/// grows a `Reef` from it.
+/// How any zone's reef is grown from a plan: its floor, the boulders placed on it, and the kelp
+/// between them. The zones themselves are listed in zones.blood.
 namespace rules
 
-/// The swimmable area in the map frame.
-pub const U0: f64 = -122.0
-pub const U1: f64 = 134.0
-pub const V0: f64 = -40.0
-pub const V1: f64 = 72.0
 const MARGIN: f64 = 28.0
 const STEP: f64 = 0.5
 const RAMP: f64 = 3.5
-const SEED: u32 = 7
 const TURN: f64 = 6.283185307179586
-
-pub const LINGCOD_NEST: Uv = Uv { u: 46.0, v: 5.0 }
-pub const CABEZON_NEST: Uv = Uv { u: 88.0, v: 6.5 }
-pub const MID_LINE: Uv = Uv { u: 32.0, v: 5.0 }
-/// A flat ledge at the waterline on the breakwater's west face, where the sick sea lion lies.
-pub const LEDGE: Uv = Uv { u: 128.3, v: -6.0 }
 
 @derive(Copy, Eq) enum Layer { Reef, Barren, Fill }
 @derive(Copy) struct Shape { at: Uv, ru: f64, rv: f64 }
@@ -29,77 +17,22 @@ pub const LEDGE: Uv = Uv { u: 128.3, v: -6.0 }
 @derive(Copy) struct Clearing { at: Uv, r: f64 }
 struct Lane { path: Vec<Uv>, half: f64 }
 
+/// What a zone's reef is grown from.
 struct Plan {
+    seed: u32
+    bounds: Bounds
     mounds: Vec<Mound>
     ridges: Vec<Ridge>
     crevices: Vec<Crevice>
     groves: Vec<Grove>
     lanes: Vec<Lane>
     clearings: Vec<Clearing>
+    /// Rock grazed bare of weed.
+    grazed: Vec<Shape>
 }
 
 fn shape(u: f64, v: f64, ru: f64, rv: f64) -> Shape { Shape { at: uv(u, v), ru, rv } }
 fn mound(s: Shape, h: f64, layer: Layer) -> Mound { Mound { shape: s, h, layer } }
-
-/// The main route, beach to exit, kept clear of kelp.
-pub fn route() -> Vec<Uv> {
-    [
-        uv(112.0, -24.0), uv(118.0, -10.0), uv(122.0, 6.0), uv(112.0, 10.0), uv(98.0, 2.0), uv(80.0, -2.0),
-        uv(60.0, 4.0), uv(40.0, 6.0), uv(20.0, 4.0), uv(0.0, 8.0), uv(-18.0, 12.0), uv(-34.0, 15.0),
-        uv(-50.0, 16.0), uv(-64.0, 16.5), uv(-76.0, 12.0), uv(-92.0, 0.0), uv(-114.0, -12.0),
-    ]
-}
-
-fn plan() -> Plan {
-    let main = route()
-    Plan {
-        mounds: [
-            mound(shape(124.0, -6.0, 7.0, 20.0), 1.4, .Reef),
-            mound(shape(98.0, 6.0, 9.0, 6.0), 2.0, .Reef),
-            mound(shape(88.0, 6.5, 4.0, 3.5), 0.6, .Reef),
-            mound(shape(74.0, -6.0, 8.0, 5.0), 1.5, .Reef),
-            mound(shape(44.0, 10.0, 10.0, 6.0), 2.2, .Reef),
-            mound(shape(18.0, -2.0, 9.0, 6.0), 1.8, .Reef),
-            mound(shape(-12.0, 4.0, 7.0, 5.0), 1.2, .Reef),
-            mound(shape(2.0, -20.0, 8.0, 5.5), 1.8, .Fill),
-            mound(shape(-34.0, 15.0, 15.0, 8.0), 1.0, .Barren),
-            mound(shape(-98.0, -4.0, 14.0, 9.0), 1.0, .Fill),
-        ]
-        ridges: [
-            Ridge { a: uv(131.0, -44.0), b: uv(133.0, 16.0), half: 9.0, top: -1.5 },
-            Ridge { a: uv(-64.0, -44.0), b: uv(-64.0, 11.0), half: 6.0, top: -3.0 },
-            Ridge { a: uv(-64.0, 22.0), b: uv(-64.0, 90.0), half: 6.0, top: -3.0 },
-        ]
-        crevices: [
-            Crevice { at: uv(121.0, 5.0), len: 4.0, half: 1.6, depth: 2.4 },
-            Crevice { at: uv(98.0, 10.0), len: 4.0, half: 1.6, depth: 2.4 },
-            Crevice { at: uv(20.0, 2.0), len: 4.0, half: 1.5, depth: 2.6 },
-            Crevice { at: uv(-30.0, 19.0), len: 3.5, half: 1.5, depth: 2.2 },
-        ]
-        groves: [
-            Grove { shape: shape(118.0, 12.0, 8.0, 7.0), n: 24 },
-            Grove { shape: shape(86.0, 0.0, 26.0, 14.0), n: 150 },
-            Grove { shape: shape(30.0, 5.0, 28.0, 15.0), n: 160 },
-            Grove { shape: shape(-2.0, -12.0, 14.0, 8.0), n: 40 },
-            Grove { shape: shape(-98.0, 12.0, 10.0, 7.0), n: 26 },
-        ]
-        lanes: [
-            Lane { path: main.slice(2, 12), half: 2.6 },
-            Lane {
-                path: [uv(104.0, -6.0), uv(80.0, -10.0), uv(56.0, -6.0), uv(36.0, -6.0), uv(14.0, -8.0), uv(0.0, -2.0)]
-                half: 2.2
-            },
-            Lane { path: [uv(32.0, 5.0), uv(18.0, -6.0), uv(4.0, -16.0)], half: 1.8 },
-            Lane { path: main.slice(13, 17), half: 2.4 },
-        ]
-        clearings: [
-            Clearing { at: uv(112.0, -22.0), r: 5.0 },
-            Clearing { at: LINGCOD_NEST, r: 3.0 },
-            Clearing { at: CABEZON_NEST, r: 2.5 },
-            Clearing { at: MID_LINE, r: 3.5 },
-        ]
-    }
-}
 
 fn segment_distance(p: Uv, a: Uv, b: Uv) -> f64 {
     let du = b.u - a.u
@@ -134,12 +67,6 @@ fn crevice_depth(p: Uv, c: Crevice) -> f64 {
     c.depth * (1.0 - k * k * (3.0 - 2.0 * k)) * (1.0 - r * r * (3.0 - 2.0 * r))
 }
 
-fn shore(u: f64) -> f64 { -34.0 - 2.0 * smooth(40.0, 0.0, u.abs()) + 8.0 * smooth(-50.0, -100.0, u) }
-
-fn depth(offshore: f64) -> f64 {
-    std.f64.max(-3.0, if offshore < 15.0 { offshore * 0.4 } else { 6.0 + (offshore - 15.0) * 0.17 })
-}
-
 @derive(Copy) struct Sample { h: f64, reef: f64, barren: f64, fill: f64 }
 
 fn Sample.cover(mut s: Sample, layer: Layer, k: f64) {
@@ -150,10 +77,11 @@ fn Sample.cover(mut s: Sample, layer: Layer, k: f64) {
     }
 }
 
-fn sample_ground(pl: Plan, p: Uv) -> Sample {
+/// The floor at `p`, where `bed` is how high it lies with nothing on it.
+fn sample_ground(pl: Plan, p: Uv, bed: f64) -> Sample {
     let u = p.u
     let v = p.v
-    let s = Sample { h: -depth(v - shore(u)), reef: 0.0, barren: 0.0, fill: 0.0 }
+    let s = Sample { h: bed, reef: 0.0, barren: 0.0, fill: 0.0 }
     s.h += (fbm(u * 0.08, v * 0.08, 4, 11) - 0.5) * 1.6
     s.h += std.f64.sin(u * 0.9 + std.f64.sin(v * 0.35) * 1.6) * 0.06
     let ragged = (fbm(u * 0.3, v * 0.3, 2, 5) - 0.5) * 0.5
@@ -183,25 +111,28 @@ fn sample_ground(pl: Plan, p: Uv) -> Sample {
             s.cover(.Reef, smooth(0.0, 0.6, cut))
         }
     }
-    // The barren is grazed a little wider than its mound.
-    let d = hyp2((u + 34.0) / 16.0, (v - 15.0) / 9.0)
-    if d < 1.3 { s.cover(.Barren, smooth(0.05, 0.4, 1.0 - d + ragged)) }
+    for g in pl.grazed {
+        let d = hyp2((u - g.at.u) / g.ru, (v - g.at.v) / g.rv)
+        if d < 1.3 { s.cover(.Barren, smooth(0.05, 0.4, 1.0 - d + ragged)) }
+    }
     s
 }
 
 /// A share of the floor held to 1/255 steps, as the TypeScript game's byte layers are.
 fn share(x: f64) -> f32 { ((x * 255.0 + 0.5).floor() / 255.0).to_f32() }
 
-fn build_ground(pl: Plan) -> Ground {
-    let u0 = U0 - MARGIN
-    let v0 = V0 - MARGIN
-    let nu = ((U1 - U0 + MARGIN * 2.0) / STEP).ceil().to_u64() + 1
-    let nv = ((V1 - V0 + MARGIN * 2.0) / STEP).ceil().to_u64() + 1
+fn build_ground(pl: Plan, bed: (Uv) -> f64) -> Ground {
+    let b = pl.bounds
+    let u0 = b.u0 - MARGIN
+    let v0 = b.v0 - MARGIN
+    let nu = ((b.u1 - b.u0 + MARGIN * 2.0) / STEP).ceil().to_u64() + 1
+    let nv = ((b.v1 - b.v0 + MARGIN * 2.0) / STEP).ceil().to_u64() + 1
     let height: Vec<f32> = Vec.with_capacity(nu * nv)
     let makeup: Vec<Makeup> = Vec.with_capacity(nu * nv)
     for j in 0..nv {
         for i in 0..nu {
-            let s = sample_ground(pl, uv(u0 + i.to_f64() * STEP, v0 + j.to_f64() * STEP))
+            let at = uv(u0 + i.to_f64() * STEP, v0 + j.to_f64() * STEP)
+            let s = sample_ground(pl, at, bed(at))
             height.push(s.h.to_f32())
             makeup.push(Makeup { reef: share(s.reef), barren: share(s.barren), fill: share(s.fill) })
         }
@@ -217,6 +148,9 @@ fn Placer.add(mut p: Placer, at: P3, r: f64, sy: f64, stone: Stone) {
     let seed = (p.rng.next() * 1.0e6).floor().to_u32()
     p.boulders.push(Boulder { at, r, sy, rot, seed, stone })
 }
+
+/// Starts on a zone's boulders, once its floor is there to put them on.
+fn Placer.on(pl: Plan, bed: (Uv) -> f64) -> Placer { Placer { ground: build_ground(pl, bed), boulders: [], rng: Rng.new(pl.seed) } }
 
 /// A boulder with a third of it buried in the floor.
 fn Placer.rock(mut p: Placer, m: Uv, r: f64, sy: f64, stone: Stone) {
@@ -274,32 +208,6 @@ fn Placer.field(mut p: Placer, s: Shape, n: u64, r0: f64, r1: f64, sy: Option<f6
     }
 }
 
-fn place_rocks(mut p: Placer, lanes: [Lane]) {
-    p.wall(uv(130.0, -40.0), uv(133.0, 14.0), 2.6)
-    p.add(LEDGE.at_height(-0.4), 1.6, 0.35, .Granite)
-    p.field(shape(125.0, -8.0, 4.0, 18.0), 22, 0.7, 1.8, .Some(0.7), .Granite, [])
-    p.field(shape(118.0, 10.0, 6.0, 5.0), 6, 0.6, 1.4, .None, .Granite, [])
-    p.field(shape(98.0, 6.0, 8.0, 5.0), 12, 0.6, 2.2, .None, .Granite, lanes)
-    p.field(shape(74.0, -6.0, 7.0, 4.0), 8, 0.6, 2.2, .None, .Granite, lanes)
-    p.field(shape(44.0, 10.0, 9.0, 5.0), 12, 0.6, 2.2, .None, .Granite, lanes)
-    p.field(shape(18.0, -2.0, 8.0, 5.0), 10, 0.6, 2.2, .None, .Granite, lanes)
-    p.field(shape(-12.0, 4.0, 6.0, 4.0), 6, 0.6, 2.2, .None, .Granite, lanes)
-    p.rock(uv(CABEZON_NEST.u - 0.5, CABEZON_NEST.v + 2.4), 1.5, 0.7, .Granite)
-    p.rock(uv(CABEZON_NEST.u + 2.2, CABEZON_NEST.v + 1.2), 1.0, 0.75, .Granite)
-    // The lingcod's den, sheltering its nest from the north.
-    p.rock(uv(47.0, 8.5), 2.2, 0.65, .Granite)
-    p.on_top(1.2, 0.8, 0.3, -0.2)
-    p.rock(uv(44.0, 9.5), 1.6, 0.7, .Granite)
-    let nook: Vec<Lane> = [Lane { path: [uv(2.0, -20.0), uv(2.0, -26.0)], half: 1.5 }]
-    p.field(shape(2.0, -20.0, 6.0, 4.0), 26, 0.35, 1.3, .Some(0.6), .Fill, nook)
-    p.field(shape(-8.0, -16.0, 4.0, 4.0), 5, 1.0, 2.0, .None, .Granite, [])
-    p.field(shape(12.0, -14.0, 4.0, 3.0), 4, 1.0, 1.8, .None, .Granite, [])
-    p.field(shape(-34.0, 15.0, 12.0, 7.0), 7, 0.7, 1.8, .None, .Granite, lanes)
-    p.wall(uv(-64.0, -36.0), uv(-64.0, 13.0), 2.4)
-    p.wall(uv(-64.0, 20.0), uv(-64.0, 76.0), 2.4)
-    p.field(shape(-98.0, -4.0, 12.0, 8.0), 10, 1.0, 2.4, .Some(0.35), .Fill, lanes)
-}
-
 /// Whether a kelp plant can root at `m`.
 fn kelp_fits(pl: Plan, r: Reef, m: Uv, w: P3) -> bool {
     let soil = r.ground.makeup_at(m)
@@ -318,7 +226,7 @@ fn kelp_fits(pl: Plan, r: Reef, m: Uv, w: P3) -> bool {
 }
 
 fn plant_kelp(pl: Plan, mut r: Reef) {
-    let rng = Rng.new(SEED + 1)
+    let rng = Rng.new(pl.seed + 1)
     for g in pl.groves {
         let placed: u64 = 0
         let tries: u64 = 0
@@ -340,17 +248,11 @@ fn plant_kelp(pl: Plan, mut r: Reef) {
     }
 }
 
-/// Builds Cannery Row. The server and every browser build the same reef from the same seed.
-pub fn Reef.cannery_row() -> Reef {
-    let pl = plan()
-    let p = Placer { ground: build_ground(pl), boulders: [], rng: Rng.new(SEED) }
-    place_rocks(mut p, pl.lanes)
+/// The reef these boulders lie on, with its kelp planted round them.
+fn Placer.reef(move p: Placer, zone: Zone, pl: Plan) -> Reef {
     let Placer { ground, boulders, .. } = move p
     let rocks = RockGrid.build(boulders)
-    let r = Reef { ground, boulders, rocks, kelp: [] }
+    let r = Reef { zone, bounds: pl.bounds, ground, boulders, rocks, kelp: [] }
     plant_kelp(pl, mut r)
-    // Last, so that everything before it lies where the TypeScript game has it.
-    raise_ruins(r.ground, mut r.boulders)
-    r.rocks = RockGrid.build(r.boulders)
     r
 }

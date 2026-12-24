@@ -360,14 +360,6 @@ fn Dive.even_out(mut d: Dive, dt: f64) {
     d.divers[1].air += flow
 }
 
-/// Where the tide can uncover gear, from the shallows out to the deep end of the Anchovy Line.
-const TIDE: [Uv; 22] = [
-    Uv { u: 104.0, v: -20.0 }, Uv { u: 116.0, v: -14.0 }, Uv { u: 120.0, v: -2.0 }, Uv { u: 114.0, v: 14.0 }, Uv { u: 104.0, v: 6.0 },
-    Uv { u: 94.0, v: -8.0 }, Uv { u: 84.0, v: 10.0 }, Uv { u: 76.0, v: -10.0 }, Uv { u: 66.0, v: 8.0 }, Uv { u: 54.0, v: -4.0 },
-    Uv { u: 38.0, v: 12.0 }, Uv { u: 26.0, v: -4.0 }, Uv { u: 12.0, v: 8.0 }, Uv { u: 10.0, v: -10.0 }, Uv { u: -6.0, v: -14.0 },
-    Uv { u: -14.0, v: 9.0 }, Uv { u: -26.0, v: 20.0 }, Uv { u: -46.0, v: 12.0 }, Uv { u: 70.0, v: 26.0 }, Uv { u: 84.0, v: 42.0 },
-    Uv { u: 98.0, v: 56.0 }, Uv { u: 110.0, v: 64.0 },
-]
 /// How many pieces the tide keeps out at once.
 const TIDE_PIECES: u64 = 6
 /// How far from a creature its gear comes loose, toward the diver who freed it.
@@ -376,13 +368,13 @@ const FREED: f64 = 1.2
 /// Whether this is one of the tide's places in the haul.
 fn Loot.of_tide(l: Loot) -> bool { l.thing is .Gear { .. } && l.from.is_none() }
 
-/// Keeps a place in the haul for each piece the tide has out, then one for each animal's and the drone's. `left` is
+/// Keeps a place in the haul for each piece the tide has out, then one for each animal's and any drone's. `left` is
 /// what the tide had out before.
 fn Dive.lay_gear(mut d: Dive, left: [Loot]) {
     let none = Loot { thing: .Gear { piece: Piece {} }, lot: .Away, at: P3.ZERO, home: P3.ZERO }
     for i in 0..TIDE_PIECES { d.haul.push(if i < left.len() { left[i] } else { none }) }
     for i in 0..d.beasts.len() { if d.beasts[i].leaves().len() > 0 { d.haul.push(Loot { from: .Some(i), ..none }) } }
-    d.haul.push(Loot { from: .Some(d.beasts.len()), ..none })
+    if d.drone.here { d.haul.push(Loot { from: .Some(d.beasts.len()), ..none }) }
 }
 
 /// The better finds of the luckier diver.
@@ -422,10 +414,11 @@ fn Dive.uncover(mut d: Dive, reef: Reef, i: u64) {
     for k in 0..d.haul.len() {
         if !d.haul[k].of_tide() || d.haul[k].lot != Lot.Away { continue }
         let free: Vec<P3> = []
-        for place in TIDE {
+        for place in d.place.tide {
             let at = reef.rest_at(place)
             if !d.haul.any({ l => l.of_tide() && l.lot == Lot.Lying && l.at.dist(at) < 1.5 }) { free.push(at) }
         }
+        if free.len() == 0 { return }
         let at = free[d.chance.below(free.len())]
         let piece = d.roll_piece(d.luck() + std.f64.max(0.0, (-at.y - 5.0) / 8.0), false, .None)
         d.haul[k] = Loot { thing: .Gear { piece }, lot: .Lying, at, home: at, ..d.haul[k] }

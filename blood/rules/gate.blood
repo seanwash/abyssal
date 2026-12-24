@@ -41,7 +41,10 @@ const VALVE_REACH: f64 = 2.4
 const VALVE_TIME: f64 = 4.0
 
 /// The valve, 0 shut to 1 open. It never slips back, and the surge weakens as it opens.
-@derive(Copy) pub struct Gate { pub open: f64 = 0.0 }
+/// A zone without the gate has one that stands open, so that nothing comes of it.
+@derive(Copy) pub struct Gate { pub open: f64 = 0.0, pub here: bool = true }
+
+fn Place.gate(p: Place) -> Gate { if p.gated { Gate {} } else { Gate { open: 1.0, here: false } } }
 
 /// How fast the water runs out through the gap `clock` seconds into the dive, in metres a second.
 /// It is below 0 while it draws in.

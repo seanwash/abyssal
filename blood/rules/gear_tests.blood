@@ -106,7 +106,7 @@ fn in_reach(reef: Reef, at: P3) -> bool {
 
 test "a diver can reach all gear, wherever the tide uncovers it or an animal frees it" {
     let reef = Reef.cannery_row()
-    for place in TIDE { assert in_reach(reef, reef.rest_at(place)) }
+    for place in Zone.CanneryRow.place().tide { assert in_reach(reef, reef.rest_at(place)) }
     // An animal calmed at the foot of each boulder an animal can be driven to, by a diver on its far side.
     for k in 0..reef.boulders.len() {
         let rock = reef.boulders[k]

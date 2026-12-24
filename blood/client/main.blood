@@ -3,7 +3,6 @@ namespace client
 
 struct Game {
     reef: rules.Reef
-    areas: Vec<rules.Area>
     view: View
     scenery: Scenery
     forest: Forest
@@ -83,7 +82,6 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool) ->
         .None => Option<f32>.None
     }
     let reef = rules.Reef.cannery_row()
-    let areas = rules.areas()
     let scenery = Scenery.build(reef)
     let forest = Forest.grow(reef.kelp)
     let dive = rules.Dive.new(reef, rules.Log.new())
@@ -103,13 +101,13 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool) ->
     // shows the dive: a graphics card finishes building a shader only when it is first drawn.
     bubbles.burst(to_v3(start.at))
     std.hot.box_new<Game>(Game {
-        mood: Mood.of(areas[rules.area_at(areas, start.at.x, start.at.z)].water)
+        mood: Mood.of(dive.place.areas[rules.area_at(dive.place.areas, start.at.x, start.at.z)].water)
         creatures: each_creature(dive)
         was: dive.bodies()
         shelf: dive.shelf(0)
         desk: Desk {}
         hud: Hud.open(roman, italic, dive)
-        reef, areas, scenery, forest, dive, view
+        reef, scenery, forest, dive, view
         line: Line.new(if option(asked, "at").is_some() { "" } else { option(asked, "party") ?? "" }, dived)
         me: 0
         pinned: pinned.is_some()
@@ -452,7 +450,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 g.hud.tell(if who == g.me { "Your buddy brought you back." } else { "Your buddy breathes again." }, PAPER, 3.0)
             }
             .Wiped => {
-                let place = rules.STATIONS[g.dive.line].name.clone()
+                let place = g.dive.place.lines[g.dive.line].name.clone()
                 g.hud.tell(if lost { "Everyone is out of air. You start again at $place, and your bag’s finds are back on the reef." } else { "Everyone is out of air. You start again at $place." }, ALARM, 4.0)
             }
             .Bagged { by, find } => {
@@ -477,7 +475,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             } else {
                 g.hud.tell("Your buddy is diving again.", PAPER, 3.0)
             }
-            .Passed { line } => g.hud.tell("${rules.STATIONS[line].name}: from here on, you start again at this line.", PAPER, 4.0)
+            .Passed { line } => g.hud.tell("${g.dive.place.lines[line].name}: from here on, you start again at this line.", PAPER, 4.0)
             .Evening => g.hud.tell("A new evening. The animals are sick again, and the reef has more to find.", PAPER, 5.0)
             .Refused { who, why } => if who == g.me {
                 g.hud.tell(match why {
@@ -563,8 +561,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     }
     let me = bodies[g.me]
     let at = to_v3(me.at)
-    let area = rules.area_at(g.areas, me.at.x, me.at.z)
-    g.mood.ease(Mood.of(g.areas[area].water), 1.0 - std.f32.exp(-1.5 * dt))
+    let area = rules.area_at(g.dive.place.areas, me.at.x, me.at.z)
+    g.mood.ease(Mood.of(g.dive.place.areas[area].water), 1.0 - std.f32.exp(-1.5 * dt))
     // The camera leads the way the diver is going, and a bite knocks it.
     g.focus = g.focus.lerp(at.add(to_v3(me.vel).scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
     let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10
@@ -633,7 +631,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
             break
         }
     }
-    for s in rules.STATIONS {
+    for s in g.dive.place.lines {
         let top = to_v3(s.at.at_height(0.0))
         if camera.sees(top.add(v3(0.0, -4.0, 0.0)), 6.0) { g.flesh.station_line(top, g.reef.floor_at(s.at).y.to_f32(), clock.to_f32()) }
     }
@@ -699,8 +697,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         song
         near: spoken
         me: g.me
-        place: g.areas[area].name.clone()
-        sub: g.areas[area].sub.clone()
+        place: g.dive.place.areas[area].name.clone()
+        sub: g.dive.place.areas[area].sub.clone()
         camera
         muted: g.muted
         buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if g.dive.waits { "Calling the surface…" } else if !g.line.open && g.line.party.len() > 0 { "This dive is not kept · Reload to call again" } else { "" }

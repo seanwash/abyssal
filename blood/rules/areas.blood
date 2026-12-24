@@ -1,4 +1,4 @@
-/// The named parts of the zone, each with its own water.
+/// The named parts of a zone, each with its own water.
 namespace rules
 
 /// How the water looks: its colour, how much of the distance it hides, how far a lamp reaches as a
@@ -9,19 +9,6 @@ pub struct Area { pub name: str, pub sub: str, pub at: Uv, pub r: f64, pub water
 
 fn area(name: str, sub: str, at: Uv, r: f64, color: u32, dark: f64, reach: f64, sun: f64) -> Area {
     Area { name: name.clone(), sub: sub.clone(), at, r, water: Water { color, dark, reach, sun } }
-}
-
-pub fn areas() -> Vec<Area> {
-    [
-        area("San Carlos Beach", "Sandy shallows off the beach", uv(112.0, -22.0), 11.0, 0x3a675c, 0.86, 1.45, 1.0),
-        area("The Breakwater", "Sea lions hauled out above", uv(122.0, 0.0), 15.0, 0x345f55, 0.88, 1.30, 0.9),
-        area("Kelp Corridors", "Giant kelp over granite", uv(58.0, 2.0), 46.0, 0x33543f, 0.90, 1.15, 0.80),
-        area("McAbee Boulders", "Boulders among the kelp", uv(2.0, -19.0), 12.0, 0x305248, 0.88, 1.20, 0.8),
-        area("The Anchovy Line", "Dim water beyond the kelp", uv(80.0, 30.0), 30.0, 0x1c4450, 0.92, 1.05, 0.55),
-        area("Urchin Barren", "Grazed to bare rock", uv(-34.0, 15.0), 17.0, 0x345f58, 0.88, 1.25, 0.85),
-        area("Surge Gate", "Surge pouring through a gap", uv(-64.0, 16.5), 10.0, 0x1f444a, 0.92, 1.05, 0.5),
-        area("Cannery Ruins", "Broken walls under an old pier", uv(-98.0, -2.0), 26.0, 0x10262e, 0.95, 1.05, 0.34),
-    ]
 }
 
 /// The area x, z lies deepest inside, or is nearest to.

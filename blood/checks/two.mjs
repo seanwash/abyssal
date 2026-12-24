@@ -39,7 +39,7 @@ const loads = (name) =>
     ),
   ].map(({ groups: { field, tape } }) => field ?? tape);
 
-/** Sounds in the order the client loads them: as `open` makes each part, with the animals as `stock` lists them. */
+/** Sounds in the order the client loads them: as `open` makes each part, with the animals as Cannery Row lists them. */
 export const SOUNDS = [
   ...body("open").matchAll(
     /(?<animals>each_creature)\(|(?<part>\w+\.open)\(/gu
@@ -47,7 +47,7 @@ export const SOUNDS = [
 ].flatMap(({ groups: { animals, part } }) =>
   animals
     ? [
-        ...body("stock", source("rules/creatures.blood")).matchAll(
+        ...body("cannery_animals", source("rules/cannery_row.blood")).matchAll(
           /^ {8}(?<kind>\w+)\(/gmu
         ),
       ].flatMap(({ groups: { kind } }) => loads(`${kind}_voice`))

@@ -374,7 +374,7 @@ fn Hud.masthead(mut h: Hud, d: rules.Dive, s: rules.Shelf, party: bool, p: Sprea
         let _ = h.fitted(h.news.clone(), x, 48.0, right - x, Set { size: 22.0, ink: h.news_ink.fade(std.f32.min(1.0, h.news_left * 2.0)) })
         return
     }
-    h.left("${rules.STATIONS[d.line].name} · ${counted(s.trips.to_u64(), "trip")} logged", x, 48.0, Set { size: 20.0, ink: SOFT })
+    h.left("${d.place.lines[d.line].name} · ${counted(s.trips.to_u64(), "trip")} logged", x, 48.0, Set { size: 20.0, ink: SOFT })
     let (kept, ink) = match s.kept {
         .Saved => ("Everything on the shelf is saved", SOFT)
         .Failed => ("The log could not be saved. The next one tries again.", ALARM)
@@ -427,7 +427,7 @@ fn buddy_words(d: rules.Dive, me: u64, party: bool) -> (str, str) {
     let other = d.divers[1 - me]
     if !other.here { return ("Diving alone", if party { "Invite a buddy · [I] copies the address" } else { "" }) }
     if other.aboard { return ("Your buddy is here too", "Carrying the ${kit_name(other)} kit") }
-    let all = rules.areas()
+    let all = d.place.areas
     let place = all[rules.area_at(all, other.body.at.x, other.body.at.z)].name.clone()
     if other.down { return ("Your buddy is out of air!", place) }
     let bag = d.bag(1 - me).len()

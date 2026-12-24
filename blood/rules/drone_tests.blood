@@ -222,7 +222,7 @@ test "the evening's first drone always leaves rare or named gear, and later ones
         d.wreck_drone(reef)
         if d.salvage() is .Some(p) && p.tier() != Tier.Tuned { first += 1 }
         for l in mut d.haul { if l.from == .Some(d.beasts.len()) { l.lot = .Away } }
-        d.drone = Drone.new(1)
+        d.drone = d.place.drone(1)
         d.wreck_drone(reef)
         if d.salvage() is .Some(p) { if p.tier() == Tier.Tuned { tuned += 1 } else { fine += 1 } }
     }
@@ -237,7 +237,7 @@ test "fine gear left lying is not lost to a later drone's plainer piece" {
         let d = alone_by_the_drone(reef, .Medic)
         d.chance = Rng.new(seed)
         d.wreck_drone(reef)
-        d.drone = Drone.new(1)
+        d.drone = d.place.drone(1)
         d.wreck_drone(reef)
         let .Some(p) = d.salvage() else {
             assert false
