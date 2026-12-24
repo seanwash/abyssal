@@ -283,7 +283,7 @@ fn Dive.drone_prey(d: Dive) -> Option<u64> {
     let best = Option<u64>.None
     let near: f64 = 1.0e9
     for i in 0u64..2 {
-        if !d.divers[i].swimming() || !m.sees[i] { continue }
+        if !d.divers[i].swimming() || !m.sees[i] || d.divers[i].body.at.dist(d.place.corner(0)) > d.place.leash { continue }
         let far = d.divers[i].body.at.dist(m.body.at)
         if far > SIGHT { continue }
         if m.prey == .Some(i) {

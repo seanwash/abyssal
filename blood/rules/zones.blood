@@ -22,6 +22,8 @@ pub struct Place {
     tide: Vec<Uv>
     /// The corners of a drone's patrol, and how deep each is. Without any, no drone comes here.
     patrol: Vec<(Uv, f64)>
+    /// How far from the first of them it follows anyone.
+    leash: f64 = 1.0e9
     /// Where hammers stand, if any do.
     hammers: Vec<Footing> = []
     /// Where harbor seals live, if any do.
