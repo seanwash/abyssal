@@ -32,12 +32,14 @@ test "another zone opens only once page one is worked out, and the trial reef on
     let _ = l.board.verdicts.pop()?
     let d = Dive.new(reef, move l)
     d.seat(reef, 0, A)
-    d.choose(reef, 0, .Travel { zone: .Trial })
-    assert d.shelf(0).zones.len() == 1 && d.leaves_for().is_none()
+    for zone in [Zone.Trial, Zone.ElkhornSlough] {
+        d.choose(reef, 0, .Travel { zone })
+        assert d.shelf(0).zones.len() == 1 && d.leaves_for().is_none()
+    }
     let open = both_ashore(reef)
     assert open.shelf(0).zones == [Zone.CanneryRow, Zone.Trial, Zone.ElkhornSlough]
     open.log.trial = false
-    assert open.shelf(0).zones == [Zone.CanneryRow]
+    assert open.shelf(0).zones == [Zone.CanneryRow, Zone.ElkhornSlough]
 }
 
 test "the party goes only when both want the same and are out of the water" {

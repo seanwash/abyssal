@@ -10,7 +10,8 @@ struct Evening { zone: Zone, beasts: Vec<Beast>, drone: Drone, hammers: Vec<Hamm
 fn Log.opens(l: Log, z: Zone) -> bool {
     match z {
         .CanneryRow => true
-        .Trial | .ElkhornSlough => l.trial && l.board.worked_out(.One)
+        .Trial => l.trial && l.board.worked_out(.One)
+        .ElkhornSlough => l.board.worked_out(.One)
     }
 }
 

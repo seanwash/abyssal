@@ -16,7 +16,7 @@ const SERVER =
   process.env.SERVER ?? new URL("../build/server", import.meta.url).pathname;
 const SAVES = mkdtempSync(`${tmpdir()}/zones-`);
 const LOG = `${SAVES}/zones.txt`;
-const [CANNERY, TRIAL] = [0, 1];
+const [CANNERY, TRIAL, SLOUGH] = [0, 1, 2];
 const WHO = ["diver-aaaa", "diver-bbbb"];
 
 const fails = [];
@@ -208,11 +208,16 @@ await stop();
 await start(false);
 await until(() => a.opened > 2 && b.opened > 2, 20_000);
 await wait(1000);
+check(
+  "a server for players has no trial reef, so both are back in Cannery Row",
+  [a, b].every((d) => zone(d) === CANNERY && body(d).aboard)
+);
 await tap(a, "KeyF");
 await tap(b, "KeyF");
+await until(() => zone(a) === SLOUGH && zone(b) === SLOUGH);
 check(
-  "a server for players has only Cannery Row",
-  [a, b].every((d) => zone(d) === CANNERY)
+  "page one is worked out, so they can go on to Elkhorn Slough",
+  [a, b].every((d) => zone(d) === SLOUGH && body(d).aboard)
 );
 check(
   "nothing in the log was lost",
