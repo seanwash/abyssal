@@ -54,7 +54,7 @@ const REST_HEIGHT: f64 = 0.08
     starter: Option<u64> = Option<u64>.None
     /// Both divers had a hand in it.
     both: bool = false
-    /// The animal that leaves it once calm, or one past the last of them for the drone, then one for each hammer.
+    /// The animal that leaves it once calm, or one past the last of them for the drone, then one for each hammer and the pump.
     pub from: Option<u64> = Option<u64>.None
     /// Who has to let go of the key before it reaches this: they were holding it as this came loose.
     held_off: Option<u64> = Option<u64>.None
@@ -79,6 +79,7 @@ fn Dive.lay_out(mut d: Dive, reef: Reef) {
     for h in 0..d.hammers.len() {
         for item in d.place.hammers[h].leaves { d.haul.push(Loot { thing: .Find { item }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(d.hammer_mark(h)) }) }
     }
+    if d.pump.here { d.haul.push(Loot { thing: .Find { item: .BlackGrit }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(d.pump_mark()) }) }
     d.lay_gear(left)
 }
 

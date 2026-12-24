@@ -4,7 +4,7 @@
 namespace rules
 
 /// A zone's evening while the party is elsewhere.
-struct Evening { zone: Zone, beasts: Vec<Beast>, drone: Drone, hammers: Vec<Hammer>, haul: Vec<Loot>, gate: Gate, tide: Tide, line: u64 }
+struct Evening { zone: Zone, beasts: Vec<Beast>, drone: Drone, hammers: Vec<Hammer>, pump: Pump, haul: Vec<Loot>, gate: Gate, tide: Tide, line: u64 }
 
 /// Whether the party may dive in `z`. Working out a page of the case opens the zone after it.
 fn Log.opens(l: Log, z: Zone) -> bool {
@@ -52,17 +52,18 @@ pub fn Dive.leaves_for(d: Dive) -> Option<Zone> {
 /// Takes the whole party to the zone `reef` is. Its evening goes on from where they left it, or begins.
 /// Everyone comes out at the station there, and what they carry comes with them.
 pub fn Dive.travel(mut d: Dive, reef: Reef) {
-    let here = Evening { zone: d.place.zone, beasts: std.mem.take(mut d.beasts), drone: d.drone, hammers: std.mem.take(mut d.hammers), haul: std.mem.take(mut d.haul), gate: d.gate, tide: d.tide, line: d.line }
+    let here = Evening { zone: d.place.zone, beasts: std.mem.take(mut d.beasts), drone: d.drone, hammers: std.mem.take(mut d.hammers), pump: d.pump, haul: std.mem.take(mut d.haul), gate: d.gate, tide: d.tide, line: d.line }
     d.place = reef.zone.place()
     let slot = d.evenings.len()
     for i in 0..d.evenings.len() { if d.evenings[i].zone == reef.zone { slot = i } }
     if slot < d.evenings.len() {
         // The zone they leave takes the place of the one they come to, so each is kept once.
-        let Evening { beasts, drone, hammers, haul, gate, tide, line, .. } = std.mem.replace(mut d.evenings[slot], move here)
+        let Evening { beasts, drone, hammers, pump, haul, gate, tide, line, .. } = std.mem.replace(mut d.evenings[slot], move here)
         d.beasts = move beasts
         d.haul = move haul
         d.drone = drone
         d.hammers = move hammers
+        d.pump = pump
         d.gate = gate
         d.tide = tide
         d.line = line
@@ -73,6 +74,7 @@ pub fn Dive.travel(mut d: Dive, reef: Reef) {
         d.beasts = reef.animals()
         d.drone = d.place.drone(0)
         d.hammers = d.place.hammers_at(reef)
+        d.pump = d.place.pump_here()
         d.gate = d.place.gate()
         d.tide = d.place.water_turns()
         d.line = d.place.first

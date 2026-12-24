@@ -50,7 +50,7 @@ test "rolls keep the odds luck gives them, and every line stays in its range" {
         let best: f64 = 0.0
         let good: f64 = 0.0
         for _i in 0..8000 {
-            let p = roll(mut rng, luck, fine, [false; 9])
+            let p = roll(mut rng, luck, fine, [false; 10])
             if p.tier() == Tier.Named { best += 1.0 }
             if p.tier() != Tier.Tuned { good += 1.0 }
             if p.title is .Named { power } {
@@ -72,7 +72,7 @@ test "rolls keep the odds luck gives them, and every line stays in its range" {
 
 test "a party finds every named piece once before any comes twice" {
     let rng = Rng.new(4)
-    let owned: [bool; 9] = [false; 9]
+    let owned: [bool; 10] = [false; 10]
     let found: u64 = 0
     while found < 7 {
         if roll(mut rng, 9.0, true, owned).title is .Named { power } {
@@ -375,7 +375,7 @@ fn Dive.gear_of(d: Dive, i: u64) -> u64 {
 test "an animal's own reward comes once, never by chance, and a party that has it gets a finer roll" {
     let reef = Reef.cannery_row()
     let rng = Rng.new(5)
-    for _i in 0..4000 { assert !(roll(mut rng, 9.0, true, [false; 9]).title is .Named { power: .Octopus }) }
+    for _i in 0..4000 { assert !(roll(mut rng, 9.0, true, [false; 10]).title is .Named { power: .Octopus }) }
     let d = evening(reef)
     for i in 0u64..3 {
         d.free_reward(i, 0, .Octopus)

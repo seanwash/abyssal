@@ -184,6 +184,14 @@ fn otter_clue() -> Facts {
     }
 }
 
+/// What the wrecked pump leaves. No question on page two needs it.
+fn grit_clue() -> Facts {
+    Facts {
+        latin: "Grit, 40 g, sieved", name: "Black grit from the pump", rank: .Evidence
+        note: "Caught in the pump’s strainer. Black, sharp-edged and heavier than it looks, with a brassy glint when it is turned to the light. The sand in the basin is pale and round."
+    }
+}
+
 /// Every question, in the order they stand on their pages. To add one, give it a line here, its page and
 /// its puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
 @derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite, Hammering, SickFish, Water, Machine }

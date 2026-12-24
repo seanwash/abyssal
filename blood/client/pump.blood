@@ -1,0 +1,5 @@
+/// The ebb pump's body, sounds and words.
+namespace client
+
+fn Game.hear_pump(mut g: Game, e: rules.Event) { let _ = e }
+fn Mesh.black_grit(mut m: Mesh, f: Frame, lit: f32) { m.lump(f, math.Vec3.ZERO, v3(0.1, 0.1, 0.1), shiny(0x101010, 0xc09040, lit)) }

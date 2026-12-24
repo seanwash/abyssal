@@ -1,0 +1,522 @@
+/// The ebb pump, the machine at the end of the slough. In its own basin it makes the tide: it draws the
+/// water in through one of three barred mouths, coughs, and blasts waste out through the other two. The one
+/// that stays quiet through a blast is always the one that draws next.
+///
+/// A lost net hangs across the lane before each mouth, on two ropes. Cut both while that mouth draws, and
+/// the pump swallows the net and chokes. Its casing falls open for a few seconds, and hands can wreck part
+/// of the works inside. It has three parts:
+///
+/// - The first comes while only the middle mouth draws.
+/// - Then it calls mites, small machines that shock whoever is near: one for a lone diver, two for a pair.
+/// - After the second, a different mouth draws each time.
+///
+/// Cuts and work done are kept from breath to breath. A net cut while its mouth is not drawing sinks, and
+/// the next blast hangs up another. The pull and the blast run only down their lanes, never sideways, and
+/// the water over the lanes is always free.
+///
+/// The bare key is enough. What else helps: the harpoon cuts ropes and breaks mites from afar, a sonar ping
+/// stuns mites and shows which mouth is next, and the field medic's shears are quicker at ropes and works.
+namespace rules
+
+pub const MOUTHS: u64 = 3
+pub const PUMP_PARTS: u64 = 3
+/// The foot of its face, which looks south, and the floor there. Everything at the jetty hangs off this.
+pub const PUMP: Uv = Uv { u: -246.0, v: 47.0 }
+pub const PUMP_FLOOR: f64 = -8.4
+/// How far apart its mouths are, and how high their middles.
+pub const MOUTH_APART: f64 = 6.0
+pub const MOUTH_HIGH: f64 = 1.7
+/// How far a lane runs out from its mouth, and how high. The pull and the blast are funnels: how far each reaches
+/// to a side at the bars, and out at the nets and beyond. The pull takes in the ropes, so whoever cuts one has to hold on.
+pub const LANE_LONG: f64 = 14.0
+pub const FUNNEL_NECK: f64 = 1.5
+pub const PULL_WIDE: f64 = 2.8
+pub const BLAST_WIDE: f64 = 2.3
+pub const LANE_TOP: f64 = 3.2
+/// How far out the nets hang, how far to each side their ropes are, and how high.
+pub const NET_OUT: f64 = 7.0
+pub const ROPE_ASIDE: f64 = 2.3
+pub const ROPE_HIGH: f64 = 2.0
+/// How high in its face the works are, over the middle mouth.
+pub const WORKS_HIGH: f64 = 4.1
+
+/// Seconds it takes to wake, to gather a breath, to draw it, to cough, and to blast it out.
+pub const WAKES: f64 = 3.0
+pub const FILLS: f64 = 2.5
+pub const PUMP_DRAWS: f64 = 13.0
+pub const COUGHS: f64 = 2.5
+pub const BLOWS: f64 = 5.0
+/// Seconds its casing hangs open when it chokes, and that it takes to run down for good.
+pub const CHOKES: f64 = 9.0
+pub const RUNS_DOWN: f64 = 7.0
+/// Seconds after everyone has left its basin before it sleeps.
+const DOZES: f64 = 8.0
+
+/// How fast the water goes at a mouth and at the far end of its lane, in metres a second.
+const PULL_NEAR: f64 = 4.4
+const PULL_FAR: f64 = 1.5
+const BLAST_NEAR: f64 = 5.0
+const BLAST_FAR: f64 = 2.6
+/// How near the bars the pull holds a diver, the air that costs, and the seconds between one loss and the next.
+const BARS: f64 = 1.0
+const BARS_AIR: f64 = 11.0
+const BLAST_AIR: f64 = 22.0
+const HURTS_EVERY: f64 = 1.2
+/// Seconds a harm is still to blame for a diver who runs out of air.
+const TO_BLAME: f64 = 10.0
+
+/// Seconds a rope and one part of the works take by hand, and how much faster shears do either.
+const ROPE_WORK: f64 = 3.0
+const PART_WORK: f64 = 6.0
+/// How much less each diver's hands count while there are two of them, at a rope and at the works.
+const ROPE_SHARED: f64 = 1.5
+const PART_SHARED: f64 = 1.8
+const PUMP_SHEARS: f64 = 1.7
+const ROPE_GRASP: f64 = 1.6
+const WORKS_GRASP: f64 = 2.0
+/// How far a harpoon reaches a rope, the share of one it cuts, and the seconds it takes to reel in.
+const ROPE_SHOT: f64 = 7.5
+const SLICES: f64 = 0.5
+const ROPE_REEL: f64 = 2.0
+/// How fast a net goes down the lane, and sinks when nothing draws it.
+const SWEPT: f64 = 4.5
+const NET_SINKS: f64 = 0.8
+
+/// How the way through the wrecked machine lies: to each side of its middle, how high, and how far.
+pub const THROUGH_HALF: f64 = 1.5
+pub const THROUGH_TOP: f64 = 3.4
+pub const PUMP_DEEP: f64 = 5.0
+/// How far its face runs to each side.
+pub const FACE_HALF: f64 = 13.0
+
+/// What the pump is doing.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Breath { Sleeps, Wakes, Fills, Draws, Chokes, Coughs, Blows, Stops }
+
+/// Where a net is: hung on its ropes, adrift `out` metres before its mouth and `up` over the floor, or gone.
+@derive(Copy) pub enum Net { Hung, Loose { out: f64, up: f64 }, Gone }
+
+/// What last cost a diver air in its basin.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Harm { Breathing, Bars, Blast, Mite }
+
+@derive(Copy) pub struct Pump {
+    /// Whether this zone has one.
+    pub here: bool = false
+    pub breath: Breath = Breath.Sleeps
+    /// Seconds since that began.
+    pub gone: f64 = 0.0
+    /// The mouth that draws, or will draw next.
+    pub live: u64 = 1
+    /// How many parts of it are wrecked, and how far along the next is, 0 to 1.
+    pub broken: u64 = 0
+    pub works: f64 = 0.0
+    pub nets: [Net; 3] = [Net.Hung, Net.Hung, Net.Hung]
+    /// How far each rope is cut, 0 to 1: two to a net, the western first.
+    pub ropes: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    pub mites: [Mite; 2] = [Mite {}, Mite {}]
+    /// What put each diver out of air here, for the plate to say.
+    pub undid: [Harm; 2] = [Harm.Breathing, Harm.Breathing]
+    /// What last hurt each, and how long ago.
+    last: [Harm; 2] = [Harm.Breathing, Harm.Breathing]
+    since: [f64; 2] = [60.0, 60.0]
+    /// Seconds it still hurts nobody, so that a diver out of air can be reached.
+    spares: f64 = 0.0
+    /// Seconds its basin has been empty.
+    alone: f64 = 0.0
+    /// Who cut the last net loose, and whoever just wrecked it, until what it leaves has fallen from it.
+    cutter: u64 = 0
+    pump_spills: Option<u64> = Option<u64>.None
+}
+
+fn Place.pump_here(p: Place) -> Pump { Pump { here: p.pumped } }
+
+pub fn Pump.wrecked(m: Pump) -> bool { m.breath is .Stops }
+/// How long what it is doing lasts. Sleeping and stopping have no end.
+pub fn Breath.lasts(b: Breath) -> f64 {
+    match b { .Sleeps | .Stops => 1.0e9, .Wakes => WAKES, .Fills => FILLS, .Draws => PUMP_DRAWS, .Chokes => CHOKES, .Coughs => COUGHS, .Blows => BLOWS }
+}
+pub fn Pump.left(m: Pump) -> f64 { m.breath.lasts() - m.gone }
+
+/// Where mouth `i` is on the map, west to east.
+pub fn mouth_u(i: u64) -> f64 { PUMP.u + (i.to_f64() - 1.0) * MOUTH_APART }
+/// A point `aside` metres east of the middle of its face, `out` metres before it and `up` over the floor.
+pub fn by_pump(aside: f64, out: f64, up: f64) -> P3 { uv(PUMP.u + aside, PUMP.v - out).at_height(PUMP_FLOOR + up) }
+/// Where rope `r` can be cut. Rope 0 and 1 hold net 0.
+pub fn rope_at(r: u64) -> P3 { by_pump(mouth_u(r / 2) - PUMP.u + (if r % 2 == 0 { -ROPE_ASIDE } else { ROPE_ASIDE }), NET_OUT, ROPE_HIGH) }
+pub fn works_at() -> P3 { by_pump(0.0, 0.2, WORKS_HIGH) }
+
+/// Whether `p` is in its basin.
+pub fn in_basin(p: P3) -> bool {
+    let at = to_map(p.x, p.z)
+    (at.u - PUMP.u).abs() < FACE_HALF && at.v < PUMP.v && at.v > PUMP.v - 17.5
+}
+
+/// How hard it draws, 0 to 1, and how hard it blows.
+pub fn Pump.draught(m: Pump) -> f64 { if m.breath == Breath.Draws { smooth(0.0, 1.2, m.gone) * smooth(0.0, 0.6, m.left()) } else { 0.0 } }
+pub fn Pump.blast(m: Pump) -> f64 { if m.breath == Breath.Blows { smooth(0.0, 0.4, m.gone) * smooth(0.0, 0.8, m.left()) } else { 0.0 } }
+
+/// Whether mouth `i` blasts next, or is blasting.
+pub fn Pump.vents(m: Pump, i: u64) -> bool { (m.breath == Breath.Coughs || m.breath == Breath.Blows) && i != m.live }
+
+/// How murky the water in its basin is: clear while it draws, and brown from its blast until it draws again.
+pub fn Pump.murk(m: Pump) -> f64 {
+    match m.breath {
+        .Sleeps => 0.45
+        .Wakes => 0.45
+        .Fills => 1.0 - 0.55 * smooth(0.0, FILLS, m.gone)
+        .Draws => 0.45 * smooth(5.0, 0.0, m.gone)
+        .Chokes => 0.0
+        .Coughs => 0.35 * smooth(0.0, COUGHS, m.gone)
+        .Blows => 0.35 + 0.65 * smooth(0.0, 1.5, m.gone)
+        .Stops => 0.35 * smooth(6.0, 0.0, m.gone)
+    }
+}
+
+/// How far a funnel that is `wide` at the nets reaches to each side, `out` metres before its mouth.
+pub fn funnel(wide: f64, out: f64) -> f64 { FUNNEL_NECK + (wide - FUNNEL_NECK) * std.f64.clamp(out / NET_OUT, 0.0, 1.0) }
+
+/// The share of a funnel's water that runs at `p`, from mouth `i`, and how near its mouth that is, 1 at the bars
+/// and 0 at the far end.
+fn in_lane_of(i: u64, p: P3, wide: f64) -> (f64, f64) {
+    let at = to_map(p.x, p.z)
+    let out = PUMP.v - at.v
+    if out < -0.5 || out > LANE_LONG { return (0.0, 0.0) }
+    let half = funnel(wide, out)
+    let side = smooth(half + 0.3, half - 0.2, (at.u - mouth_u(i)).abs())
+    let under = smooth(LANE_TOP + 0.3, LANE_TOP - 0.3, p.y - PUMP_FLOOR)
+    (side * under * smooth(LANE_LONG, LANE_LONG - 2.0, out), 1.0 - std.f64.max(out, 0.0) / LANE_LONG)
+}
+
+/// What the pump does to the water at `p`: toward its live mouth as it draws, and out of the others as it blows.
+pub fn Pump.push(m: Pump, p: P3) -> P3 {
+    let draws = m.draught()
+    let blows = m.blast()
+    if draws <= 0.0 && blows <= 0.0 { return P3.ZERO }
+    let run: f64 = 0.0
+    for i in 0..MOUTHS {
+        if draws > 0.0 && i == m.live {
+            let (share, near) = in_lane_of(i, p, PULL_WIDE)
+            run += share * draws * (PULL_FAR + (PULL_NEAR - PULL_FAR) * near * near)
+        }
+        if blows > 0.0 && i != m.live {
+            let (share, near) = in_lane_of(i, p, BLAST_WIDE)
+            run -= share * blows * (BLAST_FAR + (BLAST_NEAR - BLAST_FAR) * near)
+        }
+    }
+    uv(0.0, run).at_height(0.0)
+}
+
+/// Keeps a diver who was at `from` out of the machine. Once it is wrecked, there is a way through its middle.
+fn Pump.wall_off(m: Pump, mut s: Body, from: P3) {
+    if !m.here { return }
+    let was = to_map(from.x, from.z)
+    let at = to_map(s.at.x, s.at.z)
+    let vel = to_map(s.vel.x, s.vel.z)
+    let off = at.u - PUMP.u
+    let (front, back) = (PUMP.v - DIVER.r, PUMP.v + PUMP_DEEP + DIVER.r)
+    if at.v <= front || at.v >= back || off.abs() > FACE_HALF + 2.0 { return }
+    let inside = was.v > front && was.v < back
+    let side = THROUGH_HALF - DIVER.r
+    let top = PUMP_FLOOR + THROUGH_TOP - DIVER.h
+    let open = m.wrecked() && m.gone > RUNS_DOWN * 0.5
+    if !inside && (!open || off.abs() > side || s.at.y > top) {
+        // A hair off it, so that the next step finds them outside it still.
+        at.v = if was.v <= front { front - 0.001 } else { back + 0.001 }
+        vel.v = 0.0
+    } else if inside {
+        if off.abs() > side {
+            at.u = PUMP.u + std.f64.clamp(off, -side, side)
+            vel = uv(0.0, vel.v * 0.94)
+        }
+        if s.at.y > top {
+            s.at.y = top
+            s.vel.y = std.f64.min(0.0, s.vel.y)
+        }
+    }
+    s.at = at.at_height(s.at.y)
+    s.vel = vel.at_height(s.vel.y)
+}
+
+/// The rope, the works or the mite that diver `me`'s key reaches, and how far it is. A mite is offered only
+/// where no rope or works are, since a tap hits one from anywhere in reach.
+fn Dive.pump_near(d: Dive, me: u64) -> Option<(Target, f64)> {
+    let m = d.pump
+    if !m.here || m.wrecked() { return .None }
+    let v = d.divers[me]
+    let at = v.body.at
+    let best = Option<(Target, f64)>.None
+    let near: f64 = 1.0e9
+    if m.breath == Breath.Chokes {
+        let far = works_at().dist(at)
+        if far < v.reach(WORKS_GRASP) { return .Some((Target.Works, far)) }
+    }
+    for r in 0..MOUTHS * 2 {
+        if !(m.nets[r / 2] is .Hung) || m.ropes[r] >= 1.0 { continue }
+        let far = rope_at(r).dist(at)
+        let by_hand = far < v.reach(ROPE_GRASP)
+        if far >= near || !by_hand && !(v.carries(.Harpoon) && far < ROPE_SHOT) { continue }
+        best = .Some((Target.Rope { rope: r, by_hand }, far))
+        near = far
+    }
+    if best is .Some((.Rope { by_hand, .. }, _)) && by_hand { return best }
+    if d.mite_near(me) is .Some((mite, far)) { if far < near { return .Some((Target.Mite { mite }, far)) } }
+    best
+}
+
+/// What diver `i` has a grip on at the pump while they hold the key and swim nowhere.
+fn Dive.pump_grip(d: Dive, i: u64, stroke: Stroke) -> Option<P3> {
+    if !d.pump.here || !stroke.act || stroke.x != 0.0 || stroke.y != 0.0 || stroke.z != 0.0 { return .None }
+    match d.target(i) {
+        .Rope { rope, by_hand } => if by_hand { .Some(rope_at(rope)) } else { .None }
+        .Works => .Some(works_at())
+        _ => .None
+    }
+}
+
+/// Diver `by` cuts at a rope with their hands for a step.
+fn Dive.work_rope(mut d: Dive, rope: u64, by: u64, dt: f64) { d.cut_rope(rope, by, dt / ROPE_WORK * d.quick_hands(by) / (if d.two_down() { ROPE_SHARED } else { 1.0 })) }
+
+/// How much faster than bare hands diver `i` cuts and wrecks.
+fn Dive.quick_hands(d: Dive, i: u64) -> f64 { if d.divers[i].carries(.Medic) { PUMP_SHEARS } else { 1.0 } }
+fn Dive.two_down(d: Dive) -> bool { d.divers[0].swimming() && d.divers[1].swimming() }
+
+/// Diver `by`'s harpoon slices a rope from afar.
+fn Dive.shoot_rope(mut d: Dive, rope: u64, by: u64) {
+    if !d.fire(by, ROPE_REEL) { return }
+    d.events.push(Event.Sliced { rope, by })
+    d.cut_rope(rope, by, SLICES * (1.0 + d.divers[by].build.share(.Harpoon)))
+}
+
+/// Cuts `share` more of a rope. With both of its ropes gone, a net is loose.
+fn Dive.cut_rope(mut d: Dive, rope: u64, by: u64, share: f64) {
+    let net = rope / 2
+    if !(d.pump.nets[net] is .Hung) || d.pump.ropes[rope] >= 1.0 { return }
+    let cut = d.pump.ropes[rope] + share
+    // A rope a rounding error short of cut is cut.
+    d.pump.ropes[rope] = if cut < 1.0 - 1.0e-6 { cut } else { 1.0 }
+    if d.pump.ropes[rope] < 1.0 { return }
+    d.events.push(Event.RopeCut { rope, by })
+    if d.pump.ropes[net * 2] < 1.0 || d.pump.ropes[net * 2 + 1] < 1.0 { return }
+    d.pump.nets[net] = .Loose { out: NET_OUT, up: ROPE_HIGH }
+    d.pump.cutter = by
+}
+
+/// Diver `by` tears at the works for a step. The last part of them stops the machine.
+fn Dive.wreck_works(mut d: Dive, by: u64, dt: f64) {
+    if d.pump.breath != Breath.Chokes { return }
+    d.pump.works += dt / PART_WORK * d.quick_hands(by) / (if d.two_down() { PART_SHARED } else { 1.0 })
+    if d.pump.works < 1.0 { return }
+    d.pump.works = 0.0
+    d.pump.broken += 1
+    if d.pump.broken < PUMP_PARTS {
+        d.events.push(Event.PartBroken { by, left: PUMP_PARTS - d.pump.broken })
+        d.pump_coughs()
+        return
+    }
+    d.pump.breath = .Stops
+    d.pump.gone = 0.0
+    d.pump.pump_spills = .Some(by)
+    for k in mut d.pump.mites { if k.flies() { k.doing = .Dead { ago: 0.0 } } }
+    d.events.push(Event.PumpStopped { by })
+    if !d.log.stilled {
+        d.log.stilled = true
+        d.log.version += 1
+    }
+}
+
+/// Goes on to its next breath, and picks the mouth that will draw it.
+fn Dive.pump_coughs(mut d: Dive) {
+    d.pump.breath = .Coughs
+    d.pump.gone = 0.0
+    // Once two parts are gone, never the same mouth twice running.
+    if d.pump.broken == PUMP_PARTS - 1 { d.pump.live = (d.pump.live + 1 + d.chance.below(MOUTHS - 1)) % MOUTHS }
+}
+
+/// Spares everyone for `seconds`, so that a diver out of air can be reached, and notes what put them there.
+fn Pump.lets_up(mut m: Pump, who: u64, at: P3, seconds: f64) {
+    if !m.here { return }
+    m.undid[who] = if in_basin(at) && m.since[who] < TO_BLAME { m.last[who] } else { .Breathing }
+    m.spares = seconds
+    for k in mut m.mites { if k.flies() { k.doing = .Cools { left: seconds } } }
+}
+
+/// Costs diver `i` `air`.
+fn Dive.pump_hurts(mut d: Dive, i: u64, air: f64, how: Harm) {
+    if d.pump.spares > 0.0 { return }
+    d.pump.last[i] = how
+    d.pump.since[i] = 0.0
+    d.events.push(Event.Bite { who: i })
+    d.divers[i].air -= air * d.divers[i].build.felt()
+    if d.divers[i].air <= 0.0 { let _ = d.go_down(i) }
+}
+
+/// One step of the pump: its breath, its nets, what its water does to divers, and its mites.
+fn Dive.live_pump(mut d: Dive, reef: Reef, dt: f64) {
+    if !d.pump.here { return }
+    if d.pump.pump_spills is .Some(by) {
+        d.pump.pump_spills = .None
+        d.leave_pump(by)
+    }
+    d.pump.gone += dt
+    d.pump.spares = std.f64.max(0.0, d.pump.spares - dt)
+    for i in 0u64..2 { d.pump.since[i] = std.f64.min(60.0, d.pump.since[i] + dt) }
+    if d.pump.wrecked() {
+        d.live_mites(reef, dt)
+        return
+    }
+    let near = false
+    for v in d.divers { if v.swimming() && in_basin(v.body.at) { near = true } }
+    d.pump.alone = if near { 0.0 } else { d.pump.alone + dt }
+    if d.pump.breath == Breath.Sleeps {
+        if near {
+            d.pump.breath = .Wakes
+            d.pump.gone = 0.0
+            d.events.push(Event.PumpWoke)
+        }
+    } else if d.pump.alone > DOZES {
+        // It keeps what was done to it, and its mites go home.
+        d.pump.breath = .Sleeps
+        d.pump.gone = 0.0
+        d.pump.mites = [Mite {}, Mite {}]
+    } else if d.pump.left() <= 0.0 { d.next_breath() }
+    d.drift_nets(dt)
+    d.pump_water()
+    d.live_mites(reef, dt)
+}
+
+/// What follows once it has done what it was doing. The tide outside decides its first breath: a flood starts
+/// it drawing, and anything else starts it blowing.
+fn Dive.next_breath(mut d: Dive) {
+    let (was, floods) = (d.pump.breath, d.tide.now(d.clock).run == Run.Flood)
+    d.pump.gone = 0.0
+    match was {
+        .Wakes => if floods { d.pump.breath = .Fills } else { d.pump_coughs() }
+        .Fills => d.pump.breath = .Draws
+        .Draws | .Chokes => d.pump_coughs()
+        .Coughs => d.pump.breath = .Blows
+        .Blows => {
+            d.pump.breath = .Fills
+            for n in 0..MOUTHS {
+                if d.pump.nets[n] is .Hung { continue }
+                d.pump.nets[n] = .Hung
+                d.pump.ropes[n * 2] = 0.0
+                d.pump.ropes[n * 2 + 1] = 0.0
+            }
+            d.call_mites()
+        }
+        .Sleeps | .Stops => {}
+    }
+}
+
+/// Loose nets go down the lane that draws, or sink. One in the lane that is about to draw hangs there.
+fn Dive.drift_nets(mut d: Dive, dt: f64) {
+    for n in 0..MOUTHS {
+        let .Loose { out, up } = d.pump.nets[n] else { continue }
+        let live = n == d.pump.live
+        if live && d.pump.breath == Breath.Draws {
+            let to = out - SWEPT * d.pump.draught() * dt
+            if to > 0.4 {
+                d.pump.nets[n] = .Loose { out: to, up: up + (MOUTH_HIGH - up) * ease(1.5, dt) }
+                continue
+            }
+            d.pump.nets[n] = .Gone
+            d.pump.breath = .Chokes
+            d.pump.gone = 0.0
+            d.events.push(Event.Choked { by: d.pump.cutter })
+            continue
+        }
+        if live && d.pump.breath == Breath.Fills { continue }
+        let sunk = up - NET_SINKS * dt
+        if sunk > 0.15 {
+            d.pump.nets[n] = .Loose { out, up: sunk }
+            continue
+        }
+        d.pump.nets[n] = .Gone
+        d.events.push(Event.NetSunk { net: n })
+    }
+}
+
+/// The bars hold whoever is drawn against them, and the blast scalds whoever is in its way.
+fn Dive.pump_water(mut d: Dive) {
+    let (draws, blows) = (d.pump.draught(), d.pump.blast())
+    if draws < 0.5 && blows < 0.5 { return }
+    for i in 0u64..2 {
+        if !d.divers[i].swimming() || d.pump.since[i] < HURTS_EVERY { continue }
+        let at = d.divers[i].body.at
+        if draws >= 0.5 {
+            let (share, near) = in_lane_of(d.pump.live, at, PULL_WIDE)
+            if share > 0.4 && (1.0 - near) * LANE_LONG < BARS { d.pump_hurts(i, BARS_AIR, .Bars) }
+            continue
+        }
+        for n in 0..MOUTHS {
+            if n == d.pump.live || in_lane_of(n, at, BLAST_WIDE).0 < 0.5 { continue }
+            d.pump_hurts(i, BLAST_AIR, .Blast)
+            break
+        }
+    }
+}
+
+/// How the haul knows what the pump leaves: after the animals, the drone and the hammers.
+fn Dive.pump_mark(d: Dive) -> u64 { d.beasts.len() + 1 + d.hammers.len() }
+
+/// What it leaves falls out of its open casing, before the way through it.
+fn Dive.leave_pump(mut d: Dive, by: u64) {
+    let aside: f64 = -1.1
+    for k in 0..d.haul.len() {
+        let l = d.haul[k]
+        if l.from != .Some(d.pump_mark()) || l.lot != Lot.Away { continue }
+        if l.thing is .Find { item } { if d.log.done_with(item) { continue } }
+        let at = by_pump(aside, 1.8, WORKS_HIGH - 0.6)
+        aside += 2.2
+        let thing: Thing = if l.thing is .Gear { .. } { .Gear { piece: d.roll_piece(d.luck(), true, .Some(.LeopardShark)) } } else { l.thing }
+        d.haul[k] = Loot { thing, lot: .Lying, at, home: at, fall: -0.2, fresh: SEEN, held_off: .Some(by), ..l }
+        d.events.push(Event.Left { find: k })
+    }
+}
+
+/// Whether the machine behind the bay's hammering lies still this evening. Every hammer here stops with it.
+/// `Log.stilled` says whether the party has ever stopped it, wherever they are.
+pub fn Dive.quiet(d: Dive) -> bool { d.pump.here && d.pump.wrecked() }
+
+fn Pump.write(m: Pump, mut p: Pen) {
+    if !m.here {
+        p.byte(NO_ONE)
+        return
+    }
+    p.byte(m.breath.tag().to_u8())
+    p.byte((m.live + m.broken * 4).to_u8())
+    p.num(m.gone)
+    p.num(m.works)
+    for n in m.nets {
+        let (kind, out, up): (u8, f64, f64) = match n { .Hung => (0, 0.0, 0.0), .Loose { out, up } => (1, out, up), .Gone => (2, 0.0, 0.0) }
+        p.byte(kind)
+        if kind == 1 {
+            p.num(out)
+            p.num(up)
+        }
+    }
+    for r in m.ropes { p.byte((r * 255.0).to_u8()) }
+    p.byte((m.undid[0].tag() + m.undid[1].tag() * 8).to_u8())
+    for k in m.mites { k.write(mut p) }
+}
+
+/// Reads what `Pump.write` wrote.
+fn read_pump(mut r: std.bytes.Reader) -> Option<Pump> {
+    let breath = r.u8()?
+    if breath == NO_ONE { return .Some(Pump {}) }
+    let m = Pump { here: true, breath: Breath.at(breath.to_u64())? }
+    let counts = r.u8()?.to_u64()
+    m.live = counts % 4
+    m.broken = counts / 4
+    if m.live >= MOUTHS || m.broken > PUMP_PARTS { return .None }
+    m.gone = read_num(mut r)?
+    m.works = read_num(mut r)?
+    for n in 0..MOUTHS {
+        let kind = r.u8()?
+        m.nets[n] = if kind == 0 { .Hung } else if kind == 1 { .Loose { out: read_num(mut r)?, up: read_num(mut r)? } } else { .Gone }
+    }
+    for i in 0..MOUTHS * 2 { m.ropes[i] = r.u8()?.to_f64() / 255.0 }
+    let undid = r.u8()?.to_u64()
+    m.undid = [Harm.at(undid % 8)?, Harm.at(undid / 8)?]
+    for i in 0u64..2 { m.mites[i] = read_mite(mut r)? }
+    .Some(m)
+}
