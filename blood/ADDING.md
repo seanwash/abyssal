@@ -62,6 +62,10 @@ All of it is in `rules/case.blood`: a line in `CasePage` and its words, then its
 
 A page opens when every answerable question on the one before it is answered, and its clues wait loose until then. The board shows how to turn to it by itself. Page one's _Whose machine was it?_ has no answers on purpose, so it holds nothing up.
 
+## A hint for newcomers
+
+All of it is in `client/lessons.blood`: a line in `Lesson` at the end, where doing the thing teaches it, and what the plate says until then. Each browser keeps what its diver has learned, and one that dived before there were hints knows them all. Open the page with `?new` to be a newcomer again; it changes no save.
+
 ## Messages
 
 If you change what `rules/wire.blood` or any `write` sends, `WIRE` has to go up, once, when it is merged. Pages left open then reload.

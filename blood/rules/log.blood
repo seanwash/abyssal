@@ -62,6 +62,9 @@ fn Log.learn(mut l: Log, who: str, kind: str) {
     l.version += 1
 }
 
+/// Whether diver `who` has logged a find or learned a song here.
+fn Log.names(l: Log, who: str) -> bool { l.finds.any({ f => f.by.contains(who) }) || l.known.any({ k => k.who == who }) }
+
 const TITLE: str = "abyssal log 1"
 
 /// The log as the text its file holds, a line to each thing. Whatever else a party keeps writes its

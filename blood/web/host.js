@@ -42,6 +42,9 @@ const f32 = (p, n) => new Float32Array(wasm.memory.buffer, p, n);
 const u32 = (p, n) => new Uint32Array(wasm.memory.buffer, p, n);
 const text = (p, n) => utf8.decode(u8(p, n));
 
+/** What this browser's diver has learned, a bit each. One who dived before this was kept knows it all. */
+localStorage.learned ??= localStorage.diver ? -1 : 0;
+
 /** This browser's name in party logs, made on its first dive. It never goes in the page's address. */
 const diver = () => {
   localStorage.diver ??= crypto.randomUUID();
@@ -347,6 +350,9 @@ const imports = {
   wire_copy_address() {
     navigator.clipboard.writeText(location.href);
   },
+  wire_remember(learned) {
+    localStorage.learned = learned;
+  },
   ear_mute(on) {
     master.gain.setTargetAtTime(on ? 0 : 1, ears.currentTime, 0.03);
   },
@@ -382,6 +388,13 @@ const start = async () => {
   );
   // A page opened without a party starts one, so its address is always the invitation.
   const here = new URL(location.href);
+  // `new` is for someone else's first dive in this browser. It goes from the address, so a reload keeps
+  // what they learn.
+  if (here.searchParams.has("new")) {
+    localStorage.learned = 0;
+    here.searchParams.delete("new");
+    history.replaceState(null, "", here);
+  }
   if (!here.searchParams.has("party") && !here.searchParams.has("at")) {
     here.searchParams.set("party", crypto.randomUUID().slice(0, 8));
     history.replaceState(null, "", here);
@@ -391,7 +404,8 @@ const start = async () => {
     lend(location.search),
     ...fonts.flat(),
     Math.random() * 2 ** 32,
-    sessionStorage.dived === "yes"
+    sessionStorage.dived === "yes",
+    localStorage.learned
   );
   heard = (bytes) => {
     u8(scratch, SCRATCH).set(bytes);

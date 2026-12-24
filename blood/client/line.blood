@@ -12,6 +12,8 @@ pub extern service Wire {
     fn hang_up() -> () = "wire_hang_up";
     /// Puts this page's address, which is the invitation, on the clipboard.
     fn copy_address() -> () = "wire_copy_address";
+    /// Has the page keep what its diver has learned, for `abyssal_open` next time.
+    fn remember(learned: u32) -> () = "wire_remember";
 }
 
 /// Seconds behind the server that others are drawn: a little over two of its steps.
