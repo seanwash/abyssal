@@ -548,18 +548,23 @@ fn Hud.way_out(mut h: Hud, d: rules.Dive, me: u64, cam: Camera) {
     if d.bag(me).len() == 0 { return }
     let at = d.divers[me].body.at
     let line = d.nearest_line(at)
-    let (x, y) = h.over(to_v3(d.place.lines[line].at.at_height(-0.6)), cam)
+    let _ = h.points_to(to_v3(d.place.lines[line].at.at_height(-0.6)), "${d.place.lines[line].name} · ${d.line_away(line, at).to_u32()} m", GOLD, cam)
+}
+
+/// Marks the way to `to` with `words` at the edge of the plate. Returns whether it is off the plate, and so was marked.
+fn Hud.points_to(mut h: Hud, to: math.Vec3, words: str, ink: Ink, cam: Camera) -> bool {
+    let (x, y) = h.over(to, cam)
     let dx = x - h.w / 2.0
     let dy = y - h.h / 2.0
     let over = std.f32.max(dx.abs() / (h.w / 2.0 - 90.0), dy.abs() / (h.h / 2.0 - 130.0))
-    if over <= 1.0 { return }
+    if over <= 1.0 { return false }
     let px = h.w / 2.0 + dx / over
     let py = h.h / 2.0 + dy / over
     h.shape(px - 60.0, py - 26.0, 120.0, 62.0, Shape.Shade, Ink { a: 0.8, ..NIGHT })
-    h.shape(px - 8.0, py - 8.0, 16.0, 16.0, Shape.Diamond, GOLD)
-    let words = "${d.place.lines[line].name} · ${d.line_away(line, at).to_u32()} m"
+    h.shape(px - 8.0, py - 8.0, 16.0, 16.0, Shape.Diamond, ink)
     let half = h.run(words, 0.0, 0.0, Set { size: 16.0 }, false) / 2.0
     let _ = h.middle(words, std.f32.clamp(px, half + 30.0, h.w - half - 30.0), py + 26.0, Set { size: 16.0, face: Face.Italic })
+    true
 }
 
 /// How tall a song's notes are drawn, how far apart, and in what colours.
@@ -675,6 +680,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     }
     for i in r.named { h.label(d.haul[i], r.camera, r.aimed == .Some(i), mut placed) }
     h.way_out(d, r.me, r.camera)
+    h.wanted(d, r)
 
     if d.drone.here && r.camera.sees(r.drone, 1.0) { h.hull(d.drone, r.drone, r.camera) }
     h.bolts(d, r.me, r.camera)
