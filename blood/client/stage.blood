@@ -20,10 +20,10 @@ fn Stage.build(zone: rules.Zone) -> Stage needs { Gpu } {
 }
 
 /// What people built and left in this zone.
-fn Built.raise(reef: rules.Reef) -> Built needs { Gpu } { match reef.zone { .CanneryRow => cannery_built(reef.ground), .Trial => Built { pieces: [] } } }
+fn Built.raise(reef: rules.Reef) -> Built needs { Gpu } { match reef.zone { .CanneryRow => cannery_built(reef.ground), .Trial | .ElkhornSlough => Built { pieces: [] } } }
 
 /// Whether the sardines circle here.
-fn has_shoal(zone: rules.Zone) -> bool { match zone { .CanneryRow => true, .Trial => false } }
+fn has_shoal(zone: rules.Zone) -> bool { match zone { .CanneryRow => true, .Trial | .ElkhornSlough => false } }
 
 /// A body and a voice for each animal in the dive, using the voice of the same kind if one of `met` has it.
 fn each_creature(d: rules.Dive, met: [Stage]) -> Vec<Creature> needs { Gpu, Speaker } {

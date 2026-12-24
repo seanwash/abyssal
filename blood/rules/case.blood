@@ -111,6 +111,14 @@ fn sensor_clue() -> Facts {
     }
 }
 
+/// The slough's clues, which wait for page two.
+fn kirby_clue() -> Facts {
+    Facts {
+        latin: "Nitrate, 5 μmol/L", name: "Water sample, Kirby Park", rank: .Sample
+        note: "Taken off the landing at Kirby Park, at slack water."
+    }
+}
+
 /// Every question, in the order they stand on their pages. To add one, give it a line here, its page and
 /// its puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
 @derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite, Machine }

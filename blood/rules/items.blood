@@ -32,6 +32,8 @@ namespace rules
     DroneHousing,
     ShudderRecording,
     BrokenSensor,
+    NitrateKirby,
+    OlympiaOyster,
 }
 
 pub struct Facts {
@@ -95,6 +97,11 @@ pub fn Item.facts(i: Item) -> Facts {
         .DroneHousing => housing_clue()
         .ShudderRecording => shudder_clue()
         .BrokenSensor => sensor_clue()
+        .NitrateKirby => kirby_clue()
+        .OlympiaOyster => Facts {
+            latin: "Ostrea lurida", name: "Olympia oyster shell", rank: .Specimen
+            note: "The coast’s own oyster, no bigger than a plum. Its young need something hard to settle on. In a slough full of mud, an old wall will do."
+        }
     }
 }
 
@@ -105,7 +112,7 @@ pub fn Item.once(i: Item) -> bool {
 }
 
 /// The zone a find is from. Until that zone is open the shelf does not count it as missing.
-pub fn Item.zone(i: Item) -> Zone { match i { _ => .CanneryRow } }
+pub fn Item.zone(i: Item) -> Zone { match i { .NitrateKirby | .OlympiaOyster => .ElkhornSlough, _ => .CanneryRow } }
 
 /// Where a find lies on the reef.
 @derive(Copy) pub struct Spot { pub item: Item, pub at: Uv }

@@ -137,6 +137,7 @@ fn Dive.renew(mut d: Dive, reef: Reef) -> Option<Refusal> {
     d.drone = d.place.drone(0)
     for i in 0u64..2 { d.divers[i].kept = false }
     d.gate = d.place.gate()
+    d.tide = d.place.water_turns()
     d.lay_out(reef)
     d.events.push(Event.Evening)
     .None

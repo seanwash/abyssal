@@ -112,9 +112,9 @@ pub fn Dive.on_harpoon(d: Dive, i: u64) -> Option<u64> { if d.casts(i) { d.holds
 /// Whether diver `i`'s buddy holds the line for them.
 pub fn Dive.on_line(d: Dive, i: u64) -> bool { d.holds(1 - i).is_some() && d.divers[0].body.at.dist(d.divers[1].body.at) < LINE_LENGTH }
 
-/// What the gate adds to the water round diver `i`.
+/// What the zone adds to the water round diver `i`.
 fn Dive.surge_on(d: Dive, i: u64, clock: f64) -> P3 {
-    let water = d.gate.surge(d.divers[i].body.at, clock)
+    let water = d.stream(d.divers[i].body.at, clock)
     if d.on_line(i) { water.times(ON_LINE) } else { water }
 }
 

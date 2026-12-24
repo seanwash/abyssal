@@ -33,10 +33,11 @@ fn build_chunk(g: rules.Ground, ci: u64, cj: u64) -> Chunk needs { Gpu } {
             m.v3(to_v3(rules.uv((west - east).to_f64(), (south - north).to_f64()).at_height(1.0)).normalize_or_zero())
             let c = g.makeup[k]
             m.v3(v3(c.reef, c.barren, c.fill))
+            m.verts.push(c.mud)
         }
     }
     m.grid(0, h.to_u32(), w.to_u32())
-    let mesh = Gpu.mesh([3u8, 3, 3])
+    let mesh = Gpu.mesh([3u8, 3, 4])
     Gpu.fill(mesh, m.verts, m.index)
     let mid = (cj + h / 2) * g.nu + ci + w / 2
     let map = rules.uv(g.u0 + (ci + w / 2).to_f64() * g.step, g.v0 + (cj + h / 2).to_f64() * g.step)

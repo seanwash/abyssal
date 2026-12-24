@@ -24,7 +24,7 @@ Then give it a line in these lists:
 
 The station offers the zone once it is open, and the server and saves need nothing more. A zone has no drone unless it has a `patrol`, and no Surge Gate unless it is `gated`; both are where Cannery Row has them.
 
-A zone keeps its own evening while the party is elsewhere: animals, drone, finds, gate and line. If your zone has something else that belongs to an evening, such as a tide or another machine, add it to `Evening` in `rules/travel.blood` and to both halves of `Dive.travel`. The compiler does not notice if `Dive.travel` forgets it. What the log holds goes along by itself.
+A zone keeps its own evening while the party is elsewhere: animals, drone, finds, gate and line. If your zone has something else that belongs to an evening, such as another machine, add it to `Evening` in `rules/travel.blood` and to both halves of `Dive.travel`. The compiler does not notice if `Dive.travel` forgets it. What the log holds goes along by itself.
 
 Kits go along too, and climbing out at any zone's exit lets a diver change theirs. So a party can leave a zone part way, swap kits at another zone's exit and come back. That is meant: each zone swum to its exit is a dive of its own.
 

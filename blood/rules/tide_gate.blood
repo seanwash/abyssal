@@ -1,0 +1,143 @@
+/// The Tide Gate: an old farm wall across the channel, a tunnel through it, and a wooden flap hung in the
+/// tunnel's mouth. The ebb pushes the flap open and it hangs open until the flood slams it shut. A hand
+/// wheel on the seaward side lifts it for as long as a diver holds on, so whoever is through can let their
+/// buddy in. Alone, a diver holds a rung and waits for the ebb.
+namespace rules
+
+/// Where the wall starts and ends, going out to sea, and how far the tunnel reaches to each side of the channel's middle.
+pub const DIKE: [f64; 2] = [-20.0, -30.0]
+pub const TUNNEL_HALF: f64 = 1.7
+/// The tunnel's middle, floor and roof.
+pub const TUNNEL_V: f64 = 0.0
+pub const TUNNEL_FLOOR: f64 = -6.2
+pub const TUNNEL_ROOF: f64 = -2.4
+/// The flap hangs here, just inside the tunnel.
+pub const FLAP: f64 = -20.6
+/// Rungs on the wall beside the flap, one to each side, and how deep a diver can hold them.
+pub const RUNGS: [Uv; 2] = [Uv { u: -19.4, v: 3.0 }, Uv { u: -19.4, v: -3.0 }]
+/// The wheel's post, on the seaward side.
+pub const FLAP_WHEEL: Uv = Uv { u: -32.4, v: 3.4 }
+
+/// How much faster the water goes through the tunnel.
+const RUSH: f64 = 2.0
+/// Seconds the ebb takes to swing the flap open, and the flood to slam it.
+const SWINGS: f64 = 4.0
+const SLAMS: f64 = 0.8
+/// Seconds the wheel takes to lift the flap, and the flap to fall.
+const LIFTS: f64 = 1.2
+const FALLS: f64 = 1.0
+/// How far open a diver can pass under it.
+const PASSABLE: f64 = 0.35
+const WHEEL_REACH: f64 = 2.2
+const RUNG_REACH: f64 = 1.8
+/// How near the shut flap the flood dies away.
+const BACKWATER: f64 = 9.0
+
+/// How far open the flap is, 0 shut to 1.
+pub fn Tide.flap(t: Tide, clock: f64) -> f64 {
+    if !t.here { return 1.0 }
+    let at = t.phase(clock)
+    let hangs = if at < SLACK_LASTS { 0.0 }
+        else if at < SLACK_LASTS * 2.0 + EBB_RUNS { smooth(0.0, SWINGS, at - SLACK_LASTS) }
+        else { 1.0 - smooth(0.0, SLAMS, at - SLACK_LASTS * 2.0 - EBB_RUNS) }
+    std.f64.max(hangs, t.lift)
+}
+
+/// How much faster than the open channel the tide runs at a map point, for the tunnel.
+fn tunnel_rush(p: Uv) -> f64 {
+    let along = smooth(DIKE[0] + 3.0, DIKE[0], p.u) * smooth(DIKE[1] - 3.0, DIKE[1], p.u)
+    1.0 + (RUSH - 1.0) * along * smooth(TUNNEL_HALF + 1.5, TUNNEL_HALF, (p.v - TUNNEL_V).abs())
+}
+
+/// The share of the tide left at a map point by the flap, which holds the water back when it is shut.
+fn Tide.held_back(t: Tide, p: Uv, clock: f64) -> f64 {
+    let open = t.flap(clock)
+    if open >= 1.0 { return 1.0 }
+    let still = smooth(BACKWATER, 1.0, (p.u - FLAP).abs())
+    1.0 - (1.0 - open) * still
+}
+
+/// Whether a map point is within the wall, `pad` metres out from its faces.
+fn in_dike(u: f64, pad: f64) -> bool { u < DIKE[0] + pad && u > DIKE[1] - pad }
+
+/// Keeps a diver who was at `from` inside the tunnel, out of the wall round it, and on their side of the
+/// flap while that is shut. Rubbing along the tunnel only slows them.
+fn Tide.wall_off(t: Tide, mut s: Body, from: P3, clock: f64) {
+    if !t.here { return }
+    let was = to_map(from.x, from.z)
+    let at = to_map(s.at.x, s.at.z)
+    let vel = to_map(s.vel.x, s.vel.z)
+    if !in_dike(at.u, 4.0) { return }
+    let (r, h) = (DIVER.r, DIVER.h)
+    let (side, top) = (TUNNEL_HALF - r, TUNNEL_ROOF - h)
+    let off = at.v - TUNNEL_V
+    if in_dike(at.u, r) && (off.abs() > side || s.at.y > top) {
+        if !in_dike(was.u, r) {
+            // Up against the face of the wall, and a hair off it, so the next step finds them outside it still.
+            at.u = if was.u > (DIKE[0] + DIKE[1]) / 2.0 { DIKE[0] + r + 0.001 } else { DIKE[1] - r - 0.001 }
+            vel.u = 0.0
+        } else {
+            at.v = TUNNEL_V + std.f64.clamp(off, -side, side)
+            if at.v != TUNNEL_V + off { vel = uv(vel.u * 0.94, 0.0) }
+            if s.at.y > top {
+                s.at.y = top
+                s.vel.y = std.f64.min(0.0, s.vel.y)
+            }
+        }
+    }
+    if t.flap(clock) < PASSABLE && (at.v - TUNNEL_V).abs() < TUNNEL_HALF {
+        let inland = was.u >= FLAP
+        let edge = if inland { FLAP + r } else { FLAP - r }
+        if inland && at.u < edge || !inland && at.u > edge {
+            at.u = edge
+            vel.u = 0.0
+        }
+    }
+    s.at = at.at_height(s.at.y)
+    s.vel = vel.at_height(s.vel.y)
+}
+
+/// The rung diver `i` could hold, level with them.
+fn Tide.rung(t: Tide, p: P3) -> Option<u64> {
+    if !t.here { return .None }
+    let best = Option<u64>.None
+    let near = RUNG_REACH
+    for i in 0..RUNGS.len() {
+        let at = RUNGS[i].at_height(0.0)
+        let far = hyp2(at.x - p.x, at.z - p.z)
+        if far < near {
+            best = .Some(i)
+            near = far
+        }
+    }
+    best
+}
+
+/// What the Tide Gate offers a diver at `p`.
+fn Tide.offers(t: Tide, p: P3) -> Target {
+    if !t.here { return .Nothing }
+    let at = FLAP_WHEEL.at_height(0.0)
+    if hyp2(at.x - p.x, at.z - p.z) < WHEEL_REACH { return .Wheel }
+    match t.rung(p) { .Some(rung) => .Rung { rung }, .None => .Nothing }
+}
+
+/// Where the hand wheel is.
+pub fn flap_wheel_at(reef: Reef) -> P3 { reef.floor_at(FLAP_WHEEL).plus(P3 { x: 0.0, y: WHEEL_HEIGHT, z: 0.0 }) }
+
+/// What diver `i` hangs on to at the gate, if they hold the key there.
+fn Dive.clings_to(d: Dive, reef: Reef, i: u64, stroke: Stroke) -> Option<P3> {
+    if !d.tide.here || !stroke.act || !d.divers[i].swimming() { return .None }
+    match d.target(i) {
+        .Rung { rung } => .Some(RUNGS[rung].at_height(d.divers[i].body.at.y))
+        .Wheel => .Some(flap_wheel_at(reef))
+        _ => .None
+    }
+}
+
+/// Lifts the flap while a diver holds the wheel, and lets it fall when nobody does.
+fn Dive.work_flap(mut d: Dive, dt: f64) {
+    if !d.tide.here { return }
+    let held = false
+    for i in 0u64..2 { if d.divers[i].stroke.act && d.divers[i].swimming() && d.target(i) is .Wheel { held = true } }
+    d.tide.lift = std.f64.clamp(d.tide.lift + (if held { dt / LIFTS } else { -dt / FALLS }), 0.0, 1.0)
+}
