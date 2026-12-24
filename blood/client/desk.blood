@@ -337,7 +337,8 @@ fn trip_words(s: rules.Shelf, k: Desk) -> str {
     else if finds > 0 { "$who logged ${counted(finds, "find")}" }
     else if gear > 0 { "$who logged ${counted(gear, "piece")} of gear" }
     else if k.climbed { "You climbed out" }
-    else { "Welcome back" }
+    else if s.entries.any({ e => e.yours }) { "Welcome back" }
+    else { "Welcome aboard" }
 }
 
 /// The shelf's card: what the last trip came to and what waits on the other pages, then the chosen

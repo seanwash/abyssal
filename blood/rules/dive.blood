@@ -8,6 +8,8 @@ const BUDDY_RANGE: f64 = 1.9
 const REVIVE_TIME: f64 = 2.5
 const REVIVE_AIR: f64 = 40.0
 const SHARED_AIR: f64 = 15.0
+/// The air left to a newcomer who has not found the way up yet.
+const LAST_BREATH: f64 = 1.0
 /// Seconds the animals back off after a diver runs out of air, so the buddy can reach them.
 const RESCUE_WINDOW: f64 = 6.0
 /// Seconds after everyone is down before they start again.
@@ -46,10 +48,15 @@ pub const WIPE_RESET: f64 = 4.0
     pub build: Build = Build {}
     /// Seconds they still swim faster for having basked at the surface.
     pub bask: f64 = 0.0
+    /// What a diver new to the log has yet to do in the water. They use no air until they have swum off and
+    /// sunk, and cannot run out before they have once come up to breathe.
+    unswum: bool = false
+    unsunk: bool = false
+    unsurfaced: bool = false
 }
 pub fn Diver.swimming(d: Diver) -> bool { d.here && !d.down && !d.aboard }
 /// Whether a diver is near enough the surface to breathe there.
-fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
+pub fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
 
 /// What a diver's action key would do now.
 @derive(Copy) pub enum Target { Nothing, Buddy { who: u64 }, Share { who: u64 }, Calm { beast: u64 }, Drone, Bag { find: u64 }, Climb, Hold { piling: u64 }, Valve, Rung { rung: u64 }, Wheel, Bolt { hammer: u64, bolt: u64, by_hand: bool }, Lever { hammer: u64 } }
@@ -189,7 +196,7 @@ fn Dive.find_shelters(mut d: Dive, reef: Reef) {
 pub fn Dive.join(mut d: Dive, reef: Reef, i: u64) {
     let was = d.divers[i]
     d.wait_for_slack(i)
-    d.divers[i] = Diver { here: true, body: entry(reef, d.place.lines[d.line].at, i), build: d.build_of(i), kit: was.kit, kept: was.kept, held: was.stroke.act }
+    d.divers[i] = Diver { here: true, body: entry(reef, d.place.lines[d.line].at, i), build: d.build_of(i), kit: was.kit, kept: was.kept, held: was.stroke.act, unswum: was.unswum, unsunk: was.unsunk, unsurfaced: was.unsurfaced }
 }
 
 /// Seats diver `who`, known by that name in the log. A party that has logged something meets at the
@@ -209,6 +216,8 @@ pub fn Dive.seat(mut d: Dive, reef: Reef, i: u64, who: str) {
     d.join(reef, i)
     d.hand_kit(i, back)
     d.divers[i].aboard = d.log.trips > 0
+    let new = !d.log.names(who)
+    d.divers[i] = Diver { unswum: new, unsunk: new, unsurfaced: new, ..d.divers[i] }
     if !d.divers[i].aboard { d.uncover(reef, i) }
     d.want(i, .None)
     d.recall_songs(i)
@@ -482,10 +491,14 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
 }
 
 fn Dive.breathe(mut d: Dive, i: u64, dt: f64) {
+    let stroke = d.divers[i].stroke
+    if hyp2(stroke.x, stroke.z) > 0.1 { d.divers[i].unswum = false }
+    if stroke.y < 0.0 { d.divers[i].unsunk = false }
     if d.divers[i].at_surface() {
+        d.divers[i].unsurfaced = false
         d.divers[i].refill(dt)
     } else {
-        d.divers[i].air -= d.air_used(i) * dt
+        if !d.divers[i].unswum && !d.divers[i].unsunk { d.divers[i].air -= d.air_used(i) * dt }
         d.divers[i].bask = std.f64.max(0.0, d.divers[i].bask - dt)
     }
     if d.divers[i].air <= 0.0 { let _ = d.go_down(i) }
@@ -494,6 +507,10 @@ fn Dive.breathe(mut d: Dive, i: u64, dt: f64) {
 /// Diver `i` is out of air. Returns whether they had not been already.
 fn Dive.go_down(mut d: Dive, i: u64) -> bool {
     if d.divers[i].down { return false }
+    if d.divers[i].unsurfaced {
+        d.divers[i].air = LAST_BREATH
+        return false
+    }
     d.divers[i].air = 0.0
     d.divers[i].down = true
     d.divers[i].revive = 0.0

@@ -1,0 +1,122 @@
+/// What a newcomer is told, one thing at a time and only when it is of use: to swim, to sink, to come up
+/// for air, to log a find and to calm an animal. Each is learned by doing it, whether or not the plate
+/// asked, and the page remembers that for every later dive. A diver who knows them all sees none of this.
+namespace client
+
+/// Pages remember these by number, so add new ones at the end.
+@derive(Copy, Eq, std.EnumTag) pub enum Lesson { Swim, Sink, Breathe, Log, Sing }
+
+/// Seconds a key is held before its use is learned.
+const TRIED: f32 = 0.4
+/// Air below which a newcomer is told to come up, and below which doing so shows that they know.
+const HALF: f64 = 50.0
+const SPENT: f64 = 60.0
+/// How far off a newcomer is sent for a find or an animal, in metres.
+const LEADS: f64 = 45.0
+/// How near a line its own caption says what to do.
+const BY_LINE: f64 = 3.5
+
+@derive(Copy) pub struct Lessons {
+    /// A bit for each lesson learned, and those the page has been told of.
+    learned: u32
+    told: u32
+    /// Seconds the keys for swimming and sinking have been held.
+    across: f32 = 0.0
+    down: f32 = 0.0
+}
+
+pub fn Lessons.new(learned: u32) -> Lessons { Lessons { learned, told: learned } }
+
+pub fn Lessons.knows(l: Lessons, it: Lesson) -> bool { l.learned & (1u32 << it.tag().to_u32()) != 0 }
+pub fn Lessons.learn(mut l: Lessons, it: Lesson) { l.learned = l.learned | (1u32 << it.tag().to_u32()) }
+
+/// Takes in what diver `v`, who is you, did with the keys for `dt`, and tells the page what is newly learned.
+pub fn Lessons.practise(mut l: Lessons, v: rules.Diver, stroke: rules.Stroke, dt: f32) needs { Wire } {
+    if v.swimming() {
+        if rules.hyp2(stroke.x, stroke.z) > 0.1 { l.across += dt }
+        if stroke.y < 0.0 { l.down += dt }
+        if l.across > TRIED { l.learn(.Swim) }
+        if l.down > TRIED { l.learn(.Sink) }
+        if v.at_surface() && v.air < SPENT { l.learn(.Breathe) }
+    }
+    if l.learned == l.told { return }
+    l.told = l.learned
+    Wire.remember(l.learned)
+}
+
+/// Where a newcomer is sent.
+@derive(Copy) pub enum Lead { Find { find: u64 }, Beast { beast: u64 } }
+
+/// The nearest find that comes with one press, until they have logged one, and then the nearest sick
+/// animal, until they have sung to one.
+pub fn Lessons.lead(l: Lessons, d: rules.Dive, me: u64) -> Option<Lead> {
+    if !l.knows(.Swim) || !l.knows(.Sink) { return .None }
+    let at = d.divers[me].body.at
+    let near = LEADS
+    let best = Option<Lead>.None
+    if !l.knows(.Log) {
+        if d.bag(me).len() > 0 { return .None }
+        for i in 0..d.haul.len() {
+            let it = d.haul[i]
+            if it.lot != rules.Lot.Lying || !(it.thing is .Find { .. }) || it.thing.pry() || it.at.dist(at) >= near { continue }
+            best = .Some(.Find { find: i })
+            near = it.at.dist(at)
+        }
+        if best.is_some() { return best }
+    }
+    if l.knows(.Sing) { return .None }
+    for i in 0..d.beasts.len() {
+        let b = d.beasts[i]
+        if b.calm || b.hidden() || b.body.at.dist(at) >= near { continue }
+        best = .Some(.Beast { beast: i })
+        near = b.body.at.dist(at)
+    }
+    best
+}
+
+/// Tells a newcomer to come up for air, well before it runs low. With an animal or a find at hand, `busy`,
+/// this waits until it is low.
+fn Lessons.air_hint(l: Lessons, v: rules.Diver, busy: bool) -> Option<Caption> {
+    if l.knows(.Breathe) || v.air >= (if busy { 25.0 } else { HALF }) { return .None }
+    .Some(Caption { act: if v.air < 25.0 { "Your air is nearly gone. Hold [K] to rise to the surface and breathe" } else { "Half your air is gone. Hold [K] to rise to the surface and breathe" }, alarm: true })
+}
+
+/// The next thing a newcomer has to learn, when nothing nearer needs saying.
+fn Lessons.hint(l: Lessons, d: rules.Dive, me: u64) -> Option<Caption> {
+    if !l.knows(.Swim) { return .Some(Caption { act: "Swim with [W A S D]" }) }
+    if !l.knows(.Sink) { return .Some(Caption { act: "There are things to find on the bottom. Hold [J] to sink" }) }
+    let at = d.divers[me].body.at
+    if d.bag(me).len() > 0 {
+        if d.line_away(d.nearest_line(at), at) <= BY_LINE { return .None }
+        if !l.knows(.Log) { return .Some(Caption { act: "Bring it back to the lantern’s line to log it" }) }
+    }
+    match l.lead(d, me)? {
+        .Find { find } => {
+            // Right over it, the plate says how to reach it.
+            if d.find_past_reach(me).is_some() { return .None }
+            let down = at.y - d.haul[find].at.y
+            .Some(Caption { act: if down > 2.0 { "Swim to the marked find. It lies ${down.to_u32()} m below you: hold [J] to sink" } else { "Swim to the marked find" } })
+        }
+        .Beast { .. } => .Some(Caption { act: "A sick animal is singing nearby. Swim to it, and you can calm it" })
+    }
+}
+
+/// Marks the way to where a newcomer is sent, and names a find there once it is on the plate. An animal
+/// beside them comes first.
+fn Hud.lead(mut h: Hud, d: rules.Dive, r: Reading, mut placed: Vec<Bounds>) {
+    if r.near.is_some() { return }
+    let at = d.divers[r.me].body.at
+    match r.lessons.lead(d, r.me) {
+        .Some(.Find { find }) => {
+            if r.named.contains(find) { return }
+            let to = d.haul[find].at
+            let away = h.points_to(to_v3(to), "A find · ${rules.hyp2(to.x - at.x, to.z - at.z).to_u32()} m", tag_of(d.haul[find].thing).ink, r.camera)
+            if !away { h.label(d.haul[find], r.camera, false, mut placed) }
+        }
+        .Some(.Beast { beast }) => {
+            let to = d.beasts[beast].body.at
+            let _ = h.points_to(r.beasts[beast], "Something is singing · ${rules.hyp2(to.x - at.x, to.z - at.z).to_u32()} m", CALM, r.camera)
+        }
+        .None => {}
+    }
+}

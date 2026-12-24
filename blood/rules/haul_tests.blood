@@ -4,10 +4,12 @@ namespace rules
 const A: str = "diver-a"
 const B: str = "diver-b"
 
+/// Two divers in the water who know their keys, with an empty shelf.
 fn evening(reef: Reef) -> Dive {
     let d = Dive.new(reef, Log.new())
     d.seat(reef, 0, A)
     d.seat(reef, 1, B)
+    for v in mut d.divers { v = Diver { unswum: false, unsunk: false, unsurfaced: false, ..v } }
     d
 }
 
@@ -124,6 +126,45 @@ test "a diver who drops out keeps their place, air, kit and finds, which go back
     assert d.haul[k].lot == Lot.Lying
     d.come_back(reef, 1)
     assert !d.divers[1].back && d.divers[1].swimming() && d.divers[1].body.at.dist(was.body.at) > 1.0
+}
+
+/// Diver 0 swims by `stroke` for `seconds`, alone.
+fn Dive.swim_for(mut d: Dive, reef: Reef, stroke: Stroke, seconds: f64) { for _i in 0..(seconds / DT).to_u64() { d.step_alone(reef, 0, stroke) } }
+
+test "a newcomer uses no air until they have swum and sunk, and cannot run out before they first come up" {
+    let reef = Reef.cannery_row()
+    let d = Dive.new(reef, Log.new())
+    d.seat(reef, 0, A)
+    d.swim_for(reef, Stroke {}, 60.0)
+    d.swim_for(reef, Stroke { x: 1.0 }, 1.0)
+    assert d.divers[0].air == AIR_MAX
+    d.swim_for(reef, Stroke { y: -1.0 }, 10.0)
+    assert d.divers[0].air < AIR_MAX
+    d.swim_for(reef, Stroke {}, 200.0)
+    assert !d.divers[0].down && d.divers[0].air < 5.0
+    d.swim_for(reef, Stroke { y: 1.0 }, 12.0)
+    assert d.divers[0].air > 90.0
+    // Now they know the way up, their air is theirs to watch.
+    d.divers[0].body.at.y = -8.0
+    d.divers[0].air = 5.0
+    d.swim_for(reef, Stroke {}, 6.0)
+    assert d.divers[0].down
+}
+
+test "a diver the log names uses air from the start" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.beside(0, .SeaLemon)
+    d.hold_key(reef, [true, false], 0.5)
+    d.climb_out(reef, 0)
+    let back = Dive.new(reef, Log.read(d.log.write()) ?? Log.new())
+    for i in 0u64..2 { back.seat(reef, i, if i == 0 { A } else { B }) }
+    // The party's shelf has something on it, so both start at the station.
+    for i in 0u64..2 { back.divers[i].stroke = Stroke { beat: .Short } }
+    back.fight(reef, DT)
+    back.hold_key(reef, [false, false], 5.0)
+    assert back.divers[0].swimming() && back.divers[0].air < AIR_MAX
+    assert back.divers[1].swimming() && back.divers[1].air == AIR_MAX
 }
 
 test "while a dive waits for the server a diver can swim, but nothing else changes" {
