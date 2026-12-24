@@ -1,0 +1,71 @@
+# Adding to the dive
+
+Each piece has files of its own, and a line in a few shared lists. The compiler names every list that lacks a line, except where this page says it cannot. Run these from `blood/`:
+
+```sh
+blood check
+blood test rules
+```
+
+## A zone
+
+Copy `rules/trial.blood`, the smallest zone there is. `rules/cannery_row.blood` is a full one.
+
+| Your files | What is in them |
+| --- | --- |
+| `rules/<zone>.blood` | Its `Place` (areas with their water and light, station lines, finds, gear spots, drone patrol), its animals, and its `Plan` with the route kept clear of kelp |
+| `client/<zone>.blood` | What people built there, if anything, as `client/built.blood` does for Cannery Row |
+
+Then give it a line in these lists:
+
+- `rules/zones.blood`: `Zone`, `Zone.place`, `Zone.reef` and `Reef.animals`. Add new zones at the end. Saves hold them by name.
+- `rules/travel.blood`: `Log.opens`, which says when a party may dive there. Most zones open with a page of the case: `l.board.worked_out(.One)`.
+- `client/stage.blood`: `Built.raise` and `has_shoal`.
+
+The station offers the zone once it is open, and the server and saves need nothing more. A zone has no drone unless it has a `patrol`, and no Surge Gate unless it is `gated`; both are where Cannery Row has them.
+
+A zone keeps its own evening while the party is elsewhere: animals, drone, finds, gate and line. If your zone has something else that belongs to an evening, such as a tide or another machine, add it to `Evening` in `rules/travel.blood` and to both halves of `Dive.travel`. The compiler does not notice if `Dive.travel` forgets it. What the log holds goes along by itself.
+
+## An animal
+
+| Your files | What is in them |
+| --- | --- |
+| `rules/<kind>.blood` | Its `Nature`, song, what it does each step, and its bytes |
+| `rules/<kind>_tests.blood` | What it promises the divers |
+| `client/<kind>.blood` | Its body, voice and words |
+
+Then give it a line in each list in `rules/creatures.blood` and `client/creatures.blood`, and put it in its zone's animals. `read_mind` is the one list the compiler cannot check: it must read what `Mind.write` wrote. An animal's place in its zone's list is how messages and finds know it, so add new ones at the end.
+
+A second zone's animals load their voices when the party first goes there. `checks/two.mjs` names only the sounds Cannery Row loads, so a new kind's sounds go by number there until you name them.
+
+## A find
+
+`rules/items.blood`: a line in `Item` at the end, its facts, and its zone in `Item.zone`, which ends in a catch-all, so the compiler does not ask. Its look goes in `client/finds.blood`. It lies on the reef by the zone's `spots`, or an animal leaves it by `Beast.leaves`.
+
+## A machine
+
+The survey drone is the only one: `rules/drone.blood` and `client/drone.blood`. `Dive` holds one drone, so another kind of machine needs a field of its own there, in `Evening`, in `Dive.write` and `Dive.read`, and a last body in `Dive.bodies`. Copy how `drone.here` leaves it out of zones without one.
+
+## A page of the case
+
+All of it is in `rules/case.blood`: a line in `CasePage` and its words, then its questions in `Question`, their page in `Question.page` and their puzzles. Saves hold questions and answers by name. Each question's figure goes in `client/board.blood`, in `place_in` and `Hud.figure`; draw it in a file of your own.
+
+A page opens when every answerable question on the one before it is answered, and its clues wait loose until then. The board shows how to turn to it by itself. Page one's _Whose machine was it?_ has no answers on purpose, so it holds nothing up.
+
+## Messages
+
+If you change what `rules/wire.blood` or any `write` sends, `WIRE` has to go up, once, when it is merged. Pages left open then reload.
+
+## Working side by side
+
+Two pieces built at once meet only in the lists above, a line each. Keep everything else in your own files. The likeliest places to collide are `creatures.blood` (both), `Item`, and `Dive` with `Dive.travel`.
+
+## Checking it
+
+`checks/zones.mjs` takes two divers to the trial reef and back through the real server, with a reload and a restart on the way. The trial reef opens only on a server started with `ABYSSAL_TRIAL` set, and only to a party that has worked out page one.
+
+```sh
+blood build client --target wasm32-unknown-unknown --emit cdylib -o web/abyssal.wasm
+blood build server.main -o build/server
+node checks/zones.mjs
+```
