@@ -54,7 +54,7 @@ fn slough_place() -> Place {
             area("The Tide Gate", "An old farm wall across the channel", uv(-25.0, 22.0), 13.0, 0x3e5e4a, 0.92, 0.80, 0.80),
             area("The Tide Gate", "Through the old farm wall", uv(-26.0, 35.0), 4.6, 0x24402f, 0.94, 0.80, 0.26),
             area("Seal Bend", "Clear water over eelgrass", uv(-46.0, 58.0), 22.0, 0x3f8468, 0.86, 1.00, 1.1),
-            area("Highway 1 Bridge", "Traffic overhead", uv(-112.0, 64.0), 14.0, 0x2c4654, 0.93, 0.85, 0.30),
+            area("Highway 1 Bridge", "Traffic overhead", uv(-112.0, 64.0), 14.0, 0x2a4a66, 0.92, 0.95, 0.76),
             area("Old Salinas Arm", "A channel that drains the fields", uv(-136.0, 24.0), 28.0, 0x8a6a2c, 0.86, 0.85, 1.05),
             area("The Channel", "Open water below the bridge", uv(-140.0, 58.0), 10.0, 0x46684c, 0.91, 0.80, 0.9),
             area("The Docks", "Silt, and hulls overhead", uv(-181.0, 62.0), 26.0, 0x4a4630, 0.96, 0.50, 0.50),

@@ -8,6 +8,8 @@ const TIMBER: f32 = 1.0
 const BRICK: f32 = 2.0
 /// Anemones and glass, which light shines through.
 const SOFT_THING: f32 = 3.0
+/// Concrete that has stood in the tide: mussels where it reaches, and paler below.
+const PIER: f32 = 4.0
 
 pub const BUILT_VS: str = r#"
 layout(location = 0) in vec3 at; layout(location = 1) in vec3 normal; layout(location = 2) in vec3 paint;
@@ -15,7 +17,7 @@ layout(location = 3) in vec3 shine; layout(location = 4) in float made;
 out vec3 p, n, base, glow; out float kind;
 void main() {
   p = at; n = normal; base = paint; glow = shine; kind = made;
-  if (made > 2.5) p.xz += vec2(sin(TIME * 0.72 + at.x * 1.1), cos(TIME * 0.61 + at.z * 1.3)) * 0.022;
+  if (made > 2.5 && made < 3.5) p.xz += vec2(sin(TIME * 0.72 + at.x * 1.1), cos(TIME * 0.61 + at.z * 1.3)) * 0.022;
   gl_Position = project(p);
 }"#
 
@@ -25,7 +27,7 @@ void main() {
   cutaway(p);
   // Where a tube's end closes to a point it has no normal.
   vec3 g = normalize(n + vec3(0.0, 1e-4, 0.0)), c = base;
-  float crag = fbm(p * 1.8), grit = noise(p * 11.0), h = 0.0, soft = step(2.5, kind);
+  float crag = fbm(p * 1.8), grit = noise(p * 11.0), h = 0.0, soft = step(2.5, kind) * step(kind, 3.5);
   if (kind < 0.5) {
     // Rust: dark scale that flakes to orange, and runs down in streaks.
     float flake = smoothstep(0.36, 0.66, crag * 0.5 + grit * 0.25 + noise(p * vec3(7.0, 1.1, 7.0)) * 0.25);
@@ -39,9 +41,17 @@ void main() {
     vec2 f = abs(fract(q) - 0.5);
     float mortar = max(smoothstep(0.44, 0.48, f.x), smoothstep(0.36, 0.46, f.y)), tone = hash(ivec3(floor(q), 5));
     c = mix(base * mix(0.5, 1.35, tone), vec3(0.40, 0.37, 0.29), mortar * 0.75); h = (1.0 - mortar) * 0.05 + grit * 0.02;
+  } else if (kind > 3.5) {
+    // Streaked concrete, then barnacles, then mussels packed shell to shell in a band the tide leaves and covers.
+    c = base * mix(0.55, 1.2, noise(p * vec3(3.0, 0.5, 3.0)) * 0.7 + grit * 0.3); h = grit * 0.02;
+    float line = p.y + (crag - 0.5) * 1.6, shell = noise(p * vec3(23.0, 13.0, 23.0));
+    float barnacles = smoothstep(-3.4, -2.2, line) * smoothstep(0.50, 0.62, shell);
+    c = mix(c, vec3(0.60, 0.57, 0.47), barnacles * 0.8); h += barnacles * 0.03;
+    float mussels = smoothstep(-2.3, -1.9, line) * smoothstep(0.1, -0.2, line);
+    c = mix(c, mix(vec3(0.012, 0.014, 0.024), vec3(0.075, 0.085, 0.130), smoothstep(0.35, 0.75, shell)), mussels); h = mix(h, shell * 0.09, mussels);
   }
   // The reef is taking all of it back.
-  float taken = smoothstep(0.50, 0.68, crag * 0.55 + noise(p * 0.8 + 9.0) * 0.45 + g.y * 0.16) * (1.0 - soft);
+  float taken = smoothstep(0.50, 0.68, crag * 0.55 + noise(p * 0.8 + 9.0) * 0.45 + g.y * 0.16) * (1.0 - soft) * (kind > 3.5 ? smoothstep(-1.8, -3.0, p.y) * 0.8 : 1.0);
   c = mix(c, crust(p, g.y - 0.15, crag, grit), taken * 0.9);
   // Edge on, a bump has no answer.
   vec3 k = bump(p, g, h + taken * crag * 0.1);
