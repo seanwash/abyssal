@@ -98,7 +98,7 @@ pub fn Scenery.build(reef: rules.Reef) -> Scenery needs { Gpu } {
         }
         cj += CHUNK
     }
-    Scenery { floor, rocks: [build_rock(ROCK_SEEDS[0]), build_rock(ROCK_SEEDS[1]), build_rock(ROCK_SEEDS[2]), build_rock(ROCK_SEEDS[3])], growth: Growth.plant(reef), built: Built.raise(g), data: [] }
+    Scenery { floor, rocks: [build_rock(ROCK_SEEDS[0]), build_rock(ROCK_SEEDS[1]), build_rock(ROCK_SEEDS[2]), build_rock(ROCK_SEEDS[3])], growth: Growth.plant(reef), built: Built.raise(reef), data: [] }
 }
 
 pub fn Scenery.draw_floor(s: Scenery, cam: Camera) needs { Gpu } {

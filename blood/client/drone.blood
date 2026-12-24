@@ -351,7 +351,7 @@ fn drone_caption(d: rules.Dive, me: u64) -> Option<Caption> {
     let to = m.body.at.less(v.body.at)
     let far = to.length()
     let charging = m.doing is .Charge { .. }
-    if far > SPOKEN || m.wrecked() && far > 3.5 || v.air < 25.0 && !charging { return .None }
+    if !m.here || far > SPOKEN || m.wrecked() && far > 3.5 || v.air < 25.0 && !charging { return .None }
     if m.wrecked() { return .Some(Caption { kick: "WRECKED", title: "Survey drone", act: "Its lens is dark." }) }
     let mine = m.prey == .Some(me)
     let reach = d.target(me) is .Drone
