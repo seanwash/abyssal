@@ -265,7 +265,7 @@ void hide(float stuff, vec3 q, float dots, float how, float ill, vec3 n, inout M
   else if (stuff < 3.5) flounder(q, dots, how, m);
   else if (stuff < 4.5) shark(q, dots, how, m);
   else if (stuff < 5.5) lingcod(q, dots, how, ill, m);
-  else if (stuff < 6.5) {}
+  else if (stuff < 6.5) pelt(q, dots, how, clamp((stuff - 6.0) / 0.4, 0.0, 1.0), ill, n, m);
   else if (stuff < 7.5) cabezon(q, dots, ill, m);
   else if (stuff < 9.5) sculpin_fin(q, dots, stuff - 8.0, ill, m);
   else if (stuff < 10.5) steel(q, dots, how, n, m);

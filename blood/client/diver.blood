@@ -555,6 +555,7 @@ fn Game.reaches_for(g: Game, i: u64) -> Option<math.Vec3> {
         .Valve => .Some(to_v3(rules.valve_at(g.stage.reef)))
         .Bolt { hammer, bolt, .. } => .Some(to_v3(d.hammers[hammer].bolt_at(bolt)))
         .Lever { hammer } => .Some(to_v3(d.hammers[hammer].lever_at()))
+        .Pup { .. } => .Some(g.cove.pup.at)
         .Climb | .Nothing => .None
     }
 }

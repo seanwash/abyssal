@@ -16,7 +16,8 @@ const LAMP_REACH: f32 = 5.5
     pub half_h: f32
 }
 
-pub fn Camera.new(at: math.Vec3, aspect: f32) -> Camera {
+/// `tall` is how many metres of water the screen shows from top to bottom, `VIEW_HEIGHT` as a rule.
+pub fn Camera.new(at: math.Vec3, aspect: f32, tall: f32) -> Camera {
     let s: f32 = 0.70710678
     let sp: f32 = 0.5
     let cp: f32 = 0.8660254
@@ -25,8 +26,8 @@ pub fn Camera.new(at: math.Vec3, aspect: f32) -> Camera {
         right: v3(s, 0.0, -s)
         up: v3(-sp * s, cp, -sp * s)
         back: v3(s * cp, sp, s * cp)
-        half_w: VIEW_HEIGHT * 0.5 * aspect
-        half_h: VIEW_HEIGHT * 0.5
+        half_w: tall * 0.5 * aspect
+        half_h: tall * 0.5
     }
 }
 
@@ -125,7 +126,7 @@ pub fn View.open() -> View needs { Gpu } {
         stipe: look("${ROPE}${STIPE_VS}", STIPE_FS)
         kelp: look("${ROPE}${KELP_VS}", BLADE_FS)
         weed: look(BLADE_VS, BLADE_FS)
-        flesh_look: look(FLESH_VS, "${MATTER}${HIDES}${CLOTHES}${FLESH_FS}")
+        flesh_look: look(FLESH_VS, "${MATTER}${PELT}${HIDES}${CLOTHES}${FLESH_FS}")
         built: look(BUILT_VS, BUILT_FS)
         speck: Gpu.program("${HEAD}${NOISE}${TORCH}${SPECK_VS}", "${HEAD}${SPECK_FS}")
         bubble: Gpu.program("${HEAD}${BUBBLE_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${BUBBLE_FS}")
@@ -286,6 +287,7 @@ pub fn View.draw(
     Gpu.use_program(v.speck, v.globals)
     plankton.draw()
     mud.draw(v.globals)
+    scenery.meadow.draw_surface(v.globals, m.camera)
     Gpu.use_program(v.bubble, v.globals)
     bubbles.draw()
     Gpu.use_program(shafts.program, v.globals)

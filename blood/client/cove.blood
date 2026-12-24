@@ -1,0 +1,402 @@
+/// The otters' water at Seal Bend: the surface over it, the eelgrass tall enough to lie along that surface,
+/// and the pup, wherever it is. The mother's own body is in otter.blood, and the rules in `rules/otter.blood`.
+///
+/// This camera looks down through the surface as if it were not there, so a bright skin is laid on it
+/// here, or nobody could tell what floats from what swims.
+namespace client
+
+/// Cells these add to the row the meadow's grass reads, from `CELLS` on: for each stand the pup's place and how far
+/// the grass is wound round it, then which way the pup lies and how loose the grass is, the pup and how hard
+/// its rings spread, the mother and how hard hers do, its last cry and the seconds since, and the middle of their water and which way she lies.
+const COVE: u64 = 8
+
+/// How far the pup's cry carries: to the Tide Gate and no farther.
+const PUP_CARRIES: f64 = 38.0
+
+const TALL_BLADES: u64 = 110
+const TALL_PARTS: u32 = 22
+
+pub const TALL_VS: str = r#"
+layout(location = 0) in vec2 uv;
+layout(location = 8) in vec3 root; layout(location = 9) in vec3 ebb; layout(location = 10) in vec4 leaf;
+out vec3 p, n; out vec2 skin; out float tone, snug;
+uniform highp sampler2D t3;
+vec4 cell(int i) { return texelFetch(t3, ivec2(i, 0), 0); }
+/// A place `s` metres up the blade: it rises from its root, lies along the surface once it is there, and
+/// winds round the pup if it is told to.
+vec3 blade(float s, out float snug) {
+  snug = 0.0;
+  float run = G[15].w, pull = abs(run) / (abs(run) + 0.22), deep = -0.02 - root.y;
+  float a = fract(leaf.z * 1.7), b = fract(leaf.z * 2.9), c = fract(leaf.z * 4.3);
+  vec2 loose = vec2(cos(leaf.z * 5.0), sin(leaf.z * 5.0)), with = ebb.xy * sign(run);
+  // It leans with the water, and stands nearly straight when there is none.
+  float lean = pull * (0.14 + 0.10 * a) + 0.04, up = s * cos(lean), k = 0.22;
+  float y = up - k * log(1.0 + exp((up - deep) / k)), over = max(s - y / cos(lean), 0.0);
+  vec2 way = normalize(mix(loose, with, pull * 0.92) + vec2(1e-4));
+  vec3 at = root + vec3(0.0, y, 0.0);
+  at.xz += way * (y * tan(lean) + over);
+  // It snakes on the surface, and sways below it.
+  vec2 aside = vec2(-way.y, way.x);
+  at.xz += aside * (sin(s * 2.6 - TIME * (0.8 + 2.4 * pull) + leaf.z * 3.0) * (0.03 + 0.10 * smoothstep(0.0, 1.0, over)) + (b - 0.5) * 0.7 * smoothstep(0.0, 1.6, over));
+  at.y += sin(TIME * 1.15 + at.x * 0.7 + at.z * 0.4) * 0.045 * smoothstep(0.4, 0.0, deep - y) - 0.015 * c;
+  // Wound, its end makes a few turns about the pup, over its belly and under its back.
+  vec4 hold = cell(65 + int(ebb.z)), lies = cell(68);
+  float wound = smoothstep(a * 0.6, a * 0.6 + 0.4, hold.w) * step(b, 0.55);
+  if (wound > 0.0) {
+    float t = clamp((over + 0.25) / 1.5, 0.0, 1.0);
+    vec3 along = vec3(sin(lies.x), 0.0, cos(lies.x)), side = vec3(along.z, 0.0, -along.x);
+    float turn = leaf.z * 6.28 + t * 7.5, wide = 0.195 + 0.045 * c + 0.12 * lies.y;
+    vec3 ring = hold.xyz + along * ((c - 0.55) * 0.42 + (t - 0.5) * 0.12) + side * cos(turn) * wide * 1.15 + vec3(0.0, 0.03 + sin(turn) * wide * 0.92, 0.0);
+    snug = wound * smoothstep(0.0, 0.35, t);
+    at = mix(at, ring, snug);
+  }
+  return at;
+}
+void main() {
+  float s = uv.x * leaf.x, e = 0.04, rest;
+  p = blade(s, snug);
+  vec3 along = normalize(blade(s + e, rest) - p + vec3(0.0, 1e-4, 0.0));
+  float twist = leaf.z * 7.0 + s * 0.9;
+  vec3 flat_on = normalize(cross(along, abs(along.y) > 0.9 ? vec3(1, 0, 0) : vec3(0, 1, 0)));
+  vec3 side = normalize(flat_on * cos(twist * 0.35) + cross(along, flat_on) * sin(twist * 0.35));
+  p += side * uv.y * leaf.y * smoothstep(1.0, 0.80, uv.x);
+  n = cross(side, along);
+  skin = vec2(s * 0.42, uv.y); tone = leaf.w;
+  gl_Position = project(p);
+}"#
+
+/// How high the swell stands over a place. `bob` in otter.blood lifts what floats the same way.
+const SWELL: str = r#"
+float swell(vec2 q) { return sin(TIME * 1.15 + q.x * 0.7 + q.y * 0.4) * 0.045; }
+"#
+
+const SHIMMER_VS: str = r#"
+layout(location = 0) in vec3 at;
+out vec3 p;
+void main() { p = at + vec3(0.0, swell(at.xz), 0.0); gl_Position = project(p); }"#
+
+/// The surface over the otters: one bright rippling skin, so that what floats is cut in two by it. It is
+/// greener and paler below the skin than above, light runs over it in a net, and foam gathers on whatever breaks it.
+const SHIMMER_FS: str = r#"
+in vec3 p;
+uniform highp sampler2D t3;
+vec4 cell(int i) { return texelFetch(t3, ivec2(i, 0), 0); }
+/// Metres from the edge of a body afloat at `at`, lying toward `way`, `size` half its width and length.
+float off(vec3 at, vec2 way, vec2 size) {
+  vec2 d = p.xz - at.xz, e = vec2(d.x * way.y - d.y * way.x, dot(d, way));
+  float k = length(e / size);
+  return (k - 1.0) * length(e) / max(k, 0.05);
+}
+/// Rings going out from a body whose edge is `d` away.
+float rings(float d, float hard) { return sin(d * 8.5 - TIME * 4.2) * exp(-max(d, 0.0) * 1.35) * smoothstep(-0.05, 0.12, d) * hard; }
+/// Bright threads where the swell gathers the light, meeting in a net.
+float net(vec2 q, float t) {
+  float a = noise(vec3(q, t)) - 0.5, b = noise(vec3(q * 1.7 + 9.0, t * 1.3)) - 0.5;
+  return smoothstep(0.13, 0.0, abs(a + b * 0.45));
+}
+/// How near this is to lying right in front of a diver at `who`, 0 to 1.
+float clear(vec3 who) { vec3 d = p - who; return smoothstep(1.7, 0.7, length(d - BACK * dot(d, BACK))); }
+void main() {
+  vec4 pup = cell(69), her = cell(70), cry = cell(71), mid = cell(72);
+  float turn = cell(68).x;
+  float by_her = off(her.xyz, mid.zw, vec2(0.30, 0.92)), by_pup = pup.w > 0.0 ? off(pup.xyz, vec2(sin(turn), cos(turn)), vec2(0.19, 0.42)) : 9.0;
+  float ring = rings(by_her, her.w) + rings(by_pup, pup.w), near = min(by_her, by_pup);
+  // The rings bend the net as they pass.
+  vec2 q = p.xz + vec2(TIME * 0.10, TIME * 0.06) + ring * 0.10;
+  float broad = noise(vec3(q * 0.55, TIME * 0.12)), fine = noise(vec3(q * 6.0, TIME * 0.6)), torn = fine * 0.55 + noise(vec3(q * 15.0, TIME * 0.8)) * 0.45;
+  float lines = net(q * 0.95, TIME * 0.20) * (0.35 + 0.65 * smoothstep(0.35, 0.65, broad)), thin = net(q * 2.3 + 4.0, TIME * 0.33);
+  float sheen = smoothstep(0.42, 0.74, broad + (fine - 0.5) * 0.25);
+  // Light pools round the two of them.
+  float pool = exp(-max(near, 0.0) * 0.85);
+  // The net is strongest by them, and only a hint of itself farther off.
+  float here = mix(0.42, 1.0, exp(-max(near - 0.6, 0.0) * 0.42));
+  float bright = (lines * 0.34 + thin * 0.13 + sheen * 0.10) * here + max(ring, 0.0) * 0.30 + pool * (0.12 + 0.22 * lines);
+  // Foam: a torn collar on the water's edge, and flecks that have come away from it.
+  float collar = smoothstep(0.13 + 0.05 * fine, 0.0, abs(near - 0.02)) * smoothstep(0.24, 0.52, torn);
+  float flecks = smoothstep(0.60, 0.70, torn) * smoothstep(0.75, 0.05, near) * step(0.0, near);
+  float foam = max(collar, flecks * 0.7);
+  // Its cry goes out over the water, one bright ring after another.
+  float d = length(p.xz - cry.xz), age = cry.w;
+  float call = smoothstep(0.16, 0.0, abs(d - 0.35 - age * 2.1)) * smoothstep(1.7, 0.2, age) + 0.6 * smoothstep(0.12, 0.0, abs(d - 0.05 - age * 2.1)) * smoothstep(1.6, 0.2, age);
+  // It is clear where a diver is, so that nothing they do is lost under it.
+  float open_ = max(clear(DIVER), clear(G[11].xyz) * step(0.01, G[11].w)) * (1.0 - foam);
+  float far = length((p.xz - mid.xy) / 13.0), on = smoothstep(1.0, 0.45, far) * (1.0 - 0.75 * thick(p)) * (1.0 - 0.80 * open_);
+  vec3 day = daylight(0.0), skin = mix(WATER, vec3(0.50, 0.78, 0.66), 0.55) * day;
+  float veiled = 0.09 + 0.06 * sheen * here + 0.12 * pool;
+  vec3 c = skin * veiled + mix(vec3(0.60, 0.92, 0.78), vec3(1.0, 1.0, 0.88), bright) * day * bright * 0.55;
+  c = mix(c, vec3(0.86, 0.95, 0.90) * day * 0.85, foam * 0.85) + vec3(0.95, 1.0, 0.86) * day * call * 0.50;
+  color = vec4(c * on, max(veiled + bright * 0.18, foam * 0.85) * on);
+}"#
+
+/// The tall grass and the surface, as the card has them.
+pub struct Tall { grass: u32, blades: u32, count: u32, shimmer: u32, sheet: u32 }
+
+/// Whether the camera is near enough to the otters' water to draw it.
+fn by_raft(cam: Camera) -> bool { cam.sees(to_v3(rules.RAFT.at_height(-1.0)), 11.0) }
+
+pub fn Tall.plant(reef: rules.Reef) -> Tall needs { Gpu } {
+    let rng = rules.Rng.new(83)
+    let data: Vec<f32> = []
+    for i in 0..rules.STANDS.len() {
+        for _blade in 0..TALL_BLADES {
+            let a = rng.next() * 6.283
+            let off = std.f64.sqrt(rng.next()) * 0.62
+            let at = reef.floor_at(rules.uv(rules.STANDS[i].u + std.f64.cos(a) * off, rules.STANDS[i].v + std.f64.sin(a) * off))
+            let flow = rules.ebb_at(rules.STANDS[i]).0.at_height(0.0)
+            // Some stop short of the surface, and most run on along it.
+            let long = -at.y * (0.62 + rng.next() * 0.42) + (if rng.next() < 0.72 { 0.9 + rng.next() * 1.3 } else { 0.0 })
+            for x in [at.x, at.y - 0.03, at.z, flow.x, flow.z, i.to_f64(), long, 0.020 + rng.next() * 0.016, rng.next() * 6.283, rng.next()] { data.push(x.to_f32()) }
+        }
+    }
+    let strap = Mesh.new()
+    for i in 0..=TALL_PARTS { for side in [-1.0f32, 1.0] { for x in [i.to_f32() / TALL_PARTS.to_f32(), side] { strap.verts.push(x) } } }
+    strap.grid(0, TALL_PARTS + 1, 2)
+    let blades = Gpu.mesh([2u8])
+    Gpu.fill(blades, strap.verts, strap.index)
+    Gpu.instances(blades, [3u8, 3, 4], data)
+    let sheet = Gpu.mesh([3u8])
+    let flat = Mesh.new()
+    for j in 0u32..=40 { for i in 0u32..=40 { flat.v3(to_v3(rules.uv(rules.RAFT.u + i.to_f64() * 0.65 - 13.0, rules.RAFT.v + j.to_f64() * 0.65 - 13.0).at_height(0.0))) } }
+    flat.grid(0, 41, 41)
+    Gpu.fill(sheet, flat.verts, flat.index)
+    Tall {
+        grass: Gpu.program("${HEAD}${TALL_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${GRASS_FS}"), blades, count: (data.len() / 10).to_u32()
+        shimmer: Gpu.program("${HEAD}${SWELL}${SHIMMER_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${SHIMMER_FS}"), sheet
+    }
+}
+
+pub fn Tall.draw(t: Tall, globals: [f32], cam: Camera) needs { Gpu } {
+    if !by_raft(cam) { return }
+    Gpu.use_program(t.grass, globals)
+    Gpu.draw(t.blades, t.count)
+}
+
+/// Lays the surface over everything under it.
+pub fn Tall.lay_surface(t: Tall, globals: [f32], cam: Camera) needs { Gpu } {
+    if !by_raft(cam) { return }
+    Gpu.use_program(t.shimmer, globals)
+    Gpu.draw(t.sheet, 1)
+}
+
+/// Where the pup was a moment ago, so that a change of hands is a movement and not a jump.
+@derive(Copy, Eq) enum Keeper { Nobody, Mother, Diver { i: u64 }, Grass { stand: u64 } }
+
+/// The pup and what is heard of it, as it was last drawn.
+@derive(Copy) pub struct Cove {
+    pub pup: Frame
+    pub lie: Lie
+    keeper: Keeper
+    /// How far it still is from where it should be, and which way it lies, easing.
+    behind: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    ahead: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 1.0 }
+    up: math.Vec3 = math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+    /// Where the dive last said it drifts, smoothed between what it says.
+    drifts: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    turn: f32 = 0.0
+    fresh: bool = true
+    /// Seconds until it cries again, and since it last did, and where it was.
+    next: f32 = 1.5
+    since: f32 = 9.0
+    called: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    /// How frightened it is, and how strongly it sounds a note, 0 to 1.
+    fear: f32 = 0.0
+    sings: f32 = 0.0
+    wound: f32 = 0.0
+    rustled: f32 = 0.0
+    cry: u32
+    /// Hers, back to it: seconds until she calls, if she is going to.
+    answer: u32
+    replies: f32 = 0.0
+    chirp: u32
+    rustle: u32
+    /// How far the view has drawn in to watch the two of them meet, 0 to 1, how much of its usual height it
+    /// keeps then, and which way it leans.
+    close: f32 = 0.0
+    share: f32 = 1.0
+    lean: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    splash: u32
+}
+
+pub fn Cove.open() -> Cove needs { Speaker } {
+    // Alone, it cries out: two thin rising calls, the second longer.
+    let cry = Tape.new(1.5)
+    cry.tone(0.0, 0.45, 1450.0, 2250.0, 0.10, 0.25, 0.02, Swell { attack: 0.06, hold: 0.2, fade: 9.0 })
+    cry.tone(0.7, 0.60, 1500.0, 2450.0, 0.12, 0.25, 0.02, Swell { attack: 0.06, hold: 0.32, fade: 9.0 })
+    // She calls back, the same cry but lower, and hoarse.
+    let answer = Tape.new(1.2)
+    answer.tone(0.0, 0.85, 820.0, 1180.0, 0.085, 0.45, 0.03, Swell { attack: 0.07, hold: 0.42, fade: 7.0 })
+    answer.hiss(0.0, 0.7, 0.05, 0.30, 0.10, 1.0)
+    // Held, it lets go of a breath: a small falling murmur.
+    let chirp = Tape.new(0.8)
+    chirp.tone(0.0, 0.18, note(31.0), note(28.0), 0.13, 0.3, 0.01, Swell { attack: 0.02, hold: 0.06, fade: 14.0 })
+    chirp.tone(0.24, 0.42, note(28.0), note(24.0), 0.125, 0.3, 0.02, Swell { attack: 0.04, hold: 0.12, fade: 8.0 })
+    let rustle = Tape.new(0.7)
+    for i in 0..5 { rustle.hiss(i.to_f64() * 0.11, 0.22, 0.10, 0.42, 0.28, 1.0) }
+    let splash = Tape.new(0.8)
+    splash.hiss(0.0, 0.7, 0.02, 0.30, 0.55, 0.5)
+    splash.tone(0.02, 0.30, 240.0, 120.0, 0.16, 0.3, 0.0, Swell { attack: 0.006, fade: 12.0 })
+    Cove {
+        pup: Frame.new(math.Vec3.ZERO, 0.0, 0.0, 0.0), lie: Lie { size: YOUNG, fluff: 1.0 }, keeper: .Mother
+        cry: Speaker.load(cry.s, false), answer: Speaker.load(answer.s, false), chirp: Speaker.load(chirp.s, false), rustle: Speaker.load(rustle.s, false), splash: Speaker.load(splash.s, false)
+    }
+}
+
+/// Metres off a diver still counts as watching the two of them meet.
+const WATCHES: f32 = 9.0
+/// Seconds the view takes to draw in, and to draw back.
+const DRAWS_IN: f32 = 2.4
+
+/// Draws the view in on the two of them once she has her pup back, for a diver at `me` who is near. The
+/// diver swims on as ever and is never left out of the picture.
+pub fn Cove.draw_near(mut c: Cove, d: rules.Dive, me: math.Vec3, aspect: f32, dt: f32) {
+    let to = c.pup.at.sub(me)
+    let watches = d.reunion() is .Some(gone) && gone > 0.0 && to.length() < WATCHES
+    c.close = std.f32.clamp(c.close + (if watches { dt } else { -dt }) / DRAWS_IN, 0.0, 1.0)
+    if !watches { return }
+    let cam = Camera.new(me, aspect, VIEW_HEIGHT)
+    // The nearer the diver is, the closer it can come with room for all three.
+    let wide = to.dot(cam.right).abs() * LEAN + 1.6
+    let tall = to.dot(cam.up).abs() * LEAN + 1.5
+    let k = 1.0 - std.f32.exp(-1.5 * dt)
+    let share = std.f32.clamp(std.f32.max(wide / cam.half_w, tall / cam.half_h), 0.50, 1.0)
+    let lean = to.scale(LEAN)
+    if c.close <= dt / DRAWS_IN {
+        c.share = share
+        c.lean = lean
+    }
+    c.share += (share - c.share) * k
+    c.lean = c.lean.lerp(lean, k)
+}
+/// How much of the way to them the middle of the view goes.
+const LEAN: f32 = 0.62
+pub fn Cove.pan(c: Cove) -> math.Vec3 { c.lean.scale(rise(0.0, 1.0, c.close)) }
+pub fn Cove.view_height(c: Cove) -> f32 { VIEW_HEIGHT * mix(1.0, c.share, rise(0.0, 1.0, c.close)) }
+
+/// Moves the pup on. `her` is its mother as she is drawn this frame, `divers` the divers, and `loud` and `side` how the pup is heard.
+pub fn Cove.step(mut c: Cove, d: rules.Dive, b: rules.Beast, o: rules.Otter, her: Mother, divers: [rules.Body; 2], heard: (f32, f32), dt: f32) needs { Speaker } {
+    let l = c.lie
+    l.clock += dt
+    c.since += dt
+    let told = to_v3(o.at)
+    c.drifts = if c.fresh || told.sub(c.drifts).length() > 2.0 { told } else { c.drifts.lerp(told, 1.0 - std.f32.exp(-9.0 * dt)) }
+    let keeper: Keeper = match o.pup {
+        .Home { .. } => .Mother
+        .Adrift => .Nobody
+        .Lodged { stand, .. } => .Grass { stand }
+        .Carried { by, .. } => .Diver { i: by }
+        .Wrapped { stand, .. } => .Grass { stand }
+    }
+    let lap = her.lap()
+    let (lift, pitch, roll) = bob(c.drifts, l.clock * 1.3)
+    let goal = c.drifts.add(v3(0.0, lift + 0.02, 0.0))
+    let ahead = v3(std.f32.sin(c.turn), 0.0, std.f32.cos(c.turn))
+    let up = v3(roll, 1.0, pitch)
+    match keeper {
+        .Mother => {
+            goal = lap.at
+            ahead = lap.ahead
+            up = lap.up
+        }
+        .Diver { i } => {
+            // It lies along the hands that hold it, its face to the diver's.
+            let yaw = divers[i].yaw.to_f32()
+            goal = to_v3(rules.in_hands(divers[i])).add(v3(0.0, lift * 0.4 + 0.02, 0.0))
+            ahead = v3(-std.f32.sin(yaw), 0.0, -std.f32.cos(yaw))
+            c.turn = std.f32.atan2(ahead.x, ahead.z)
+        }
+        // Loose, it turns slowly on the water.
+        .Nobody => c.turn += dt * 0.55
+        .Grass { .. } => {}
+    }
+    let (loud, side) = heard
+    if keeper != c.keeper && !c.fresh {
+        c.behind = c.pup.at.sub(goal)
+        if keeper is .Nobody { Speaker.play(c.splash, loud * 0.7, 1.15, side) }
+        else if c.keeper is .Nobody || c.keeper is .Grass { .. } && !(keeper is .Grass { .. }) { Speaker.play(c.chirp, loud * 0.8, 1.0, side) }
+        if keeper is .Nobody { c.next = 0.5 }
+    }
+    c.keeper = keeper
+    c.behind = c.behind.scale(std.f32.exp(-4.5 * dt))
+    if c.behind.length() > 4.0 { c.behind = math.Vec3.ZERO }
+    let k = if c.fresh { 1.0 } else { 1.0 - std.f32.exp(-3.2 * dt) }
+    c.ahead = c.ahead.lerp(ahead, k).normalize_or_zero()
+    c.up = c.up.lerp(up, k).normalize_or_zero()
+    c.fresh = false
+    let across = c.up.cross(c.ahead).normalize_or_zero()
+    // It lifts over the edge of whatever it leaves, in a small arc.
+    let hop = std.f32.min(c.behind.length(), 0.7) * 0.18
+    let at = goal.add(c.behind).add(v3(0.0, hop, 0.0))
+    if !(keeper is .Mother) { at = at.add(v3(0.0, her.clears(at), 0.0)) }
+    c.pup = Frame { at, ahead: across.cross(c.up), side: across, up: c.up }
+
+    let wound = o.wound.to_f32()
+    if wound > c.rustled + 0.22 {
+        Speaker.play(c.rustle, loud * 0.8, 0.9 + wound * 0.35, side)
+        c.rustled = wound
+    }
+    if wound < c.rustled - 0.3 { c.rustled = wound }
+    c.wound = near_to(c.wound, wound * (1.0 - 0.55 * o.loosens().to_f32()), 5.0, dt)
+
+    // It is afraid when nothing holds it, and in the last moments of the grass.
+    let afraid: f32 = if keeper is .Nobody { 1.0 } else if o.loosens() > 0.4 { 0.5 } else { 0.0 }
+    c.fear = near_to(c.fear, afraid, if afraid > c.fear { 4.0 } else { 1.6 }, dt)
+    c.next -= dt
+    if keeper is .Nobody && c.next <= 0.0 && !b.calm {
+        Speaker.play(c.cry, loud, 0.97 + 0.06 * std.f32.sin(l.clock * 7.0), side)
+        c.next = 2.7
+        c.since = 0.0
+        c.called = c.pup.at
+        c.replies = 1.45
+    }
+    if c.replies > 0.0 {
+        c.replies -= dt
+        if c.replies <= 0.0 && keeper is .Nobody { Speaker.play(c.answer, loud * 0.8, 1.0, side) }
+    }
+    let crying = if c.since < 0.5 || c.since > 0.7 && c.since < 1.35 { 1.0f32 } else { 0.0 }
+    let sung = match b.song.pulse(b.notes()) { .Some(p) if b.notes()[p.0].beat == rules.Beat.Short => p.1.to_f32(), _ => 0.0 }
+    c.sings = near_to(c.sings, sung, 24.0, dt)
+    let sleeps = b.calm && keeper is .Mother
+    l.mouth = near_to(l.mouth, std.f32.max(crying * c.fear, sung), 22.0, dt)
+    l.eyes = near_to(l.eyes, if sleeps { 0.06 } else { 0.9 }, if sleeps { 0.35 } else { 4.0 }, dt)
+    l.beat += dt * (2.0 + 9.0 * c.fear)
+    l.paddles = near_to(l.paddles, 0.12 + 0.9 * c.fear, 5.0, dt)
+    l.reach = near_to(l.reach, c.fear * (0.65 + 0.35 * std.f32.sin(l.clock * 4.3)), 6.0, dt)
+    l.gaze = near_to(l.gaze, if sleeps { -0.15 } else { mix(-0.10, 0.45, std.f32.max(crying * c.fear, sung)) }, 7.0, dt)
+    l.turn = near_to(l.turn, to_camera(c.pup) + std.f32.sin(l.clock * 1.7) * 0.4 * c.fear, 5.0, dt)
+    l.curl = near_to(l.curl, if keeper is .Mother { 0.75 } else { 0.50 }, 3.0, dt)
+    c.lie = l
+}
+
+pub fn Mesh.pup(mut m: Mesh, c: Cove, health: Health) {
+    // It is not sick, so it has only its own light: the note it answers with, and a little so it is seen in brown water.
+    m.near = true
+    m.otter(c.pup, c.lie, v3(0.75, 0.90, 1.0).scale(c.sings * 0.55).add(v3(0.95, 0.74, 0.44).scale(0.05 + health.gold * 0.4)), math.Vec3.ZERO, 0.0)
+    m.near = false
+}
+
+/// What the tall grass and the surface have to know of the two of them this frame.
+pub fn Cove.cells(c: Cove, d: rules.Dive, o: rules.Otter, her: Mother) -> [f32; 32] {
+    let out: [f32; 32] = [0.0; 32]
+    let at = c.pup.at
+    for i in 0u64..3 {
+        let here = match o.pup { .Carried { .. } | .Wrapped { .. } | .Lodged { .. } => rules.STANDS.len() > i && at.sub(to_v3(d.mat(i))).length() < rules.STAND_REACH.to_f32() + 0.6, _ => false }
+        out[i * 4] = at.x
+        out[i * 4 + 1] = at.y
+        out[i * 4 + 2] = at.z
+        out[i * 4 + 3] = if here { c.wound } else { 0.0 }
+    }
+    out[12] = std.f32.atan2(c.pup.ahead.x, c.pup.ahead.z)
+    out[13] = o.loosens().to_f32()
+    let lies = if c.keeper is .Mother { 0.0 } else { 0.55 + 0.8 * c.fear }
+    for (i, x) in [(16u64, at.x), (17, at.y), (18, at.z), (19, lies)] { out[i] = x }
+    let from = her.body.at
+    for (i, x) in [(20u64, from.x), (21, from.y), (22, from.z), (23, 0.45 + her.lie.paddles * 0.8 + her.lie.shake * 0.6)] { out[i] = x }
+    for (i, x) in [(24u64, c.called.x), (25, c.called.y), (26, c.called.z), (27, c.since)] { out[i] = x }
+    let mid = to_v3(rules.RAFT.at_height(0.0))
+    out[28] = mid.x
+    out[29] = mid.z
+    let level = v3(her.body.ahead.x, 0.0, her.body.ahead.z).normalize_or_zero()
+    out[30] = level.x
+    out[31] = level.z
+    out
+}

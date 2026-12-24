@@ -42,6 +42,8 @@ Kits go along too, and climbing out at any zone's exit lets a diver change their
 
 Then give it a line in each list in `rules/creatures.blood` and `client/creatures.blood`, and put it in its zone's animals. `read_mind` is the one list the compiler cannot check: it must read what `Mind.write` wrote. An animal's place in its zone's list is how messages and finds know it, so add new ones at the end.
 
+An animal that lives at the surface sets `afloat` in its `Nature`, and then moves itself, because no diver's body can go up there. The otter does, in `rules/otter.blood`. `client/cove.blood` lays glints and rings on the water over her, since this camera looks straight through the surface. An animal that should keep its finds for a while after it is calm says so in `Dive.keeps_back`, and hands them over later with `Dive.give_up`.
+
 A second zone's animals load their voices when the party first goes there. `checks/two.mjs` names only the sounds Cannery Row loads, so a new kind's sounds go by number there until you name them.
 
 ## A find

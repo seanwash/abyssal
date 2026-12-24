@@ -76,7 +76,7 @@ pub fn Portrait.open(d: rules.Dive) -> Portrait needs { Gpu } {
     let index: [u32; 6] = [0, 1, 2, 1, 3, 2]
     Gpu.fill(sheet, corners, index)
     let p = Portrait {
-        etch: Gpu.program("${HEAD}${ETCH_VS}", "${HEAD}${NOISE}${MATTER}${HIDES}${ETCH_FS}"), lay: Gpu.program("${HEAD}${PORTRAIT_VS}", "${HEAD}${PORTRAIT_FS}")
+        etch: Gpu.program("${HEAD}${ETCH_VS}", "${HEAD}${NOISE}${MATTER}${PELT}${HIDES}${ETCH_FS}"), lay: Gpu.program("${HEAD}${PORTRAIT_VS}", "${HEAD}${PORTRAIT_FS}")
         mesh: Gpu.mesh(FLESH), sheet, target: 0, wanted: .None, drawn: .None, lingcod: .None, cabezon: .None, sealion: .None
     }
     for b in d.beasts {
@@ -85,7 +85,7 @@ pub fn Portrait.open(d: rules.Dive) -> Portrait needs { Gpu } {
             .Lingcod(_) => p.lingcod = .Some(Fish.new(well))
             .Cabezon(_) => p.cabezon = .Some(Sculpin.new(well))
             .Sealion(_) => p.sealion = .Some(Lion.new(well))
-            .Octopus(_) | .Ray(_) => {}
+            .Octopus(_) | .Ray(_) | .Otter(_) => {}
         }
     }
     p
@@ -109,6 +109,10 @@ fn Portrait.sit(p: Portrait, mut m: Mesh, item: rules.Item) -> bool {
         }
         .BatRaySwab => {
             m.ray(Flier.at(math.Vec3.ZERO, 0.0, true), well)
+            return true
+        }
+        .OtterSerum => {
+            m.otter(Frame.new(math.Vec3.ZERO, 0.0, 0.0, 0.0), Lie { size: GROWN, fluff: 0.0, curl: 0.6, gaze: -0.3, turn: 0.75, eyes: 0.9 }, math.Vec3.ZERO, math.Vec3.ZERO, 0.0)
             return true
         }
         _ => {}

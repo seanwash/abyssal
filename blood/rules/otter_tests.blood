@@ -1,0 +1,155 @@
+/// What divers can rely on when they meet the otter and her pup.
+namespace rules
+
+fn Dive.mother(d: Dive) -> (Beast, Otter) {
+    for b in d.beasts { if b.mind is .Otter(o) { return (b, o) } }
+    (d.beasts[0], Otter { at: P3.ZERO })
+}
+
+/// Diver 0 with `kit` a little way off the otters, `since` seconds after a slack began.
+fn at_the_bend(reef: Reef, kit: Kit, since: f64) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    d.clock = since
+    d.put_at_bend(0, kit, uv(-49.0, 53.0))
+    d
+}
+fn Dive.put_at_bend(mut d: Dive, i: u64, kit: Kit, at: Uv) {
+    d.divers[i].here = true
+    d.divers[i].kit = .Some(kit)
+    d.divers[i].body = Body { at: at.at_height(-2.5), vel: P3.ZERO, yaw: 0.0 }
+}
+
+/// What a diver does here: sees to the pup and sings when nobody else is singing, holds it for a buddy, or only sings.
+@derive(Copy, Eq) enum Part { Both, Holder, Singer }
+
+/// The strokes of a diver who knows what to do.
+fn Dive.plays(d: Dive, i: u64, part: Part, sings: bool) -> Stroke {
+    let (b, o) = d.mother()
+    let at = d.divers[i].body.at
+    let to_pup = d.steers_for(i, to_map(o.at.x, o.at.z), -1.2)
+    if d.carries_pup(i) {
+        if part == .Holder {
+            let to = b.body.at.toward(o.at, 0.4)
+            return if across(o.at, b.body.at) > 3.0 { Stroke { act: true, ..d.steers_for(i, to_map(to.x, to.z), -1.0) } } else { Stroke { act: true } }
+        }
+        let best: u64 = 0
+        for s in 1..STANDS.len() { if across(at, d.mat(s)) < across(at, d.mat(best)) { best = s } }
+        return Stroke { act: true, ..d.steers_for(i, to_map(d.mat(best).x, d.mat(best).z), -1.0) }
+    }
+    if part != .Singer && (o.pup is .Adrift || o.pup is .Lodged { .. }) { return Stroke { act: d.target(i) is .Pup { .. }, ..to_pup } }
+    if o.settled() && part != .Holder {
+        if !(d.target(i) is .Calm { .. }) { return d.steers_for(i, to_map(b.body.at.x, b.body.at.z), -2.0) }
+        if sings && !b.song.replying() { return Stroke { beat: b.notes()[b.song.answered].beat, act: true } }
+    }
+    if part == .Both && !o.settled() || part == .Holder && across(at, o.at) > 2.0 { return to_pup }
+    Stroke {}
+}
+
+/// Seconds until she is calm and has her pup, or `most`.
+fn Dive.help(mut d: Dive, reef: Reef, parts: [Part; 2], most: f64) -> f64 {
+    let took: f64 = 0.0
+    let wait: f64 = 0.0
+    while took < most {
+        let (b, o) = d.mother()
+        if b.calm && o.gave { return took }
+        wait -= DT
+        let strokes = [Stroke {}, Stroke {}]
+        for i in 0u64..2 { if d.divers[i].here { strokes[i] = if b.calm { Stroke {} } else { d.plays(i, parts[i], wait <= 0.0) } } }
+        if strokes.any({ s => s.beat != Beat.Rest }) { wait = 0.8 }
+        d.tick(reef, strokes)
+        took += DT
+    }
+    most
+}
+
+test "a lone diver calms the otter with any kit, starting in any tide" {
+    let reef = Zone.ElkhornSlough.reef()
+    for kit in Kit.values() {
+        for since in [0.0f64, 15.0, 45.0, 75.0, 95.0, 120.0, 145.0] {
+            let d = at_the_bend(reef, kit, since)
+            let took = d.help(reef, [.Both, .Both], 240.0)
+            assert took < 150.0 && d.beasts[0].calm == false && d.mother().0.known[0]
+        }
+    }
+}
+
+test "a pair calms the otter sooner than one diver, and two songs are enough" {
+    let reef = Zone.ElkhornSlough.reef()
+    for since in [0.0f64, 45.0, 75.0, 120.0] {
+        let alone = at_the_bend(reef, .Harpoon, since)
+        let one = alone.help(reef, [.Both, .Both], 240.0)
+        let d = at_the_bend(reef, .Harpoon, since)
+        d.put_at_bend(1, .Sonar, uv(-50.0, 52.0))
+        let two = d.help(reef, [.Holder, .Singer], 240.0)
+        assert two < one * 0.85
+    }
+}
+
+test "however far a diver tries to take the otter’s pup, it stays in the bend, and her finished song stays won" {
+    let reef = Zone.ElkhornSlough.reef()
+    for since in [0.0f64, 45.0, 120.0] {
+        for away in [uv(-20.0, 60.0), uv(-90.0, 50.0), uv(-56.0, 75.0)] {
+            let d = at_the_bend(reef, .Medic, since)
+            let t: f64 = 0.0
+            let least: f64 = 0.0
+            let held = false
+            while t < 90.0 {
+                let (b, o) = d.mother()
+                // One song first, then off with the pup whenever it can be had.
+                let stroke = if b.meter < 0.3 { d.plays(0, .Both, d.clock.floor().to_u64() % 2 == 0) }
+                    else if d.carries_pup(0) { Stroke { act: true, ..d.steers_for(0, away, -1.0) } }
+                    else { Stroke { act: d.target(0) is .Pup { .. }, ..d.steers_for(0, to_map(o.at.x, o.at.z), -1.2) } }
+                if b.meter > 0.3 && d.carries_pup(0) { held = true }
+                d.tick(reef, [stroke, Stroke {}])
+                let (now, pup) = d.mother()
+                assert now.meter >= least - 0.001 && across(pup.at, RAFT.at_height(0.0)) < 17.0
+                if pup.tried { least = TRIES_AT }
+                t += DT
+            }
+            assert held
+        }
+    }
+}
+
+test "the otter leaves her serum once her pup is back with her, and not before" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = at_the_bend(reef, .Sonar, 30.0)
+    let wait: f64 = 0.0
+    let parted = false
+    let t: f64 = 0.0
+    while t < 240.0 {
+        let (b, o) = d.mother()
+        let serum = d.haul.any({ x => x.thing is .Find { item } && item == Item.OtterSerum && x.lot != Lot.Away })
+        if b.calm && !(o.pup is .Home { .. }) { parted = true }
+        if serum {
+            assert parted && b.calm && o.pup is .Home { .. }
+            return
+        }
+        wait -= DT
+        let stroke = if b.calm { Stroke {} } else { d.plays(0, .Both, wait <= 0.0) }
+        if stroke.beat != Beat.Rest { wait = 0.8 }
+        d.tick(reef, [stroke, Stroke {}])
+        t += DT
+    }
+    assert false
+}
+
+test "both browsers are told where the otter’s pup is, whatever holds it" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = at_the_bend(reef, .Harpoon, 30.0)
+    let seen = Dive.new(reef, Log.new())
+    let (home, adrift, carried, wrapped) = (false, false, false, false)
+    for _i in 0..900 {
+        d.tick(reef, [d.plays(0, .Both, false), Stroke {}])
+        assert seen.read(d.write(1, 0, false)).is_some()
+        let (o, told) = (d.mother().1, seen.mother().1)
+        assert across(o.at, told.at) < 0.01 && o.held_by() == told.held_by() && o.settled() == told.settled()
+        match o.pup {
+            .Home { .. } => home = true
+            .Adrift | .Lodged { .. } => adrift = true
+            .Carried { .. } => carried = true
+            .Wrapped { .. } => wrapped = true
+        }
+    }
+    assert home && adrift && carried && wrapped
+}
