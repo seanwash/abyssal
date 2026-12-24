@@ -159,13 +159,14 @@ fn Cephalopod.mantle(c: Cephalopod, i: u64, swell: f32) -> Rib {
 pub fn Mesh.octopus(mut m: Mesh, c: Cephalopod, health: Health) {
     // Its signs have to read from the far side of the plate, so they stand on a skin that hardly glows.
     let signs = std.f32.max(c.spot, c.band)
-    let glow = if c.unseen { math.Vec3.ZERO } else { health.glow(0.0).scale(0.30 * (1.0 - signs * 0.75) * (1.0 - c.hide)).add(v3(0.9, 0.24, 0.05).scale(c.flare * 0.22)).add(v3(0.46, 0.36, 0.30).scale(c.band * 1.2)) }
+    let glow = if c.unseen { math.Vec3.ZERO } else { health.signs(0.0).scale(0.30 * (1.0 - signs * 0.75) * (1.0 - c.hide)).add(v3(0.9, 0.24, 0.05).scale(c.flare * 0.22)).add(v3(0.46, 0.36, 0.30).scale(c.band * 1.2)) }
     let rest = rgb(0x9a4a30).lerp(rgb(0xa8623e), c.calm).lerp(rgb(0x6a5a40), c.hide * 0.8)
     // The skin goes pale round a red band and dark round a pale spot.
     let paint = rest.lerp(rgb(0xd9b39a), std.f32.max(c.band, c.pale * 0.85)).lerp(rgb(0x5a1c12), c.spot * 0.75)
     let mottle = if c.hide > 0.02 { 1.0 + c.hide } else { 0.75 * (1.0 - signs) }
-    let hide = Skin { color: paint, glow, mottle }
-    let limb = Skin { color: paint.scale(0.88), glow: glow.scale(0.8), mottle }
+    let ill = if c.unseen { 0.0 } else { health.ill() * (1.0 - signs * 0.80) * (1.0 - c.hide) }
+    let hide = Skin { color: paint, glow, mottle, stuff: OCTOPUS, ill }
+    let limb = Skin { color: paint.scale(0.88), glow: glow.scale(0.8), mottle, stuff: ARM, ill }
     let up = c.body.up
     let swell = std.f32.sin(c.breath) * 0.07 + health.singing * 0.10
     let ribs: Vec<Rib> = []
@@ -173,6 +174,10 @@ pub fn Mesh.octopus(mut m: Mesh, c: Cephalopod, health: Health) {
     m.tube(ribs, up, hide)
     // The web its arms stand out from.
     m.lump(c.body, v3(0.0, 0.02, 0.05), v3(0.42 - c.drawn * 0.18, 0.20, 0.42), hide)
+
+    // Skin stretched between each arm and the next, as long as neither has been sent off.
+    let round: [u64; 8] = [1, 0, 2, 3, 4, 5, 6, 7]
+    for i in 0u64..ARM_COUNT { m.webbing(c, round[i], round[(i + 1) % ARM_COUNT], hide) }
 
     for i in 0u64..ARM_COUNT {
         let line: Vec<Rib> = []
@@ -214,9 +219,12 @@ pub fn Mesh.octopus(mut m: Mesh, c: Cephalopod, health: Health) {
     let bar = (1.0 - c.calm) * (if c.unseen { 0.0f32 } else { 1.0 })
     for side in [-1.0f32, 1.0] {
         let eye = Frame { at: c.body.out(v3(side * 0.19, 0.44, 0.17)), ..c.body }
-        m.lump(eye, v3(-side * 0.02, -0.05, 0.0), v3(0.085, 0.095, 0.10), hide)
-        m.lump(eye, v3(side * 0.045, 0.0, 0.01), v3(0.045, 0.058, 0.066), Skin { color: rgb(0xd8b060), glow: v3(0.9, 0.66, 0.26).scale(glint) })
-        m.lump(eye, v3(side * 0.078, 0.004, 0.01), v3(0.016, 0.016, 0.050), Skin.plain(0x040303))
+        // Each stands on a turret of skin, under a heavy lid with two horns.
+        m.lump(eye, v3(-side * 0.02, -0.05, 0.0), v3(0.085, 0.105, 0.10), hide)
+        m.lump(eye, v3(side * 0.036, -0.002, 0.01), v3(0.046, 0.044, 0.060), Skin { color: rgb(0xa8823c), glow: v3(0.9, 0.66, 0.26).scale(glint * 0.30), stuff: WET })
+        m.lump(eye, v3(side * 0.070, -0.004, 0.01), v3(0.015, 0.012, 0.046), Skin { color: rgb(0x040303), glow: math.Vec3.ZERO, stuff: WET })
+        m.lump(eye, v3(side * 0.024, 0.040, 0.004), v3(0.064, 0.026, 0.082), hide)
+        for z in [-0.035f32, 0.030] { m.tube([rib(eye.out(v3(side * 0.020, 0.050, z)), 0.018, 0.018), rib(eye.out(v3(side * 0.030, 0.100, z - 0.012)), 0.004, 0.004)], c.body.ahead, hide) }
         if bar > 0.05 {
             m.tube([
                 rib(eye.out(v3(side * 0.05, -0.02, 0.10)), 0.012, 0.03 * bar), rib(eye.out(v3(side * 0.085, -0.03, -0.06)), 0.012, 0.045 * bar), rib(eye.out(v3(side * 0.12, -0.02, -0.26)), 0.012, 0.035 * bar), rib(eye.out(v3(side * 0.15, 0.01, -0.42)), 0.006, 0.012 * bar),
@@ -225,6 +233,40 @@ pub fn Mesh.octopus(mut m: Mesh, c: Cephalopod, health: Health) {
     }
     m.lump(c.body, v3(0.24, 0.20, 0.10), v3(0.07, 0.07, 0.12), hide)
     m.fallen_grit(c)
+}
+
+/// The web between arms `a` and `b`: slack skin that hangs from one to the other, deepest near the middle.
+fn Mesh.webbing(mut m: Mesh, c: Cephalopod, a: u64, b: u64, hide: Skin) {
+    let rows: u64 = 6
+    let across: u64 = 8
+    // An arm sent off, or streaming behind it, takes no skin along.
+    let gap = c.arms[a][rows].sub(c.arms[b][rows]).length()
+    let whole = (1.0 - rise(0.9, 1.4, gap)) * (1.0 - c.drawn)
+    if whole < 0.05 { return }
+    let points: Vec<math.Vec3> = []
+    for i in 0..=rows {
+        for j in 0..=across {
+            let t = j.to_f32() / across.to_f32()
+            // Its edge is a deep scallop between the arms it runs out along.
+            let k = i.to_f32() * whole * (1.0 - 0.40 * std.f32.sin(t * 3.1415927))
+            let low = std.num.min(k.floor().to_u64(), rows - 1)
+            let part = k - low.to_f32()
+            let p = c.arms[a][low].lerp(c.arms[a][low + 1], part).lerp(c.arms[b][low].lerp(c.arms[b][low + 1], part), t)
+            points.push(p.add(v3(0.0, 0.045 * (1.0 - i.to_f32() / rows.to_f32()) + 0.020, 0.0)))
+        }
+    }
+    let first = m.count
+    let cols = across + 1
+    for i in 0..=rows {
+        for j in 0..=across {
+            let n = i * cols + j
+            let over = points[if j < across { n + 1 } else { n }].sub(points[if j > 0 { n - 1 } else { n }])
+            let out = points[if i < rows { n + cols } else { n }].sub(points[if i > 0 { n - cols } else { n }])
+            let up = over.cross(out).normalize_or_zero()
+            m.corner(points[n], if up.y < 0.0 { up.scale(-1.0) } else { up }, hide, v3(j.to_f32() * 0.05 + a.to_f32(), 0.10, i.to_f32() * 0.10))
+        }
+    }
+    m.grid(first, (rows + 1).to_u32(), cols.to_u32())
 }
 
 /// Silt that comes down off the pier as a shudder nears, and thick as it passes.

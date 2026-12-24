@@ -104,11 +104,13 @@ fn Sculpin.at(f: Sculpin, x: f32, y: f32, z: f32, nod: f32) -> math.Vec3 {
 pub fn Mesh.sculpin(mut m: Mesh, f: Sculpin, health: Health) {
     let up = f.body.up
     // The sick violet gives way to red as it flushes, so its temper reads at a glance.
-    let glow = if f.unseen { math.Vec3.ZERO } else { Health { sick: health.sick * (1.0 - 0.95 * f.flush), singing: health.singing * 0.8, ..health }.glow(f.flare * 0.5).scale(0.42).add(v3(0.75, 0.07, 0.02).scale(f.flush * f.flush * 0.40)) }
+    let ill = if f.unseen { 0.0 } else { health.ill() * (1.0 - 0.95 * f.flush) }
+    let glow = if f.unseen { math.Vec3.ZERO } else { Health { singing: health.singing * 0.8, ..health }.signs(f.flare * 0.5).scale(0.26).add(v3(0.75, 0.07, 0.02).scale(f.flush * f.flush * 0.30)) }
     let first = m.verts.len()
     let paint = rgb(0x8a6236).lerp(rgb(0xb02a14), f.flush)
-    let hide = Skin { color: paint, glow, mottle: 1.0 + f.hide }
-    let fin = Skin { color: paint.scale(0.8), glow: glow.scale(0.6), mottle: 1.0 + f.hide }
+    let hide = Skin { color: paint, glow, mottle: 1.0 + f.hide, stuff: CABEZON, ill }
+    let fin = Skin { color: paint.scale(0.8), glow: glow.scale(0.6), mottle: 1.0 + f.hide, stuff: SAIL, ill }
+    let fan = Skin { stuff: FAN, ..fin }
     let ray = Skin { color: paint.scale(1.5), glow: glow.scale(0.6), mottle: 1.0 + f.hide }
     let nod = health.singing * 0.35 + f.flare * 0.25
     let cheeks = 1.0 + f.bristle * 0.12 + health.singing * 0.22 + std.f32.sin(f.stroke * 0.8) * 0.02
@@ -128,16 +130,17 @@ pub fn Mesh.sculpin(mut m: Mesh, f: Sculpin, health: Health) {
         rib(hinge, 0.19, 0.045), rib(hinge.add(drop.scale(0.12)), 0.20, 0.050), rib(hinge.add(drop.scale(0.22)), 0.14, 0.040), rib(hinge.add(drop.scale(0.27)), 0.05, 0.020),
     ], up, hide)
     if f.jaw > 0.10 {
-        m.lump(Frame { at: hinge, ..f.body }, v3(0.0, 0.015 - f.jaw * 0.03, 0.15), v3(0.15, 0.02 + f.jaw * 0.055, 0.115), Skin { color: rgb(0x2f9c96), glow: v3(0.10, 0.85, 0.78).scale(f.jaw * 1.3) })
+        m.lump(Frame { at: hinge, ..f.body }, v3(0.0, 0.015 - f.jaw * 0.03, 0.15), v3(0.15, 0.02 + f.jaw * 0.055, 0.115), Skin { color: rgb(0x1f6a66), glow: v3(0.03, 0.26, 0.24).scale(f.jaw * 0.55), stuff: WET })
     }
 
     // Its eyes sit high and look up. Hidden, they are the one thing on it that glints, now and then.
     let glint = std.f32.pow(std.f32.max(std.f32.sin(f.stroke * 1.3), 0.0), 12.0) * 0.5
-    let shine = if f.unseen { v3(0.85, 0.62, 0.20).scale(glint) } else { v3(0.90, 0.58, 0.14).lerp(v3(0.75, 0.38, 1.0), health.sick * (1.0 - f.flush)).scale(0.55) }
+    let shine = if f.unseen { v3(0.85, 0.62, 0.20).scale(glint) } else { v3(0.90, 0.58, 0.14).lerp(v3(0.75, 0.38, 1.0), health.sick * (1.0 - f.flush)).scale(0.14) }
     for side in [-1.0f32, 1.0] {
         let eye = Frame { at: f.at(side * 0.105, 0.130, 0.255, nod), ..f.body }
-        m.lump(eye, math.Vec3.ZERO, v3(0.034, 0.031, 0.038), Skin { color: rgb(if f.unseen { 0x4a4030 } else { 0xb87a28 }), glow: shine })
-        m.lump(eye, v3(side * 0.012, 0.016, 0.008), v3(0.021, 0.020, 0.025), Skin.plain(0x080506))
+        m.lump(eye, v3(-side * 0.006, -0.012, -0.004), v3(0.040, 0.036, 0.048), hide)
+        m.lump(eye, v3(side * 0.010, 0.002, 0.004), v3(0.028, 0.026, 0.032), Skin { color: rgb(if f.unseen { 0x4a4030 } else { 0x9a5c1c }), glow: shine, stuff: WET })
+        m.lump(eye, v3(side * 0.018, 0.011, 0.009), v3(0.021, 0.019, 0.025), Skin { color: rgb(0x050304), glow: math.Vec3.ZERO, stuff: WET })
         // The fringed flap over the eye.
         for k in 0..3 {
             let lean = (k.to_f32() - 1.0) * 0.045
@@ -170,14 +173,9 @@ pub fn Mesh.sculpin(mut m: Mesh, f: Sculpin, health: Health) {
         }
         m.tube(sail, up, fin)
     }
-    m.tube([
-        rib(f.at(0.0, 0.0, -0.48, 0.0), 0.014, 0.05), rib(f.at(0.0, 0.0, -0.55, 0.0), 0.010, 0.10), rib(f.at(0.0, 0.0, -0.63, 0.0), 0.007, 0.125),
-        rib(f.at(0.0, 0.0, -0.69, 0.0), 0.005, 0.105), rib(f.at(0.0, 0.0, -0.72, 0.0), 0.003, 0.05),
-    ], up, fin)
-    for i in 0..5 {
-        let a = (i.to_f32() - 2.0) * 0.36
-        m.tube([rib(f.at(0.0, a * 0.06, -0.49, 0.0), 0.012, 0.007), rib(f.at(0.0, a * 0.17, -0.71 + a.abs() * 0.05, 0.0), 0.006, 0.004)], up, ray)
-    }
+    let tail: Vec<(math.Vec3, math.Vec3)> = []
+    for (z, tall) in [(-0.47f32, 0.045f32), (-0.54, 0.075), (-0.62, 0.110), (-0.69, 0.115), (-0.715, 0.095)] { tail.push((f.at(0.0, tall, z, 0.0), f.at(0.0, -tall, z, 0.0))) }
+    m.fin(tail, 0.010, fan)
 
     // Breast fins as wide as its head, spread on the rock, that beat with its song.
     let lift = -0.05 + f.bristle * 0.05 + health.singing * 0.12 + (if f.unseen { 0.0f32 } else { std.f32.sin(f.stroke) * (if f.moving { 0.10f32 } else { 0.025 }) })
@@ -187,17 +185,15 @@ pub fn Mesh.sculpin(mut m: Mesh, f: Sculpin, health: Health) {
         let (bs, bc) = std.f32.sin_cos(back)
         let out = f.body.side.scale(side * bc).sub(f.body.ahead.scale(bs))
         let across = f.body.ahead.scale(bc).add(f.body.side.scale(side * bs))
-        let span: Vec<Rib> = []
-        for i in 0..6 {
-            let k = i.to_f32() / 5.0
-            span.push(rib(root.add(out.scale(k * 0.31)).add(up.scale(k * k * lift * 2.0 - k * 0.03)), 0.05 + 0.15 * std.f32.sin(std.f32.min(k * 1.15 + 0.12, 1.0) * 2.75), 0.006))
-        }
-        m.tube(span, up, fin)
+        let span: Vec<(math.Vec3, math.Vec3)> = []
         for i in 0..7 {
-            let a = (i.to_f32() - 3.0) * 0.30
-            let tip = out.scale(std.f32.cos(a) * 0.335).add(across.scale(std.f32.sin(a) * 0.235)).add(up.scale(lift * 2.0 - 0.022))
-            m.tube([rib(root.add(across.scale(a * 0.045)).add(up.scale(0.004)), 0.009, 0.007), rib(root.add(tip.scale(0.55)).add(up.scale(0.012 - lift * 0.5)), 0.007, 0.005), rib(root.add(tip), 0.003, 0.003)], up, ray)
+            let k = i.to_f32() / 6.0
+            let mid = root.add(out.scale(k * 0.335)).add(up.scale(k * k * lift * 2.0 - k * 0.03))
+            let half = across.scale(0.05 + 0.16 * std.f32.sin(std.f32.min(k * 1.15 + 0.12, 1.0) * 2.75))
+            // Its front edge lies lower than the rest, cupped to the rock.
+            span.push((mid.add(half).sub(up.scale(0.015 * k)), mid.sub(half).sub(out.scale(0.05 * k))))
         }
+        m.fin(span, 0.010, fan)
     }
     let n = first
     while n < m.verts.len() {
