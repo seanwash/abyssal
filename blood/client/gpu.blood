@@ -46,6 +46,8 @@ pub struct Mesh {
     pub count: u32
     /// Tubes are rounded off for a close look.
     pub fine: bool = false
+    /// Tubes are rounded off enough for the dive, where a body is a few hundred dots long.
+    pub near: bool = false
 }
 
 pub fn Mesh.new() -> Mesh { Mesh { verts: [], index: [], count: 0 } }

@@ -151,7 +151,7 @@ fn Mesh.shade_belly(mut m: Mesh, first: u64, up: math.Vec3) {
         m.verts[at + 8] = color.z
         let lit = 0.25 + 0.75 * rise(-0.6, 0.8, facing)
         for k in 9u64..12 { m.verts[at + k] *= lit }
-        at += 13
+        at += CORNER
     }
 }
 
