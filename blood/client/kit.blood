@@ -135,52 +135,76 @@ fn Hud.kit_figure(mut h: Hud, kit: rules.Kit, x: f32, y: f32, ink: Ink, clock: f
     }
 }
 
-/// The station's kit page: the three kits side by side, yours lit and your buddy's dimmed.
-fn Hud.kit_page(mut h: Hud, d: rules.Dive, me: u64, open: f32, x: f32) {
-    let v = d.divers[me]
-    let foot = h.h - 38.0
-    let _ = h.middle(if v.kept { "YOUR KIT FOR THIS DIVE" } else { "PICK YOUR KIT" }, h.w / 2.0, 172.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
-    let wide: f32 = 326.0
-    let top: f32 = 190.0
-    let tall = std.f32.min(foot - 46.0 - top, 430.0)
-    let kits = rules.Kit.values()
-    for i in 0..kits.len() {
-        let kit = kits[i]
-        let left = x + i.to_f32() * (wide + 16.0)
-        let mid = left + wide / 2.0
-        let ink = kit_ink(kit)
-        let yours = v.carries(kit)
-        let theirs = d.buddy_carries(me, kit)
-        let seen: f32 = if yours { 1.0 } else if theirs || v.kept { 0.42 } else { 0.78 }
-        h.fill(left, top, wide, tall, if yours { ink.fade(0.10) } else { PAPER.fade(0.03) })
-        h.frame(left, top, wide, tall, if yours { ink } else { RULE })
-        if yours { h.frame(left + 4.0, top + 4.0, wide - 8.0, tall - 8.0, ink.fade(0.45)) }
-        h.kit_figure(kit, mid, top + 98.0, ink.fade(seen), if yours { open } else { 0.8 })
-        let said = pitch(kit)
-        let _ = h.middle(said.name, mid, top + 206.0, Set { size: 29.0, ink: PAPER.fade(seen) })
-        let _ = h.middle(said.gist, mid, top + 229.0, Set { size: 17.0, face: Face.Italic, ink: ink.fade(seen) })
-        let y = top + 262.0
-        for line in said.lines {
-            y = h.wrapped(line, left + 24.0, y, wide - 48.0, 20.0, Set { size: 16.0, ink: PAPER.fade(seen * 0.88) }) + 28.0
-        }
-        let tag = if yours { "YOU CARRY THIS" } else if theirs { "YOUR BUDDY HAS THIS" } else { "" }
-        let _ = h.middle(tag, mid, top + tall - 14.0, Set { size: 10.5, ink: if yours { ink } else { SOFT }, track: 2.2 })
-    }
-    let words = if v.kept { "You keep it until you climb out at ${rules.STATIONS[rules.STATIONS.len() - 1].name}    [Space] Dive" } else { "[A] [D] Choose    [Space] Dive" }
-    let _ = h.middle(words, h.w / 2.0, foot, Set { size: 20.0 })
+/// The kit the card is about: the one you are looking at, or your own.
+fn Desk.reading(k: Desk, v: rules.Diver) -> rules.Kit { k.kit ?? v.kit ?? rules.Kit.Harpoon }
+
+/// Who has a kit, in words, and in what ink.
+fn carrier(d: rules.Dive, me: u64, kit: rules.Kit) -> (str, Ink) {
+    if d.divers[me].carries(kit) { ("You carry this", kit_ink(kit)) } else if d.buddy_carries(me, kit) { ("Your buddy has this", SOFT) } else { ("", SOFT) }
 }
 
-/// The kit page's keys: A and D take the next kit your buddy does not carry.
-fn Desk.press_kit(k: Desk, d: rules.Dive, me: u64, code: str) -> Press {
-    let right = code == "KeyD" || code == "ArrowRight"
-    if !right && code != "KeyA" && code != "ArrowLeft" { return .Unused }
-    let kits = rules.Kit.values()
-    let at: u64 = match d.divers[me].kit { .Some(kit) => kit.tag(), .None => 0 }
-    for _i in 0..kits.len() {
-        at = (at + (if right { 1 } else { kits.len() - 1 })) % kits.len()
-        if !d.buddy_carries(me, kits[at]) { break }
+/// Draws kit `kit`'s figure `size` times as large about `x, y`.
+fn Hud.kit_plate(mut h: Hud, kit: rules.Kit, x: f32, y: f32, size: f32, ink: Ink, clock: f32) {
+    let i = h.data.len()
+    h.kit_figure(kit, x, y, ink, clock)
+    while i < h.data.len() {
+        h.data[i] = x + (h.data[i] - x) * size
+        h.data[i + 1] = y + (h.data[i + 1] - y) * size
+        for k in 2u64..4 { h.data[i + k] = h.data[i + k] * size }
+        i += 13
     }
-    .Chose { choice: .Kit { kit: kits[at] } }
+}
+
+/// The kits one under another, with who has each.
+fn Hud.kits(mut h: Hud, d: rules.Dive, me: u64, k: Desk, p: Spread) {
+    let y = h.head(if d.divers[me].kept { "YOUR KIT FOR THIS DIVE" } else { "PICK YOUR KIT" }, p.x, p.top + 13.0) - 12.0
+    let kits = rules.Kit.values()
+    let high = std.f32.min((p.foot - y - 20.0) / kits.len().to_f32(), 172.0)
+    for kit in kits {
+        let ink = kit_ink(kit)
+        let mine = d.divers[me].carries(kit)
+        h.fill(p.x, y, p.wide, high, if mine { ink.fade(0.10) } else { PAPER.fade(0.03) })
+        h.frame(p.x, y, p.wide, high, RULE)
+        if k.reading(d.divers[me]) == kit { h.chosen(p.x, y, p.wide, high) }
+        h.kit_plate(kit, p.x + 126.0, y + high / 2.0, high / 186.0, ink, if mine { k.open } else { 0.8 })
+        let said = pitch(kit)
+        let (x, mid) = (p.x + 262.0, y + high / 2.0)
+        let (who, whose) = carrier(d, me, kit)
+        h.left(said.name, x, mid - 14.0, Set { size: 30.0 })
+        h.left(said.gist, x, mid + 11.0, Set { size: BODY, face: Face.Italic, ink })
+        h.left(who, x, mid + 37.0, Set { size: 20.0, ink: whose })
+        y += high + 10.0
+    }
+}
+
+/// What the kit you are looking at does. Returns where it ends.
+fn Hud.kit_card(mut h: Hud, d: rules.Dive, me: u64, k: Desk, x: f32, top: f32, width: f32, size: f32) -> f32 {
+    let v = d.divers[me]
+    let kit = k.reading(v)
+    let ink = kit_ink(kit)
+    let said = pitch(kit)
+    h.kit_plate(kit, x + width / 2.0, top + 88.0 * size, size * 0.92, ink, k.open)
+    let y = top + 192.0 * size
+    h.left(said.name, x, y, Set { size: 31.0 * size })
+    y += 25.0 * size
+    h.left(said.gist, x, y, Set { size: 22.0 * size, face: Face.Italic, ink })
+    y += 33.0 * size
+    for line in said.lines { y = h.wrapped(line, x, y, width, 25.0 * size, Set { size: BODY * size }) + 33.0 * size }
+    let (who, whose) = carrier(d, me, kit)
+    let words = if v.kept && v.carries(kit) { "You keep it until you climb out at ${rules.STATIONS[rules.STATIONS.len() - 1].name}" } else { who }
+    h.wrapped(words, x, y, width, 24.0 * size, Set { size: 20.0 * size, ink: whose })
+}
+
+/// The kit page's keys: the swim keys go from kit to kit. You carry the one you stop at, unless your
+/// buddy has it or your dive is not over.
+fn Desk.press_kit(mut k: Desk, d: rules.Dive, me: u64, code: str) -> Press {
+    let .Some((right, down)) = way(code) else { return .Unused }
+    let kits = rules.Kit.values()
+    let v = d.divers[me]
+    let to = (k.reading(v).tag() + (if right + down > 0.0 { 1 } else { kits.len() - 1 })) % kits.len()
+    k.kit = .Some(kits[to])
+    if v.kept || d.buddy_carries(me, kits[to]) || v.carries(kits[to]) { return .Taken }
+    .Chose { choice: .Kit { kit: kits[to] } }
 }
 
 /// A ping spreading from where it was sent, `more` times as far and long as the usual, and a bolt crossing to what it was fired at.
