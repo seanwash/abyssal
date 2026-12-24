@@ -12,6 +12,7 @@ struct Game {
     shafts: Shafts
     /// The rare and named gear whose bell has rung, by id.
     rung: Vec<u16>
+    takes: Takes
     surge: Surge
     shoal: Shoal
     flats: Flats
@@ -113,6 +114,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool) ->
         bubbles
         shafts: Shafts.open()
         rung: []
+        takes: Takes.new()
         surge: Surge.open()
         shoal: Shoal.new()
         flats: Flats.open()
@@ -183,6 +185,7 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Gpu, Speaker } {
         g.dive.divers[g.me].stroke = before.stroke
     }
     g.hear()
+    g.weigh_takes(told.used)
 }
 
 /// The server hung up, or never answered. You can swim on while it calls back.
@@ -204,6 +207,9 @@ pub fn turned_away(game: u64, reloads: bool) {
 fn Game.cut_off(mut g: Game) {
     if g.line.open {
         g.dive.divers[1 - g.me].here = false
+        // What the server never answered for lies where it was.
+        for f in g.takes.all { if !f.sure { g.dive.haul[f.find].lot = .Lying } }
+        g.takes.all.retain { f => f.sure }
         g.was = g.dive.bodies()
         g.hud.tell("The line went quiet. Calling back…", ALARM, 4.0)
     }
@@ -294,6 +300,10 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Gpu, Speaker, Wire } {
         if g.line.open {
             let input = g.line.say(stroke)
             g.dive.move_diver(g.stage.reef, g.me, input.stroke, input.step.to_f64() * rules.DT)
+            if g.dive.foresee(g.me, rules.DT) is .Some(find) {
+                g.take(find, g.me, false)
+                g.dive.haul[find].lot = .Bagged { by: g.me }
+            }
         } else {
             if g.dive.waits && stroke.beat != rules.Beat.Rest { g.wait_for_line() }
             g.dive.step_alone(g.stage.reef, g.me, stroke)
@@ -310,6 +320,8 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Gpu, Speaker, Wire } {
     g.hurt = std.f32.max(g.hurt - dt * 1.6, 0.0)
     g.gadgets.step(dt)
     g.gadgets.rope(g.dive, g.me)
+    g.land_takes(dt)
+    g.hear_prying()
     if g.dive.gate.here {
         let (loud, side) = g.heard(rules.GATE.at_height(-6.0), 26.0)
         g.surge.sound(g.dive.gate, g.dive.clock, if g.dive.divers[g.me].aboard { 0.0 } else { loud }, side)
@@ -359,6 +371,8 @@ fn Game.strike(mut g: Game, at: f64) needs { Speaker } {
         if kit || g.dive.divers[g.me].swimming() && g.dive.target(g.me) is .Nothing && g.spoken_to().is_some() {
             Speaker.play(g.voices.knock, 0.5, 1.0, 0.0)
             g.poses[g.me].glow = 0.6
+        } else {
+            g.reach_out()
         }
         return
     }
@@ -460,14 +474,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 let place = g.dive.place.lines[g.dive.line].name.clone()
                 g.hud.tell(if lost { "Everyone is out of air. You start again at $place, and your bag’s finds are back on the reef." } else { "Everyone is out of air. You start again at $place." }, ALARM, 4.0)
             }
-            .Bagged { by, find } => {
-                let (name, ink, fine) = match g.dive.haul[find].thing {
-                    .Find { item } => (item.facts().name.clone(), rank_ink(item.facts().rank), item.facts().pry)
-                    .Gear { piece } => (piece.name(), tier_ink(piece.tier()), piece.tier() != rules.Tier.Tuned)
-                }
-                Speaker.play(if fine { g.voices.pried } else { g.voices.bagged }, if by == g.me { 0.9 } else { 0.4 }, 1.0, 0.0)
-                g.hud.tell(if by == g.me { "In your bag: $name" } else { "Your buddy bagged: $name" }, ink, 3.0)
-            }
+            .Bagged { by, find } => g.take(find, by, true)
             .Left { .. } => {}
             .Returned { who } => if who == g.me { lost = true }
             .Climbed { who, finds } => {
@@ -594,13 +601,13 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         if !d.here || d.aboard { continue }
         let vel = to_v3(bodies[i].vel)
         let drive = rules.hyp3(d.stroke.x, d.stroke.y * 0.7, d.stroke.z).to_f32()
-        let acting = (d.stroke.act || g.poses[i].glow > 0.1) && !(g.dive.target(i) is rules.Target.Nothing)
+        let acting = g.poses[i].glow > 0.1 || d.stroke.act && !(g.dive.target(i) is rules.Target.Nothing)
         g.poses[i].step(bodies[i], std.f32.min(drive, 1.0), acting, d.down, dt)
         let frame = g.poses[i].frame(bodies[i])
         frames[i] = frame
         g.flesh.tool(frame, d)
         g.flesh.diver(frame, g.poses[i], i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
-        movers.push(Mover { at: to_v3(bodies[i].at), vel, r: 0.45 })
+        movers.push(Mover { at: to_v3(bodies[i].at), vel, r: 0.45, girth: 0.30, nose: frame.out(v3(0.0, 0.05, 0.62)), tail: frame.out(v3(0.0, -0.05, -1.45)) })
         g.poses[i].glow *= std.f32.exp(-(if d.stroke.act { 0.6f32 } else { 5.0 }) * dt)
         if !d.down { g.breathe(i, frame.out(MOUTH), vel, g.poses[i].effort, dt) }
         lamps[i] = Lamp {
@@ -611,12 +618,13 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     }
     g.flesh.gadgets(g.gadgets, g.dive, frames, clock.to_f32())
     g.flats.mud.data.clear()
+    g.flesh.flights(g.takes, [frames[0].out(HAND), frames[1].out(HAND)])
     let beasts: Vec<math.Vec3> = []
     for i in 0..g.stage.creatures.len() {
         let b = g.dive.beasts[i]
         let body = bodies[2 + i]
         beasts.push(to_v3(body.at))
-        movers.push(Mover { at: to_v3(body.at), vel: to_v3(body.vel), r: (b.nature().hull.r * 1.1).to_f32() })
+        movers.push(Mover.ball(to_v3(body.at), to_v3(body.vel), (b.nature().hull.r * 1.1).to_f32()))
         g.stage.creatures[i].step(b, beasts[i], g.stage.reef, dt)
         // Chrome waits a frame for every 16 MB of shapes it is sent, so only bodies on screen are sent.
         if camera.sees(beasts[i], spread(b)) { g.flesh.creature(g.stage.creatures[i]) }
@@ -628,7 +636,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let hull = bodies[2 + g.stage.creatures.len()]
     let drone = to_v3(hull.at)
     if g.dive.drone.here {
-        movers.push(Mover { at: drone, vel: to_v3(hull.vel), r: 0.6 })
+        movers.push(Mover.ball(drone, to_v3(hull.vel), 0.6))
         g.machine.step(g.dive.drone, hull, mut g.bubbles, dt)
         if camera.sees(drone, 4.0) { g.flesh.machine(mut g.machine, g.dive.drone) }
     }
@@ -637,6 +645,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
     let named: Vec<u64> = []
     g.shafts.begin(at)
+    // Gear keeps its light until it is in the bag.
+    for f in g.takes.all { if f.landed.is_none() && f.thing is .Gear { piece } { g.shafts.add(f.from, piece.tier()) } }
     for i in 0..g.dive.haul.len() {
         let l = g.dive.haul[i]
         if l.lot != rules.Lot.Lying || !camera.sees(to_v3(l.at), 0.6) { continue }
@@ -683,8 +693,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         .Some(i) => .Some(i)
         .None => g.dive.nearest(g.me)
     }
-    g.stage.forest.step(me.at, movers, clock, dt)
-    g.stage.forest.lay_out(me.at, camera)
+    g.stage.forest.step(me.at, movers, g.dive, clock, dt)
+    g.stage.forest.lay_out(me.at, camera, movers)
     g.plankton.ring(g.gadgets)
     g.plankton.jolt(g.machine)
     g.plankton.step(at, movers, g.dive, clock, dt)

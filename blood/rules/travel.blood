@@ -86,6 +86,7 @@ pub fn Dive.travel(mut d: Dive, reef: Reef) {
         d.recall_songs(i)
         d.divers[i].body = entry(reef, d.place.lines[d.line].at, i)
         d.divers[i].hand = .None
+        d.divers[i].grasp = .Idle
         d.heading[i] = .None
     }
     d.log.zone = reef.zone

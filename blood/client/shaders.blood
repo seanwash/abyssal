@@ -283,16 +283,57 @@ void main() {
   color = seen(waterline(light(p, k, base, 0.0, 0.05), p), p);
 }"#
 
+/// Reads kelp from the rows `Forest.lay_out` writes: the movers in the first, then for each plant its twist
+/// and which movers are by it, then every node's place and the water past it.
+pub const ROPE: str = r#"
+uniform highp sampler2D t2;
+vec4 cell(float row, int i) { return texelFetch(t2, ivec2(i, int(row)), 0); }
+/// A place `x` nodes up plant `row`, on a smooth curve through its nodes, and which way it runs there.
+vec3 rope(float row, float x, out vec3 along) {
+  int i = int(clamp(floor(x), 0.0, 10.0)); float k = x - float(i);
+  vec3 b = cell(row, 1 + i * 3).xyz, c = cell(row, 4 + i * 3).xyz;
+  vec3 a = i > 0 ? cell(row, i * 3 - 2).xyz : 2.0 * b - c, d = i < 10 ? cell(row, 7 + i * 3).xyz : 2.0 * c - b;
+  vec3 m = (c - a) * 0.5, n = (d - b) * 0.5, e = 3.0 * (c - b) - 2.0 * m - n, g = 2.0 * (b - c) + m + n;
+  along = m + k * (2.0 * e + 3.0 * k * g);
+  return b + k * (m + k * (e + k * g));
+}
+/// The water going past there, as the near end of a blade feels it, or with `far` its tip.
+vec3 past(float row, float x, int far) {
+  int i = int(clamp(floor(x), 0.0, 10.0));
+  return mix(cell(row, 2 + far + i * 3).xyz, cell(row, 5 + far + i * 3).xyz, x - float(i));
+}
+/// Which way a blade stands: off its stipe all round when the water is still, and downstream when it is not.
+vec3 splay(float row, float x, float turn) { return vec3(cos(turn) * 0.8, 0.85 - x / 11.0 * 0.9, sin(turn) * 0.8); }
+const float STREAMS = 3.4;
+"#
+
 pub const STIPE_VS: str = r#"
 layout(location = 0) in vec2 ring; layout(location = 1) in float end;
-layout(location = 8) in vec3 a; layout(location = 9) in vec3 b; layout(location = 10) in vec2 thick;
+/// Its row, how far up it starts, which stipe it is of the three that twine, or 3 for a float, and a float's turn.
+layout(location = 8) in vec4 piece;
 out vec3 p, n; out float bulb;
 void main() {
-  vec3 along = normalize(b - a + vec3(0, 1e-4, 0));
-  vec3 s = normalize(cross(along, abs(along.y) > 0.9 ? vec3(1, 0, 0) : vec3(0, 1, 0)));
+  float row = piece.x, x = piece.y, wide; vec3 along, at;
+  bulb = 0.0;
+  if (piece.z > 2.5) {
+    at = rope(row, x, along);
+    along = normalize(splay(row, x, piece.w) + past(row, x, 0) * STREAMS);
+    at += along * 0.13 * end;
+    wide = mix(0.012, 0.042, end); bulb = 1.0;
+  } else {
+    x += end;
+    at = rope(row, x, along); along = normalize(along);
+    wide = 0.036 - 0.0015 * piece.y;
+    if (piece.z > 0.5) {
+      // Close at the root, loose above, and the younger trail a little behind.
+      float turn = cell(row, 0).x + (piece.z - 1.0) * 2.6 + x * 0.8;
+      at += vec3(cos(turn), 0.0, sin(turn)) * (0.05 + x * 0.012) + past(row, x, 1) * 0.16 * piece.z * min(x * 0.3, 1.0);
+      wide *= 0.55;
+    }
+  }
+  vec3 s = normalize(cross(along, abs(along.x) > 0.8 ? vec3(0, 0, 1) : vec3(1, 0, 0)));
   n = s * ring.x + cross(along, s) * ring.y;
-  p = mix(a, b, end) + n * mix(thick.x, thick.y, end);
-  bulb = step(0.04, thick.y);
+  p = at + n * wide;
   gl_Position = project(p);
 }"#
 
@@ -306,6 +347,7 @@ void main() {
   color = seen(light(p, normalize(n), base, 0.25, 0.10), p);
 }"#
 
+/// Small weed. `leaf` is its length, width, phase and how brown it is.
 pub const BLADE_VS: str = r#"
 layout(location = 0) in vec2 uv;
 layout(location = 8) in vec3 root; layout(location = 9) in vec3 dir; layout(location = 10) in vec4 leaf;
@@ -322,10 +364,44 @@ void main() {
   p = root + dir * u * reach + across * uv.y * w + side * sin(u * 2.3 + leaf.z * 7.0) * 0.10 * u * reach
     + (top * wave - vec3(0, hang * u * u, 0)) * reach + top * ruffle * w * 0.4;
   n = normalize(top * cos(roll) - side * sin(roll) - dir * slope + side * ruffle * 0.6);
-  float age = fract(leaf.z * 1.93);
-  tint = leaf.w < 0.0 ? mix(vec3(0.115, 0.022, 0.018), vec3(0.24, 0.125, 0.030), -leaf.w) * (0.6 + 0.7 * u)
-    : mix(vec3(0.070, 0.050, 0.010), vec3(0.36, 0.265, 0.042), clamp(leaf.w * 0.55 + age * 0.45 - 0.05 + u * 0.12, 0.0, 1.0));
+  tint = mix(vec3(0.115, 0.022, 0.018), vec3(0.24, 0.125, 0.030), leaf.w) * (0.6 + 0.7 * u);
   skin = vec3(u * leaf.x, uv.y, leaf.z);
+  gl_Position = project(p);
+}"#
+
+/// A blade of kelp, on the stipe where its float is.
+pub const KELP_VS: str = r#"
+layout(location = 0) in vec2 uv;
+layout(location = 8) in vec2 where; layout(location = 9) in vec4 leaf;
+out vec3 p, n; out vec3 tint; out vec3 skin;
+/// How far whoever is swimming through moves a blade whose middle is at q: aside, less the farther off they are.
+vec3 brushed(vec3 q, float who) {
+  if (who < 0.0) return vec3(0.0);
+  vec4 nose = cell(0.0, int(who) * 2); vec3 tail = cell(0.0, int(who) * 2 + 1).xyz, line = nose.xyz - tail;
+  vec3 off = q - tail - line * clamp(dot(q - tail, line) / max(dot(line, line), 1e-4), 0.0, 1.0);
+  float l = length(off), k = max(1.0 - l / (nose.w * 2.4), 0.0);
+  return off / (l + 0.12) * nose.w * k * k * (3.0 - 2.0 * k);
+}
+void main() {
+  float u = uv.x, row = where.x, reach = leaf.y, phase = leaf.w, w = pow(sin(min(1.0, u * 0.95 + 0.05) * 3.14159), 0.42) * leaf.z;
+  vec3 along, root = rope(row, where.y, along), stand = splay(row, where.y, leaf.x), far = past(row, where.y, 1);
+  // It leaves the float with the water there now, and its tip still lies in the water of a moment ago.
+  vec3 from = normalize(stand + past(row, where.y, 0) * STREAMS), to = normalize(stand * 0.9 + far * STREAMS);
+  vec3 dir = normalize(mix(from, to, u)), side = normalize(cross(dir, vec3(0.02, 1, 0.01))), top = cross(side, dir);
+  // A strap: it hangs in still water, turns over along its length, and slow waves run down it.
+  float fast = min(length(far), 1.5), hang = (0.22 + 0.30 * fract(phase * 3.7)) / (1.0 + 4.0 * fast), roll = sin(u * 2.6 + phase * 5.0) * 0.9 * u;
+  float wave = sin(u * 5.5 - TIME * 1.7 + phase) * 0.060 * u + sin(u * 9.0 - TIME * 6.0 + phase * 2.0) * (0.012 + 0.035 * fast) * u;
+  float slope = cos(u * 5.5 - TIME * 1.7 + phase) * 0.33 * u;
+  float ruffle = uv.y * sin(u * 31.0 + phase + uv.y) * 0.30;
+  vec3 across = side * cos(roll) + top * sin(roll), about = cell(row, 0).xyz;
+  vec3 mid = root + (from * 0.42 + to * 0.18) * reach;
+  p = root + (from * u + (to - from) * u * u * 0.5) * reach + across * uv.y * w + side * sin(u * 2.3 + phase * 7.0) * 0.10 * u * reach
+    + (top * wave - vec3(0, hang * u * u, 0)) * reach + top * ruffle * w * 0.4
+    + (brushed(mid, about.y) + brushed(mid, about.z)) * min(u * 1.6, 1.0);
+  p.y = min(p.y, -0.03);
+  n = normalize(top * cos(roll) - side * sin(roll) - dir * slope + side * ruffle * 0.6);
+  tint = mix(vec3(0.070, 0.050, 0.010), vec3(0.36, 0.265, 0.042), clamp(where.y / 11.0 * 0.55 + fract(phase * 1.93) * 0.45 - 0.05 + u * 0.12, 0.0, 1.0));
+  skin = vec3(u * reach, uv.y, phase);
   gl_Position = project(p);
 }"#
 

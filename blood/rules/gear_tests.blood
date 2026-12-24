@@ -393,14 +393,13 @@ test "an animal's own reward comes once, never by chance, and a party that has i
 
 test "Octopus's Reach bags and buddy-breathes from half as far again" {
     let reef = Reef.cannery_row()
-    for (far, plain, longer) in [(1.8f64, true, true), (2.8, false, true), (2.95, false, false)] {
+    for (far, find, plain, longer) in [(1.8f64, 2.3f64, true, true), (2.8, 3.5, false, true), (2.95, 3.7, false, false)] {
         for worn in [false, true] {
             let d = evening(reef)
             if worn { d.dress(0, named(7, .Octopus)) }
             let k = d.beside(0, .SeaLemon)
             for i in 0..d.haul.len() { if i != k { d.haul[i].lot = .Away } }
-            d.divers[0].body.at = d.haul[k].at.plus(P3 { x: 0.0, y: 0.0, z: -far })
-            d.divers[0].body.yaw = 0.0
+            d.divers[0].body.at = d.haul[k].at.plus(P3 { x: 0.0, y: 0.0, z: -find })
             assert (d.target(0) is .Bag { .. }) == (if worn { longer } else { plain })
             d.divers[1].body.at = d.divers[0].body.at.plus(P3 { x: 0.0, y: far, z: 0.0 })
             d.divers[1].down = true

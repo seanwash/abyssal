@@ -3,7 +3,7 @@
 namespace rules
 
 /// Raised when messages or rules change, so a page left open reloads instead of playing by the old ones.
-pub const WIRE: u8 = 23
+pub const WIRE: u8 = 24
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
@@ -137,6 +137,8 @@ fn read_loot(mut r: std.bytes.Reader, mut l: Loot) -> Option<()> {
     let lot = r.u8()?
     l.lot = if lot == 0 { .Away } else if lot == 1 { .Lying } else { .Bagged { by: (lot - 2).to_u64() } }
     l.work = r.u8()?.to_f64() / 255.0
+    // `Event.Left` starts this, and the server reports every step.
+    l.fresh = std.f64.max(0.0, l.fresh - DT)
     if l.thing is .Gear { .. } {
         if lot == 0 { return .Some(()) }
         l.at = read_p3(mut r)?
@@ -272,7 +274,7 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             air: read_num(mut r)?, revive: read_num(mut r)?
             kit: Kit.at(r.u8()?.to_u64()), reload: read_num(mut r)?
             build: read_build(mut r)?, bask: read_num(mut r)?
-            hand: d.divers[i].hand, hand_age: d.divers[i].hand_age
+            hand: d.divers[i].hand, hand_age: d.divers[i].hand_age, grasp: d.divers[i].grasp, held: d.divers[i].held
         }
     }
     if r.u8()?.to_u64() != d.beasts.len() { return .None }
@@ -285,8 +287,9 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
     d.tide.lift = read_num(mut r)?
     if r.u8()?.to_u64() != d.haul.len() { return .None }
     for l in mut d.haul { read_loot(mut r, mut l)? }
-    // The server's note of this is not sent, so a browser keeps its own for the caption.
-    for i in 0u64..2 { d.keep_hand(i, DT) }
+    // The server's note of this is not sent, so a browser keeps its own for the caption. Its own diver's
+    // is kept by `foresee`.
+    d.keep_hand(1 - seat, DT)
     d.events.clear()
     for _i in 0..r.u8()? {
         let kind = r.u8()?
@@ -301,7 +304,11 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 7 || kind == 8 { Event.Played { beast, by: who, note, right: kind == 7 } }
             else if kind == 9 { Event.Sung { beast, by: who } }
             else if kind == 10 { Event.Bagged { by: who, find: beast } }
-            else if kind == 11 { Event.Left { find: beast } }
+            else if kind == 11 {
+                if beast >= d.haul.len() { return .None }
+                d.haul[beast].fresh = SEEN
+                Event.Left { find: beast }
+            }
             else if kind == 12 { Event.Returned { who } }
             else if kind == 13 { Event.Climbed { who, finds: beast } }
             else if kind == 14 { Event.Dived { who } }
