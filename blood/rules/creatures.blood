@@ -42,7 +42,7 @@ pub fn Beast.notes(b: Beast) -> Vec<Note> {
 }
 
 /// Its kind's name in a party's log, which keeps whose songs each diver knows.
-fn Beast.kind(b: Beast) -> str {
+pub fn Beast.kind(b: Beast) -> str {
     match b.mind {
         .Lingcod(_) => "lingcod"
         .Cabezon(_) => "cabezon"

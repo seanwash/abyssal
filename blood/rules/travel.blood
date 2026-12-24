@@ -1,0 +1,88 @@
+/// Going from one zone to another. At the station each diver says where they want to dive, and the
+/// party goes once everyone here wants the same and is out of the water. An evening belongs to its
+/// zone, so each zone keeps its own while the party is elsewhere. What is in the log goes along.
+namespace rules
+
+/// A zone's evening while the party is elsewhere.
+struct Evening { zone: Zone, beasts: Vec<Beast>, drone: Drone, haul: Vec<Loot>, gate: Gate, line: u64 }
+
+/// Whether the party may dive in `z`. Working out a page of the case opens the zone after it.
+fn Log.opens(l: Log, z: Zone) -> bool {
+    match z {
+        .CanneryRow => true
+        .Trial => l.trial && l.board.worked_out(.One)
+    }
+}
+
+/// The zones the party may dive in.
+fn Log.open_zones(l: Log) -> Vec<Zone> { [z for z in Zone.values() if l.opens(z)] }
+
+/// The zone a party with this log goes in at.
+pub fn Log.last_zone(l: Log) -> Zone { if l.opens(l.zone) { l.zone } else { .CanneryRow } }
+
+/// Diver `who` wants to dive in `zone`. Wanting the one they are in is wanting to stay.
+fn Dive.head_for(mut d: Dive, who: u64, zone: Zone) -> Option<Refusal> {
+    if d.log.opens(zone) { d.want(who, if zone == d.place.zone { .None } else { .Some(zone) }) }
+    .None
+}
+
+/// Notes where diver `who` wants to go. The version rises only on a change, or opening a new party would
+/// save an empty log.
+fn Dive.want(mut d: Dive, who: u64, zone: Option<Zone>) {
+    if d.heading[who] == zone { return }
+    d.heading[who] = zone
+    d.log.version += 1
+}
+
+/// The zone the party leaves for now, if everyone agrees on one. A diver who lost the line has no say,
+/// but nobody goes while one of them is kept in the water.
+pub fn Dive.leaves_for(d: Dive) -> Option<Zone> {
+    let to = Option<Zone>.None
+    for i in 0u64..2 {
+        if !d.stays(i) { continue }
+        if !d.divers[i].aboard { return .None }
+        if !d.has_say(i) { continue }
+        if d.heading[i].is_none() || to.is_some() && to != d.heading[i] { return .None }
+        to = d.heading[i]
+    }
+    to
+}
+
+/// Takes the whole party to the zone `reef` is. Its evening goes on from where they left it, or begins.
+/// Everyone comes out at the station there, and what they carry comes with them.
+pub fn Dive.travel(mut d: Dive, reef: Reef) {
+    let here = Evening { zone: d.place.zone, beasts: std.mem.take(mut d.beasts), drone: d.drone, haul: std.mem.take(mut d.haul), gate: d.gate, line: d.line }
+    d.place = reef.zone.place()
+    let slot = d.evenings.len()
+    for i in 0..d.evenings.len() { if d.evenings[i].zone == reef.zone { slot = i } }
+    if slot < d.evenings.len() {
+        // The zone they leave takes the place of the one they come to, so each is kept once.
+        let Evening { beasts, drone, haul, gate, line, .. } = std.mem.replace(mut d.evenings[slot], move here)
+        d.beasts = move beasts
+        d.haul = move haul
+        d.drone = drone
+        d.gate = gate
+        d.line = line
+        // The party may have found for good, somewhere else, what still lay here.
+        for l in mut d.haul { if l.thing is .Find { item } { if l.lot == Lot.Lying && d.log.done_with(item) { l.lot = .Away } } }
+    } else {
+        d.evenings.push(move here)
+        d.beasts = reef.animals()
+        d.drone = d.place.drone(0)
+        d.gate = d.place.gate()
+        d.line = d.place.first
+        d.lay_out(reef)
+    }
+    d.find_shelters(reef)
+    d.fell = [0, 0]
+    d.wiped = 0.0
+    d.events.clear()
+    for i in 0u64..2 {
+        d.recall_songs(i)
+        d.divers[i].body = entry(reef, d.place.lines[d.line].at, i)
+        d.divers[i].hand = .None
+        d.heading[i] = .None
+    }
+    d.log.zone = reef.zone
+    d.log.version += 1
+}

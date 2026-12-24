@@ -96,6 +96,15 @@ fn Machine.sing(mut k: Machine, d: rules.Drone, loud: f32, side: f32) -> bool ne
     noticed
 }
 
+/// Forgets the zone the party left: what it threw off there, and what it was last heard doing.
+fn Machine.arrive(mut k: Machine) {
+    k.flecks.clear()
+    k.since = 9.0
+    k.wreck = 9.0
+    k.wound = -1.0
+    k.roused = false
+}
+
 fn Machine.some(mut k: Machine) -> f32 { k.rng.next().to_f32() * 2.0 - 1.0 }
 
 /// Throws `n` flecks from `at`.

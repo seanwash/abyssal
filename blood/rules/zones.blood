@@ -1,10 +1,10 @@
 /// Every zone in the game. To add one, write its map, its place and its animals in a file of its own
 /// beside cannery_row.blood, then give it a line in each list here. The compiler names every list
-/// that lacks one.
+/// that lacks one. When a zone opens to a party is in `Log.opens`, in travel.blood.
 namespace rules
 
 /// Saves hold these by name, so renaming one forgets who was there.
-@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Zone { CanneryRow }
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Zone { CanneryRow, Trial }
 
 /// What a zone is, apart from its reef and what lives in it.
 pub struct Place {
@@ -26,10 +26,10 @@ pub struct Place {
     gated: bool = false
 }
 
-pub fn Zone.place(z: Zone) -> Place { match z { .CanneryRow => cannery_place() } }
+pub fn Zone.place(z: Zone) -> Place { match z { .CanneryRow => cannery_place(), .Trial => trial_place() } }
 
 /// Builds a zone's reef.
-pub fn Zone.reef(z: Zone) -> Reef { match z { .CanneryRow => Reef.cannery_row() } }
+pub fn Zone.reef(z: Zone) -> Reef { match z { .CanneryRow => Reef.cannery_row(), .Trial => trial_reef() } }
 
 /// Every animal in this reef, at home. They keep this order, by which browsers and finds know them.
-fn Reef.animals(r: Reef) -> Vec<Beast> { match r.zone { .CanneryRow => cannery_animals(r) } }
+fn Reef.animals(r: Reef) -> Vec<Beast> { match r.zone { .CanneryRow => cannery_animals(r), .Trial => trial_animals(r) } }

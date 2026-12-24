@@ -241,6 +241,11 @@ fn Board.read_line(mut b: Board, words: [str]) -> bool {
     false
 }
 
+/// Whether the party has worked out page `p`.
+fn Board.worked_out(b: Board, p: CasePage) -> bool {
+    Case { pins: [], settled: [Settled { question: v.question, answer: v.answer, yours: false, theirs: false } for v in b.verdicts], marks: [] }.closed(p)
+}
+
 /// A settled answer, and whether you or your buddy had a hand in it.
 @derive(Copy) pub struct Settled { pub question: Question, pub answer: u64, pub yours: bool, pub theirs: bool }
 

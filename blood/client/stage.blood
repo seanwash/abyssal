@@ -20,7 +20,37 @@ fn Stage.build(zone: rules.Zone) -> Stage needs { Gpu } {
 }
 
 /// What people built and left in this zone.
-fn Built.raise(reef: rules.Reef) -> Built needs { Gpu } { match reef.zone { .CanneryRow => cannery_built(reef.ground) } }
+fn Built.raise(reef: rules.Reef) -> Built needs { Gpu } { match reef.zone { .CanneryRow => cannery_built(reef.ground), .Trial => Built { pieces: [] } } }
 
 /// Whether the sardines circle here.
-fn has_shoal(zone: rules.Zone) -> bool { match zone { .CanneryRow => true } }
+fn has_shoal(zone: rules.Zone) -> bool { match zone { .CanneryRow => true, .Trial => false } }
+
+/// A body and a voice for each animal in the dive, using the voice of the same kind if one of `met` has it.
+fn each_creature(d: rules.Dive, met: [Stage]) -> Vec<Creature> needs { Gpu, Speaker } {
+    let all: Vec<Creature> = []
+    for b in d.beasts {
+        let voice = Option<Voice>.None
+        for s in met { for c in s.creatures { if c.kind == b.kind() { voice = .Some(c.voice) } } }
+        all.push(Creature.new(b, voice))
+    }
+    all
+}
+
+/// Goes to `zone` with the rest of the party, and shows it from now on.
+fn Game.go_to(mut g: Game, zone: rules.Zone) needs { Gpu, Speaker } {
+    let slot = g.stages.len()
+    for i in 0..g.stages.len() { if g.stages[i].reef.zone == zone { slot = i } }
+    if slot == g.stages.len() { g.stages.push(Stage.build(zone)) }
+    // The two change places, so a zone is built once.
+    std.mem.swap(mut g.stage, mut g.stages[slot])
+    g.dive.travel(g.stage.reef)
+    if g.stage.creatures.len() == 0 { g.stage.creatures = each_creature(g.dive, g.stages) }
+    g.line.arrive()
+    g.machine.arrive()
+    g.bubbles.all.clear()
+    g.was = g.dive.bodies()
+    let at = g.dive.divers[g.me].body.at
+    g.focus = to_v3(at)
+    g.mood = Mood.of(g.dive.place.areas[rules.area_at(g.dive.place.areas, at.x, at.z)].water)
+    g.hud.tell("You are at ${g.dive.place.name} now.", PAPER, 5.0)
+}

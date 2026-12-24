@@ -25,9 +25,13 @@ pub struct Log {
     fresh: u64
     climber: u64
     pub kept: Kept
+    /// The zone the party last dived in.
+    zone: Zone
+    /// Whether this server lets parties into the trial reef. Not saved.
+    pub trial: bool
 }
 
-pub fn Log.new() -> Log { Log { finds: [], trips: 0, known: [], locker: Locker.new(), board: Board.new(), strange: [], version: 1, fresh: 0, climber: 0, kept: .Nowhere } }
+pub fn Log.new() -> Log { Log { finds: [], trips: 0, known: [], locker: Locker.new(), board: Board.new(), strange: [], version: 1, fresh: 0, climber: 0, kept: .Nowhere, zone: .CanneryRow, trial: false } }
 
 /// Whether the party has this for good, so the reef no longer does.
 fn Log.done_with(l: Log, item: Item) -> bool {
@@ -72,6 +76,7 @@ pub fn Log.write(l: Log) -> str {
     for k in l.known { out.push("knows ${k.who} ${k.kind}\n") }
     l.locker.write(mut out)
     l.board.write(mut out)
+    if l.zone != Zone.CanneryRow { out.push("zone ${l.zone.name()}\n") }
     for line in l.strange { out.push("$line\n") }
     out
 }
@@ -105,6 +110,8 @@ fn Log.read_line(mut l: Log, words: [str]) -> Option<bool> {
         l.finds.push(Find { item, by, trip: count_of(words[2])? })
     } else if words[0] == "knows" && words.len() == 3 {
         l.learn(words[1], words[2])
+    } else if words[0] == "zone" && words.len() == 2 && Zone.from_name(words[1]) is .Some(zone) {
+        l.zone = zone
     } else if !l.board.read_line(words) && !l.locker.read_line(words) {
         return .Some(false)
     }
@@ -124,11 +131,14 @@ pub struct Shelf {
     pub kept: Kept
     pub gear: Rack
     pub case: Case
+    /// The zones the party may dive in, and where you and then your buddy want to go, if anywhere else.
+    pub zones: Vec<Zone>
+    pub heading: [Option<Zone>; 2]
 }
 
 pub fn Dive.shelf(d: Dive, seat: u64) -> Shelf {
     let l = d.log
-    let s = Shelf { entries: [], trips: l.trips, fresh: [], yours: l.climber == seat, kept: l.kept, gear: d.rack(seat), case: d.case(seat) }
+    let s = Shelf { entries: [], trips: l.trips, fresh: [], yours: l.climber == seat, kept: l.kept, gear: d.rack(seat), case: d.case(seat), zones: l.open_zones(), heading: [d.heading[seat], d.heading[1 - seat]] }
     for item in Item.values() {
         let e = Entry { item, count: 0, trip: 0, yours: false, theirs: false }
         for f in l.finds {

@@ -15,6 +15,10 @@ const OTHER_VERSION: [u8; 2] = [15, 161]
 /// its line is dead, or its page is hidden.
 const SILENCE: u32 = 90
 
+/// What every party shares: each zone's reef, by its tag, the folder their logs are in, and whether the
+/// trial reef is open.
+struct World { reefs: Vec<rules.Reef>, saves: str, trial: bool }
+
 /// A party's dive, for each seat the inputs waiting and the last one used, and what divers at the
 /// station have chosen since the last step, with their seats. `saved` is the
 /// version of its log last written to its file, and `told` the one each diver last heard. `names` and
@@ -46,7 +50,7 @@ pub fn main() -> u8 {
         let folder = std.sys.Env.var("ABYSSAL_WEB") ?? "web"
         let saves = std.sys.Env.var("ABYSSAL_SAVES") ?? "saves"
         try {
-            run(port.to_u16(), folder, saves)?
+            run(port.to_u16(), folder, saves, std.sys.Env.var("ABYSSAL_TRIAL").is_some())?
             0
         } catch {
             e => {
@@ -57,10 +61,10 @@ pub fn main() -> u8 {
     }
 }
 
-fn run(port: u16, folder: str, saves: str) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn run(port: u16, folder: str, saves: str, trial: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let pages = load(folder)?
     std.sys.Fs.make_dir_all(saves)?
-    let reef = rules.Reef.cannery_row()
+    let world = World { reefs: [z.reef() for z in rules.Zone.values()], saves: saves.clone(), trial }
     let door = std.sys.Net.listen(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(0), port), std.sys.ListenOptions {})?
     defer std.sys.Net.close_quiet(move door)
     std.sys.Net.set_nonblocking(door, true)?
@@ -75,13 +79,13 @@ fn run(port: u16, folder: str, saves: str) needs { std.sys.Net, std.sys.Clock, s
                 .Err(_) => break
             }
         }
-        for c in mut callers { c.hear(mut parties, pages, saves, reef) }
+        for c in mut callers { c.hear(mut parties, pages, world) }
         let now = std.sys.Clock.now()
         if now >= due {
             // After a long pause, carry on from now instead of racing to catch up.
             due = if now - due > TICK * 6 { now + TICK } else { due + TICK }
             for p in mut parties {
-                p.step(reef)
+                p.step(world)
                 p.save(saves)
             }
             for c in mut callers { c.tell(mut parties) }
@@ -162,7 +166,7 @@ fn Party.seat_of(p: Party, who: str, page: str) -> Option<u64> {
 
 /// Seats a diver, or puts one who lost the line back where they were. Their steps count on from the
 /// dive's clock, so the swell moves both alike.
-fn Party.join(mut p: Party, reef: rules.Reef, seat: u64, who: str, page: str) {
+fn Party.join(mut p: Party, world: World, seat: u64, who: str, page: str) {
     let back = p.seat_of(who, page) == .Some(seat)
     p.names[seat] = who.clone()
     p.pages[seat] = page.clone()
@@ -175,7 +179,8 @@ fn Party.join(mut p: Party, reef: rules.Reef, seat: u64, who: str, page: str) {
     p.waiting[seat].clear()
     // Who wears what changes with who is here, so the shelf goes to both.
     p.told = [0, 0]
-    if back { p.dive.come_back(reef, seat) } else { p.dive.seat(reef, seat, who) }
+    let zone = p.dive.place.zone.tag()
+    if back { p.dive.come_back(world.reefs[zone], seat) } else { p.dive.seat(world.reefs[zone], seat, who) }
 }
 
 fn Party.leave(mut p: Party, seat: u64) {
@@ -186,13 +191,17 @@ fn Party.leave(mut p: Party, seat: u64) {
     p.dive.leave(seat)
 }
 
-/// One step: each diver moves by the inputs they have sent, then the fight goes on.
-fn Party.step(mut p: Party, reef: rules.Reef) {
+/// One step: the party goes to another zone if everyone wants to, each diver moves by the inputs they
+/// have sent, then the fight goes on.
+fn Party.step(mut p: Party, world: World) {
     // Time stops while nobody is connected.
     if !p.seated[0] && !p.seated[1] {
         p.empty += rules.DT
         return
     }
+    // Before anything happens in this step, so that no news of one zone is told as the other's.
+    if p.dive.leaves_for() is .Some(zone) { p.dive.travel(world.reefs[zone.tag()]) }
+    let here = p.dive.place.zone.tag()
     for i in 0u64..2 {
         // A diver whose browser is late keeps still, and a note already played is not played twice. A
         // key that was down stays down, so its next input does not look like a new press.
@@ -202,7 +211,7 @@ fn Party.step(mut p: Party, reef: rules.Reef) {
             continue
         }
         p.silent[i] = if p.waiting[i].len() > 0 { 0 } else { p.silent[i] + 1 }
-        if p.silent[i] == 0 && !p.dive.divers[i].here { p.dive.come_back(reef, i) }
+        if p.silent[i] == 0 && !p.dive.divers[i].here { p.dive.come_back(world.reefs[here], i) }
         if p.silent[i] == SILENCE { p.dive.leave(i) }
         // A hidden page keeps its place for as long as nobody else is waiting on it.
         if p.silent[i] > SILENCE && p.dive.divers[1 - i].here { p.dive.hold(i, rules.DT) }
@@ -215,20 +224,20 @@ fn Party.step(mut p: Party, reef: rules.Reef) {
             }
             let input = p.waiting[i][k]
             p.used[i] = input.step
-            p.dive.move_diver(reef, i, input.stroke, input.step.to_f64() * rules.DT)
+            p.dive.move_diver(world.reefs[here], i, input.stroke, input.step.to_f64() * rules.DT)
         }
         let rest: Vec<rules.Input> = []
         for k in n..p.waiting[i].len() { rest.push(p.waiting[i][k]) }
         p.waiting[i] = rest
     }
     // With nobody in it the dive waits.
-    if p.dive.divers[0].here || p.dive.divers[1].here { p.dive.fight(reef, rules.DT) }
-    for (seat, choice) in p.choices { p.dive.choose(reef, seat, choice) }
+    if p.dive.divers[0].here || p.dive.divers[1].here { p.dive.fight(world.reefs[here], rules.DT) }
+    for (seat, choice) in p.choices { p.dive.choose(world.reefs[here], seat, choice) }
     p.choices.clear()
 }
 
 /// Takes what this browser has sent and acts on it.
-fn Caller.hear(mut c: Caller, mut parties: Vec<Party>, pages: [Page], saves: str, reef: rules.Reef) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn Caller.hear(mut c: Caller, mut parties: Vec<Party>, pages: [Page], world: World) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     if c.gone || c.role is Role.Leaving { return }
     loop {
         match (try std.sys.Net.recv_upto(c.fd, mut c.heard, 16_384)) {
@@ -244,7 +253,7 @@ fn Caller.hear(mut c: Caller, mut parties: Vec<Party>, pages: [Page], saves: str
         if c.heard.len() > 65_536 { break }
     }
     match c.role {
-        .Asking => c.answer(mut parties, pages, saves, reef)
+        .Asking => c.answer(mut parties, pages, world)
         .Diving { party, seat, turn } => {
             for p in mut parties { if p.id == party && p.turns[seat] == turn { c.take_inputs(mut p, seat) } }
         }
@@ -314,7 +323,7 @@ fn header(request: str, name: str) -> str {
 }
 
 /// Answers a request: a page, or a seat in a party's dive.
-fn Caller.answer(mut c: Caller, mut parties: Vec<Party>, pages: [Page], saves: str, reef: rules.Reef) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn Caller.answer(mut c: Caller, mut parties: Vec<Party>, pages: [Page], world: World) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let end = std.bytes.find(c.heard.view_of(), 0, c.heard.len(), "\r\n\r\n")
     if end == c.heard.len() {
         if c.heard.len() > LONGEST_REQUEST { c.gone = true }
@@ -340,7 +349,7 @@ fn Caller.answer(mut c: Caller, mut parties: Vec<Party>, pages: [Page], saves: s
             c.reply("400 Bad Request", "text/plain", "That is not a party.")
             return
         }
-        c.seat(names[0].clone(), names[1].clone(), names[2].clone(), header(request, "sec-websocket-key"), mut parties, saves, reef)
+        c.seat(names[0].clone(), names[1].clone(), names[2].clone(), header(request, "sec-websocket-key"), mut parties, world)
         return
     }
     for p in pages {
@@ -380,7 +389,7 @@ fn Caller.turn_away(mut c: Caller, key: str) needs { std.sys.Stdio } {
 
 /// Seats diver `who` in party `code`, starting its dive if nobody is there yet. `page` is the page
 /// they call from, which gets the seat it had if it lost the line.
-fn Caller.seat(mut c: Caller, code: str, who: str, page: str, key: str, mut parties: Vec<Party>, saves: str, reef: rules.Reef) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn Caller.seat(mut c: Caller, code: str, who: str, page: str, key: str, mut parties: Vec<Party>, world: World) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     if key.len() != 24 {
         c.reply("400 Bad Request", "text/plain", "That is not a WebSocket.")
         return
@@ -404,7 +413,7 @@ fn Caller.seat(mut c: Caller, code: str, who: str, page: str, key: str, mut part
             parties.retain { p => p.id != id }
             at = parties.len()
         }
-        let kept = try { Option.Some(open_log(saves, code)?) } catch {
+        let kept = try { Option.Some(open_log(world.saves, code)?) } catch {
             e => {
                 log("Could not open party $code's log: $e")
                 Option<rules.Log>.None
@@ -415,7 +424,8 @@ fn Caller.seat(mut c: Caller, code: str, who: str, page: str, key: str, mut part
             return
         }
         let saved = l.version
-        let dive = rules.Dive.new(reef, move l)
+        l.trial = world.trial
+        let dive = rules.Dive.new(world.reefs[l.last_zone().tag()], move l)
         dive.chance = rules.Rng.new(std.sys.Clock.wall().ns.to_u32())
         parties.push(Party { id: next, code: code.clone(), dive: move dive, waiting: [[], []], choices: [], used: [0, 0], seated: [false, false], saved, told: [0, 0], names: ["", ""], pages: ["", ""], turns: [0, 0], silent: [0, 0], empty: 0.0 })
     }
@@ -429,7 +439,7 @@ fn Caller.seat(mut c: Caller, code: str, who: str, page: str, key: str, mut part
         c.reply("400 Bad Request", "text/plain", "That is not a WebSocket.")
         return
     }
-    parties[at].join(reef, seat, who, page)
+    parties[at].join(world, seat, who, page)
     c.role = Role.Diving { party: parties[at].id, seat, turn: parties[at].turns[seat] }
 }
 

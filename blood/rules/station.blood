@@ -84,6 +84,7 @@ fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
     d.send_drone(i)
     d.divers[i].kept = true
     d.uncover(reef, i)
+    d.want(i, .None)
     d.events.push(Event.Dived { who: i })
 }
 
@@ -101,6 +102,8 @@ fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
     Wear { piece: u16 },
     /// Give a piece away for good.
     GiveAway { piece: u16 },
+    /// Dive in this zone next, once your buddy wants to as well.
+    Travel { zone: Zone },
 }
 
 /// Why the station would not do it.
@@ -116,6 +119,7 @@ pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
         .Mark { question, answer } => d.mark(who, question, answer)
         .Wear { piece } => d.wear(who, piece)
         .GiveAway { piece } => d.give_away(piece)
+        .Travel { zone } => d.head_for(who, zone)
     }
     if refused is .Some(why) { d.events.push(Event.Refused { who, why }) }
 }

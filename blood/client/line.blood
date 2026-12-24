@@ -149,6 +149,12 @@ pub fn Line.settle(mut l: Line, mut d: rules.Dive, reef: rules.Reef, told: rules
     l.reports.push(Report { clock: d.clock, bodies: d.bodies() })
 }
 
+/// The party went to another zone, so where everyone was no longer says where they are.
+fn Line.arrive(mut l: Line) {
+    l.reports.clear()
+    l.slip = rules.P3.ZERO
+}
+
 /// Where everyone was at the drawn clock. Your own place here is not used.
 pub fn Line.others(l: Line) -> Option<Vec<rules.Body>> {
     if l.reports.len() == 0 { return .None }

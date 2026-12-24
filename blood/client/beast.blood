@@ -74,6 +74,7 @@ pub struct Creature {
     pub health: Health
     pub form: Form
     pub voice: Voice
+    kind: str
     /// The note being heard, so each sounds once, and whether its wind-up has been.
     humming: Option<u64>
     winding: bool
@@ -81,8 +82,9 @@ pub struct Creature {
     hidden: bool
 }
 
-pub fn Creature.new(b: rules.Beast) -> Creature needs { Gpu, Speaker } {
-    Creature { health: Health {}, form: Form.new(b), voice: voice_of(b), humming: .None, winding: false, holding: false, hidden: b.hidden() }
+/// `voice` is its kind's, if that is loaded already.
+pub fn Creature.new(b: rules.Beast, voice: Option<Voice>) -> Creature needs { Gpu, Speaker } {
+    Creature { health: Health {}, form: Form.new(b), voice: voice ?? voice_of(b), kind: b.kind(), humming: .None, winding: false, holding: false, hidden: b.hidden() }
 }
 
 /// Moves its body to `at`, where it is drawn this frame.

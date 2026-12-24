@@ -1,0 +1,147 @@
+/// What going from one zone to another promises the party.
+namespace rules
+
+/// A log with page one worked out, on a server that lets parties into the trial reef.
+fn well_read() -> Log {
+    let l = Log.new()
+    l.trial = true
+    l.trips = 3
+    for q in Question.values() {
+        for item in q.puzzle().needs {
+            l.finds.push(Find { item, by: [A.clone(), B.clone()], trip: 1 })
+            l.board.pins.push(item)
+        }
+        if q.answerable() { l.board.verdicts.push(Verdict { question: q, answer: right_answer(q), by: [A.clone(), B.clone()] }) }
+    }
+    l
+}
+
+/// Both divers at the station in Cannery Row, with every zone open to them.
+fn both_ashore(reef: Reef) -> Dive {
+    let d = Dive.new(reef, well_read())
+    d.seat(reef, 0, A)
+    d.seat(reef, 1, B)
+    d
+}
+
+fn Dive.both_want(mut d: Dive, reef: Reef, zone: Zone) { for i in 0u64..2 { d.choose(reef, i, .Travel { zone }) } }
+
+test "another zone opens only once page one is worked out, and the trial reef only for checks" {
+    let reef = Reef.cannery_row()
+    let l = well_read()
+    let _ = l.board.verdicts.pop()?
+    let d = Dive.new(reef, move l)
+    d.seat(reef, 0, A)
+    d.choose(reef, 0, .Travel { zone: .Trial })
+    assert d.shelf(0).zones.len() == 1 && d.leaves_for().is_none()
+    let open = both_ashore(reef)
+    assert open.shelf(0).zones == [Zone.CanneryRow, Zone.Trial]
+    open.log.trial = false
+    assert open.shelf(0).zones == [Zone.CanneryRow]
+}
+
+test "the party goes only when both want the same and are out of the water" {
+    let reef = Reef.cannery_row()
+    let d = both_ashore(reef)
+    d.choose(reef, 0, .Travel { zone: .Trial })
+    assert d.leaves_for().is_none()
+    assert d.shelf(0).heading == [Option.Some(Zone.Trial), Option<Zone>.None] && d.shelf(1).heading == [Option<Zone>.None, Option.Some(Zone.Trial)]
+    d.choose(reef, 1, .Travel { zone: .Trial })
+    assert d.leaves_for() == .Some(Zone.Trial)
+    d.choose(reef, 1, .Travel { zone: .CanneryRow })
+    assert d.leaves_for().is_none()
+    d.divers[1].aboard = false
+    d.choose(reef, 1, .Travel { zone: .Trial })
+    assert d.leaves_for().is_none()
+}
+
+test "a buddy who lost the line in the water holds the party back, and one at the station goes along" {
+    let reef = Reef.cannery_row()
+    let trial = Zone.Trial.reef()
+    let d = both_ashore(reef)
+    d.divers[1].aboard = false
+    d.leave(1)
+    d.choose(reef, 0, .Travel { zone: .Trial })
+    assert d.leaves_for().is_none()
+    d.hold(1, HOLD)
+    assert d.leaves_for() == .Some(Zone.Trial)
+    let e = both_ashore(reef)
+    e.leave(1)
+    e.choose(reef, 0, .Travel { zone: .Trial })
+    assert e.leaves_for() == .Some(Zone.Trial)
+    e.travel(trial)
+    e.come_back(trial, 1)
+    assert e.divers[1].back && e.divers[1].aboard && e.divers[1].body.at.dist(e.divers[0].body.at) < 5.0
+}
+
+test "each zone keeps its own evening, and what is in the log goes along" {
+    let reef = Reef.cannery_row()
+    let trial = Zone.Trial.reef()
+    let d = both_ashore(reef)
+    d.beasts[0].calm = true
+    d.drone.hull = 1.5
+    d.gate.open = 0.4
+    d.line = 2
+    d.haul[1].lot = .Away
+    let finds = d.log.finds.len()
+    let kit = d.divers[1].kit
+    d.travel(trial)
+    assert d.place.zone == Zone.Trial && d.beasts.len() == 1 && !d.beasts[0].calm && !d.drone.here && d.gate.open == 1.0 && d.line == 0
+    assert d.log.finds.len() == finds && d.divers[1].kit == kit && d.log.trips == 3
+    d.beasts[0].calm = true
+    d.travel(reef)
+    assert d.beasts.len() == 4 && d.beasts[0].calm && !d.beasts[1].calm && d.drone.hull == 1.5 && d.gate.open == 0.4 && d.line == 2
+    assert d.haul[1].lot == Lot.Away && d.haul[2].lot == Lot.Lying
+    assert d.evening_waits() == .Some(Refusal.StillSick)
+    d.travel(trial)
+    assert d.beasts[0].calm
+    d.choose(trial, 0, .Evening)
+    assert !d.beasts[0].calm
+    d.travel(reef)
+    assert d.beasts[0].calm
+}
+
+test "a log says which zone the party is in, and one from before zones reads as it did" {
+    let reef = Reef.cannery_row()
+    let d = both_ashore(reef)
+    let before = d.log.write()
+    assert !before.contains("zone")
+    d.travel(Zone.Trial.reef())
+    let l = Log.read(d.log.write()) ?? Log.new()
+    assert l.last_zone() == Zone.CanneryRow
+    l.trial = true
+    assert l.last_zone() == Zone.Trial
+    d.travel(reef)
+    assert d.log.write() == before
+}
+
+test "a browser is told the zone before the rest, and reads both" {
+    let reef = Reef.cannery_row()
+    let trial = Zone.Trial.reef()
+    let d = both_ashore(reef)
+    d.choose(reef, 0, .Travel { zone: .Trial })
+    let seen = Dive.new(reef, Log.new())
+    let told = seen.read(d.write(1, 7, true))
+    assert told is .Some(t) && t.seat == 1 && t.used == 7
+    if told is .Some(t) { if t.shelf is .Some(s) { assert s.zones.len() == 2 && s.heading[1] == .Some(Zone.Trial) && s.heading[0].is_none() } }
+    d.travel(trial)
+    let bytes = d.write(1, 8, false)
+    assert zone_of(bytes) == .Some(Zone.Trial) && seen.read(bytes).is_none()
+    seen.travel(trial)
+    assert seen.read(bytes) is .Some(t) && t.seat == 1 && t.used == 8
+    assert Choice.read(Choice.write(.Travel { zone: .Trial })) is .Some(c) && c is .Travel { zone } && zone == Zone.Trial
+}
+
+test "the trial reef can be dived: its find bagged, its line climbed" {
+    let trial = Zone.Trial.reef()
+    let d = Dive.new(trial, Log.new())
+    d.seat(trial, 0, A)
+    assert d.beasts[0].body.at.y < -4.0 && d.divers[0].body.at.y > trial.ground.height_at(d.divers[0].body.at.x, d.divers[0].body.at.z)
+    d.divers[0].body.at = d.haul[0].at
+    for _i in 0..30 { d.step_alone(trial, 0, Stroke { act: true }) }
+    assert d.bag(0).len() == 1
+    d.divers[0].body.at = d.place.lines[0].at.at_height(-0.5)
+    for _i in 0..5 { d.step_alone(trial, 0, Stroke {}) }
+    d.step_alone(trial, 0, Stroke { beat: .Short })
+    assert d.divers[0].aboard && d.log.finds.len() == 1
+}
