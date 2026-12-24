@@ -42,6 +42,8 @@ const PADDLES: f64 = 0.85
 const HURRIES_AT: f64 = 2.6
 /// How near she has to be to haul it up.
 const GATHERS_AT: f64 = 0.7
+/// How far off she stops to unwind it, on her back, before she lifts it.
+const ALONGSIDE: f64 = 0.85
 /// How far off she keeps from a diver with her pup, and from the grass that holds it.
 const STANDS_OFF: f64 = 2.6
 const BY_PUP: f64 = 1.7
@@ -236,6 +238,14 @@ fn Beast.lie_across(mut b: Beast, at: P3, dt: f64) {
     b.body.yaw = wrap_angle(b.body.yaw + wrap_angle(std.f64.atan2(way.x, way.z) - b.body.yaw) * ease(1.1, dt))
 }
 
+/// Floats where she is with her pup, across the camera's view.
+fn Beast.floats(mut b: Beast, dt: f64) {
+    let here = b.body.at
+    b.paddle(here, 0.0, dt)
+    let ahead = here.plus(P3 { x: std.f64.sin(b.body.yaw), y: 0.0, z: std.f64.cos(b.body.yaw) })
+    b.lie_across(ahead, dt)
+}
+
 /// Lies still and looks at `at`, keeping `off` metres from it, and never on this side of it, where she
 /// would hide it and whoever holds it from the camera.
 fn Beast.attend(mut b: Beast, at: P3, off: f64, dt: f64) {
@@ -289,10 +299,15 @@ fn Dive.looks_on(d: Dive, b: Beast) -> bool {
 /// She finished a song `kept` calm. Half way there, she wants her pup back.
 fn Otter.sung(o: Otter, kept: f64) -> Otter { Otter { kept, tries: !o.tried && kept >= TRIES_AT && kept < 0.9999, ..o } }
 
-/// Goes to the pup at `speed`, unwinds whatever holds it, and lifts it onto her chest.
+/// Comes to lie alongside the pup, going at `speed`, unwinds whatever holds it, and lifts it onto her chest.
 fn Beast.fetch(mut b: Beast, mut o: Otter, speed: f64, dt: f64) {
-    b.paddle(o.at, speed, dt)
-    if across(o.at, b.body.at) > GATHERS_AT { return }
+    let far = across(o.at, b.body.at)
+    let away = P3 { y: 0.0, ..b.body.at.less(o.at) }
+    let spot = o.at.plus(if far > 0.05 { away.times(ALONGSIDE / far) } else { P3 { x: ALONGSIDE, y: 0.0, z: 0.0 } })
+    b.paddle(spot, speed, dt)
+    // Near enough: against the current she never comes to rest exactly there.
+    if far > ALONGSIDE + 0.5 { return }
+    b.lie_across(o.at, dt)
     o.wound = std.f64.max(0.0, o.wound - dt / UNWINDS)
     if o.wound <= 0.0 { o.pup = .Home { gone: 0.0 } }
 }
@@ -300,11 +315,7 @@ fn Beast.fetch(mut b: Beast, mut o: Otter, speed: f64, dt: f64) {
 /// She is well. She takes the pup and keeps it.
 fn Dive.otter_rests(mut d: Dive, mut b: Beast, mut o: Otter, dt: f64) {
     if o.pup is .Home { gone } {
-        // She stays where they came together, and holds it.
-        let here = b.body.at
-        b.paddle(here, 0.0, dt)
-        let ahead = here.plus(P3 { x: std.f64.sin(b.body.yaw), y: 0.0, z: std.f64.cos(b.body.yaw) })
-        b.lie_across(ahead, dt)
+        b.floats(dt)
         o.at = b.chest()
         o.pup = .Home { gone: gone + dt }
         if o.gave { return }
@@ -341,7 +352,7 @@ fn Dive.otter_step(mut d: Dive, mut b: Beast, was: Otter, dt: f64) {
     if o.tries && !b.song.replying() {
         if o.held_by() is .Some(by) { if d.carries_pup(by) { o.at = in_hands(d.divers[by].body) } }
         if o.settled() {
-            b.fetch(mut o, HURRIES_AT * 0.6, dt)
+            b.fetch(mut o, HURRIES_AT, dt)
             if o.settled() {
                 b.mind = .Otter(o)
                 return
@@ -352,7 +363,7 @@ fn Dive.otter_step(mut d: Dive, mut b: Beast, was: Otter, dt: f64) {
     }
     match o.pup {
         .Home { gone } => {
-            b.paddle(b.home, 0.3, dt)
+            b.floats(dt)
             o.at = b.chest()
             if gone + dt < o.keeps() { o.pup = .Home { gone: gone + dt } } else {
                 d.let_slip(mut o, b)

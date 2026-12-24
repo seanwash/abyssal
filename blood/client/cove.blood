@@ -253,7 +253,7 @@ pub fn Cove.step(mut c: Cove, d: rules.Dive, b: rules.Beast, o: rules.Otter, her
     c.keeper = keeper
     c.behind = c.behind.scale(std.f32.exp(-4.5 * dt))
     if c.behind.length() > 4.0 { c.behind = math.Vec3.ZERO }
-    let k = if c.fresh { 1.0 } else { 1.0 - std.f32.exp(-6.0 * dt) }
+    let k = if c.fresh { 1.0 } else { 1.0 - std.f32.exp(-3.2 * dt) }
     c.ahead = c.ahead.lerp(ahead, k).normalize_or_zero()
     c.up = c.up.lerp(up, k).normalize_or_zero()
     c.fresh = false
