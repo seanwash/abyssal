@@ -233,7 +233,6 @@ fn Game.take_keys(mut g: Game) needs { Speaker, Wire } {
             g.hud.tell("Copied this dive's address. Send it to your buddy.", PAPER, 4.0)
         }
     }
-    if g.dive.divers[g.me].aboard && g.desk.keeps_act() { g.taps = Taps.new() }
 }
 
 /// Asks the station for `choice`: the server's, or your own when you dive alone.
