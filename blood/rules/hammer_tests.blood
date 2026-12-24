@@ -186,7 +186,7 @@ test "shears halve the work, a ping finds two bolts half loose, and a harpoon wo
 
 test "a blow breaks a song begun near it, and neither a far hammer nor a wreck does" {
     let trial = Zone.Trial.reef()
-    for (off, wrecked, breaks) in [(14.0f64, false, true), (18.0, false, false), (14.0, true, false)] {
+    for (off, wrecked, breaks) in [(22.0f64, false, true), (26.0, false, false), (22.0, true, false)] {
         let d = Dive.new(trial, Log.new())
         let home = d.beasts[0].home
         d.hammers.push(Hammer { foot: P3 { x: home.x + off, ..home }, weight: if wrecked { .Down } else { .Rest { left: 0.5 } } })
@@ -203,6 +203,14 @@ test "a blow breaks a song begun near it, and neither a far hammer nor a wreck d
         assert broken == breaks
         assert (d.beasts[0].song.answered == 0) == breaks
         if breaks { assert d.beasts[0].meter == 0.0 }
+    }
+}
+
+test "the slough's hammer drowns out a song anywhere over the nearest pit, and at no other" {
+    for i in 0..PITS.len() {
+        let pit = PITS[i]
+        let far = hyp2(pit.at.u - HAMMER.u, pit.at.v - HAMMER.v)
+        if i == 0 { assert far + pit.r < DIN } else { assert far - pit.r > DIN }
     }
 }
 

@@ -50,7 +50,7 @@ const KNOCKS: f64 = 0.5
 const HALF_LOOSE: f64 = 0.5
 
 /// How far off its blows break a song.
-pub const DIN: f64 = 15.0
+pub const DIN: f64 = 24.0
 /// Seconds what stands near it shudders after a blow.
 const TREMBLES: f64 = 0.6
 

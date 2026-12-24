@@ -52,7 +52,7 @@ A second zone's animals load their voices when the party first goes there. `chec
 
 There are two: the survey drone, in `rules/drone.blood` and `client/drone.blood`, and the hammer, in `rules/hammer.blood` and `client/hammer.blood`.
 
-To put a hammer in another zone, give its `Place` a `Footing` in `hammers`: where it stands, and which finds its wreck leaves. A zone can have several. The floor for 5 m round it should be bare, level and at least 4 m deep, so that a diver can get above its ring. Its blows break any song within 15 m (`DIN`), and `Dive.shudder` says how hard a point shudders from the last one.
+To put a hammer in another zone, give its `Place` a `Footing` in `hammers`: where it stands, and which finds its wreck leaves. A zone can have several. The floor for 5 m round it should be bare, level and at least 4 m deep, so that a diver can get above its ring. Its blows break any song within 24 m (`DIN`), and `Dive.shudder` says how hard a point shudders from the last one.
 
 Another kind of machine needs a field of its own in `Dive`, in `Evening`, in both halves of `Dive.travel`, and in `Dive.write` and `Dive.read`. If it moves, it also needs a last body in `Dive.bodies`. A list with one entry for each that stands in the zone, as the hammers have, leaves it out of zones without one.
 
