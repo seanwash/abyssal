@@ -26,7 +26,7 @@ The station offers the zone once it is open, and the server and saves need nothi
 
 Elkhorn Slough's tide runs in any zone whose `Place` is `tidal`. `d.tide.now(d.clock)` says which tide runs and how long is left, and `d.stream(p, d.clock)` how fast the water moves at a point; both are in `rules/tide.blood`. The current follows the slough's own channel, so another tidal zone needs a channel of its own there. Grass is planted in `client/meadow.blood`.
 
-To look at any zone without a party, open the page with `?at=u,v,height&zone=elkhorn_slough`. Add `&tide=40` to start 40 seconds into the tide's turn.
+To look at any zone without a party, open the page with `?at=u,v,height&zone=elkhorn_slough`. Add `&tide=40` to start 40 seconds into the tide's turn, `&calm=1` to find the animals well already, and `&quiet=1` to find the machines wrecked. The otter leads through the docks only with both.
 
 A zone keeps its own evening while the party is elsewhere: animals, drone, finds, gate, tide and line. If your zone has something else that belongs to an evening, such as another machine, add it to `Evening` in `rules/travel.blood` and to both halves of `Dive.travel`. The compiler does not notice if `Dive.travel` forgets it. What the log holds goes along by itself.
 

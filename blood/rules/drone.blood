@@ -103,6 +103,15 @@ fn Place.drone(p: Place, earlier: u64) -> Drone {
     Drone { here, body: Body { at: if here { p.corner(0) } else { P3.ZERO }, vel: P3.ZERO, yaw: 0.0 }, earlier }
 }
 
+/// Has every machine here wrecked already, for looking at what comes after.
+pub fn Dive.all_wrecked(mut d: Dive) {
+    d.drone.here = false
+    for m in mut d.hammers {
+        m.bolts = [1.0, 1.0, 1.0, 1.0]
+        m.weight = .Down
+    }
+}
+
 pub fn Drone.wrecked(m: Drone) -> bool { m.doing is .Wreck }
 /// How far along its charge is, 0 to 1.
 pub fn Drone.charge(m: Drone) -> f64 { if m.doing is .Charge { ready, .. } { ready } else { 0.0 } }

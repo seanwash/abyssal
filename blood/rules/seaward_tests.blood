@@ -56,3 +56,76 @@ test "the bridge's drone keeps down by the hammer, and lets a diver go who leave
     for _i in 0..120 { d.fight(reef, DT) }
     assert d.drone.doing is .Patrol
 }
+
+/// A dive past the bridge with diver 0 at `at`, its animals well and its machines quiet, if they are to be.
+fn past_bridge(reef: Reef, at: Uv, well: bool, quiet: bool) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    d.divers[0].here = true
+    d.divers[0].body.at = at.at_height(-2.6)
+    if well { d.all_well() }
+    if quiet { d.all_wrecked() }
+    d
+}
+fn Dive.guide(d: Dive) -> P3 { match d.otters() { .Some((i, _)) => d.beasts[i].body.at, .None => P3.ZERO } }
+
+test "the otter comes to the docks only once she is well and the bridge's hammer is quiet" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (well, quiet, comes) in [(true, true, true), (true, false, false), (false, true, false)] {
+        let d = past_bridge(reef, uv(-128.0, 58.0), well, quiet)
+        for _i in 0..30 { d.fight(reef, DT) }
+        assert (to_map(d.guide().x, d.guide().z).u < -150.0) == comes
+    }
+}
+
+test "she keeps ahead of a diver who follows, and waits for one who does not" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = past_bridge(reef, uv(-128.0, 58.0), true, true)
+    for _i in 0..30 { d.fight(reef, DT) }
+    // Nobody is near, so she stays where the docks begin.
+    let waits = d.guide()
+    for _i in 0..150 { d.fight(reef, DT) }
+    assert d.guide().dist(waits) < 0.01
+    // One who swims her way at a diver's pace never comes to where she is until she stops for good.
+    for k in 0..240 {
+        d.divers[0].air = AIR_MAX
+        let far = k.to_f64() * 0.09 - 6.0
+        let at = if far < 0.0 { uv(LEADS[0].u - far, LEADS[0].v) } else { lead_at(far).0 }
+        d.divers[0].body.at = at.at_height(-2.6)
+        d.fight(reef, DT)
+        assert across(d.guide(), d.divers[0].body.at) > 2.0 && d.guide().y > -0.2
+    }
+    let far = d.guide()
+    for _i in 0..300 { d.fight(reef, DT) }
+    assert d.guide().dist(far) < KEEPS_AHEAD
+    assert !(d.target(0) is .Pup { .. })
+}
+
+test "the whale's ear bone halves how long either diver takes to revive the other, bagged or logged" {
+    let reef = Zone.ElkhornSlough.reef()
+    let took: [u64; 3] = [0, 0, 0]
+    for way in 0u64..3 {
+        let d = past_bridge(reef, uv(-150.0, 58.0), true, true)
+        d.divers[1] = Diver { here: true, down: true, air: 0.0, body: d.divers[0].body }
+        if way == 1 { for l in mut d.haul { if l.thing is .Find { item: .WhaleBone } { l.lot = .Bagged { by: 1 } } } }
+        if way == 2 { d.log.take([Find { item: .WhaleBone, by: ["you"], trip: 1 }], 0) }
+        while d.divers[1].down && took[way] < 300 {
+            d.divers[0].stroke = Stroke { act: true }
+            d.fight(reef, DT)
+            took[way] += 1
+        }
+    }
+    assert took[0] > 60 && took[1] * 2 <= took[0] + 2 && took[1] == took[2]
+}
+
+test "every clue below Seal Bend lies where a diver can swim to it" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = Dive.new(reef, Log.new())
+    let found: u64 = 0
+    for item in [Item.NitrateFarm, .WhaleBone, .NitrateDocks, .SignThole, .SignScarrowby, .SignVenmarrick] {
+        for l in d.haul { if l.thing is .Find { item: it } && it == item {
+            found += 1
+            assert l.at.y > -7.6 && l.at.y < -2.5 && !reef.boulders.any({ b => hyp2(b.at.x - l.at.x, b.at.z - l.at.z) < b.radius() })
+        } }
+    }
+    assert found == 6
+}

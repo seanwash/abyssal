@@ -91,6 +91,10 @@ fn thick_at(p: rules.Uv, y: f64) -> f64 {
     if (p.u - rules.TUNNEL_U).abs() < 4.0 && p.v > rules.DIKE[0] - 2.5 && p.v < rules.DIKE[1] + 2.0 { return 0.0 }
     // None roots in the highway's shade, nor in the gravel between its decks.
     if (p.u - rules.BRIDGE_U).abs() < DECKS_APART + DECK_HALF + 1.5 + 2.0 * rules.fbm(p.u * 0.3, p.v * 0.3, 2, 17) { return 0.0 }
+    // Too little light comes through the docks' silt.
+    if rules.hyp2((p.u - rules.DOCKS.u) / 31.0, (p.v - rules.DOCKS.v) / 21.0) < 1.0 { return 0.0 }
+    // Eelgrass needs salt, and the arm is nearly fresh.
+    if p.v < 46.0 && off_arm(p) < 9.0 { return 0.0 }
     let clump = rules.fbm(p.u * 0.16, p.v * 0.16, 3, 91)
     // Little light reaches the channel's bed, and Seal Bend is where it grows best.
     let bright = rules.smooth(-7.1, -5.4, y)
@@ -176,4 +180,4 @@ pub fn Meadow.draw(m: Meadow, globals: [f32], cam: Camera) needs { Gpu } {
 }
 
 /// Lays the surface over the otters' water, once all that is under it is drawn.
-pub fn Meadow.draw_surface(m: Meadow, globals: [f32], cam: Camera) needs { Gpu } { if m.tall is .Some(t) { t.lay_surface(globals, cam) } }
+pub fn Meadow.draw_surface(m: Meadow, globals: [f32], cam: Camera) needs { Gpu } { if m.tall is .Some(t) { t.lay_surface(globals, cam, v3(m.cove[28], 0.0, m.cove[29])) } }

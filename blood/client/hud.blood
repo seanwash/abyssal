@@ -355,7 +355,7 @@ fn caption(d: rules.Dive, me: u64, lessons: Lessons, near: Option<Near>, sounded
     if near is .Some(n) {
         let (latin, name) = (n.words.latin.clone(), n.words.name.clone())
         if d.beasts[n.beast].calm {
-            return Caption { kick: "CALM", title: latin, sub: name, act: n.words.calm.clone() }
+            return Caption { kick: "CALM", title: latin, sub: name, act: if d.beasts[n.beast].mind is .Otter(o) && o.way.is_some() { "She paddles on a little way, and looks back." } else { n.words.calm.clone() } }
         }
         let (act, alarm) = calm_act(d, me, n)
         return Caption { kick: "SICK ANIMAL", title: latin, sub: name, act, alarm }

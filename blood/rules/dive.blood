@@ -535,10 +535,17 @@ fn Dive.go_down(mut d: Dive, i: u64) -> bool {
     true
 }
 
+/// How many times as fast a party that has the whale's ear bone revives, in a bag or in the log.
+const WHALE_SPEED: f64 = 2.0
+pub fn Dive.has_whale_bone(d: Dive) -> bool {
+    d.log.done_with(.WhaleBone) || d.haul.any({ l => l.lot is .Bagged { .. } && l.thing is .Find { item: .WhaleBone } })
+}
+
 /// Does what each diver's key asks. Returns the find each is holding it on.
 fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
     let on: [Option<u64>; 2] = [.None, .None]
     let reviving: [bool; 2] = [false, false]
+    let whale: f64 = if d.has_whale_bone() { WHALE_SPEED } else { 1.0 }
     for i in 0u64..2 {
         let stroke = d.divers[i].stroke
         let pressed = d.divers[i].pressed()
@@ -580,7 +587,7 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
             .Share { who } => if stroke.act { d.share_air(who, i, dt) }
             .Buddy { who } => if stroke.act {
                 reviving[who] = true
-                d.divers[who].revive += dt / REVIVE_TIME * d.divers[i].revive_speed()
+                d.divers[who].revive += dt / REVIVE_TIME * d.divers[i].revive_speed() * whale
                 if d.divers[who].revive >= 1.0 {
                     d.divers[who].down = false
                     d.divers[who].revive = 0.0

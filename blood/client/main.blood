@@ -70,7 +70,8 @@ fn option(query: str, name: str) -> Option<str> {
 /// Opens the dive, given the plate's two fonts. `query` is the page address's: `quality` pins the
 /// share of the screen's rows that are drawn, which otherwise follows how fast frames come, and
 /// `at` starts you elsewhere on the chart, such as `at=40,5,-8`, in the zone `zone` names or in Cannery Row.
-/// `tide` sets how many seconds into its turn the tide is then.
+/// `tide` sets how many seconds into its turn the tide is then, `calm=1` has every animal there well already, and
+/// `quiet=1` every machine wrecked.
 /// `party` is the dive to share. Without it, or starting elsewhere, you dive alone. `chance` is any
 /// number, new each time, so that no two dives alone find the same gear. `dived` says this page was
 /// diving before it was reloaded, and `learned` is what this browser's diver has learned so far.
@@ -91,6 +92,8 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         for part in place.split(",") { n.push(std.num.parse_f64(part) ?? 0.0) }
         if n.len() == 3 { dive.divers[0].body.at = rules.uv(n[0], n[1]).at_height(n[2]) }
         dive.tide.began = -(std.num.parse_f64(option(asked, "tide") ?? "") ?? 0.0)
+        if option(asked, "calm").is_some() { dive.all_well() }
+        if option(asked, "quiet").is_some() { dive.all_wrecked() }
     }
     let start = dive.divers[0].body
     let drone = dive.drone
@@ -337,6 +340,8 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Gpu, Speaker, Wire } {
     }
     g.stage.estuary.sound(g.dive, g.me, dt)
     g.stage.traffic.sound(g.dive, g.me, dt)
+    g.stage.marsh.sound(g.dive, g.me, dt)
+    g.stage.harbor.sound(g.dive, g.me, dt)
     g.listen()
     g.pound(dt)
 }
@@ -643,7 +648,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let me = bodies[g.me]
     let at = to_v3(me.at)
     let area = rules.area_at(g.dive.place.areas, me.at.x, me.at.z)
-    g.mood.ease(Mood.of(g.dive.place.areas[area].water).tidal(g.dive.tide, clock), 1.0 - std.f32.exp(-1.5 * dt))
+    g.mood.ease(Mood.of(g.dive.place.areas[area].water).tidal(g.dive.tide, clock, g.dive.place.areas[area].water.steady), 1.0 - std.f32.exp(-1.5 * dt))
     // The camera leads the way the diver is going, and a bite knocks it.
     g.focus = g.focus.lerp(at.add(to_v3(me.vel).scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
     let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10 + g.dive.shudder(me.at).to_f32() * 0.09
@@ -696,6 +701,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         if b.mind is .Otter(o) && g.stage.creatures[i].form is .Otter(her) {
             g.cove.step(g.dive, b, o, her, [bodies[0], bodies[1]], g.heard(o.at, PUP_CARRIES), dt)
             if camera.sees(g.cove.pup.at, 1.0) { g.flesh.pup(g.cove, g.stage.creatures[i].health) }
+            g.flesh.wake(g.cove)
             g.stage.scenery.meadow.cove = g.cove.cells(g.dive, o, her)
         }
     }

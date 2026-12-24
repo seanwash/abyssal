@@ -55,9 +55,9 @@ fn slough_place() -> Place {
             area("The Tide Gate", "Through the old farm wall", uv(-26.0, 35.0), 4.6, 0x24402f, 0.94, 0.80, 0.26),
             area("Seal Bend", "Clear water over eelgrass", uv(-46.0, 58.0), 22.0, 0x3f8468, 0.86, 1.00, 1.1),
             area("Highway 1 Bridge", "Traffic overhead", uv(-112.0, 64.0), 14.0, 0x2a4a66, 0.92, 0.95, 0.76),
-            area("Old Salinas Arm", "A channel that drains the fields", uv(-136.0, 24.0), 28.0, 0x8a6a2c, 0.86, 0.85, 1.05),
+            area("Old Salinas Arm", "A channel that drains the fields", uv(-136.0, 24.0), 28.0, 0x6a4c22, 0.88, 0.95, 0.88).steadied(0.7),
             area("The Channel", "Open water below the bridge", uv(-140.0, 58.0), 10.0, 0x46684c, 0.91, 0.80, 0.9),
-            area("The Docks", "Silt, and hulls overhead", uv(-181.0, 62.0), 26.0, 0x4a4630, 0.96, 0.50, 0.50),
+            area("The Docks", "Silt, and hulls overhead", uv(-181.0, 62.0), 26.0, 0x4a4a2c, 0.96, 0.50, 0.50).steadied(0.85),
             area("The Harbor Mouth", "The bay’s own water coming in", uv(-223.0, 30.0), 22.0, 0x2f7480, 0.86, 1.10, 1.0),
         ]
         lines: [Station { name: "Kirby Park", at: KIRBY_LINE }, Station { name: "Seal Bend", at: SEAL_LINE }, Station { name: "Harbor Mouth", at: HARBOR_LINE }]
@@ -65,11 +65,18 @@ fn slough_place() -> Place {
         spots: [
             Spot { item: .NitrateKirby, at: uv(157.5, -1.6) },
             Spot { item: .OlympiaOyster, at: uv(-30.2, 28.6) },
+            Spot { item: .WhaleBone, at: WHALE },
+            Spot { item: .NitrateDocks, at: uv(-181.4, 74.0) },
+            Spot { item: .SignScarrowby, at: uv(-165.6, 62.6) },
+            Spot { item: .SignThole, at: uv(-185.0, 62.6) },
+            Spot { item: .SignVenmarrick, at: uv(-207.6, 53.6) },
+            Spot { item: .NitrateFarm, at: uv(-136.2, -3.0) },
         ]
-        // On the outside of each bend, over the flats, and at the foot of the Tide Gate's wall.
+        // On the outside of each bend, over the flats, at the foot of the Tide Gate's wall, and one or two by each stop below Seal Bend.
         tide: [
             uv(135.0, 13.5), uv(117.0, 10.5), uv(102.0, -9.5), uv(87.0, -12.0), uv(70.0, 6.0), uv(44.0, 8.0),
             uv(44.0, 28.0), uv(16.0, 34.0), uv(0.0, 20.0), uv(-21.6, 28.4), uv(-40.0, 62.0),
+            uv(-97.0, 70.5), uv(-134.4, 11.0), uv(-167.4, 74.6), uv(-189.4, 53.6),
         ]
         patrol: bridge_patrol()
         leash: 24.0

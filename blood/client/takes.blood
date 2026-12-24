@@ -194,6 +194,7 @@ fn Game.land_takes(mut g: Game, dt: f32) needs { Speaker } {
         let tag = tag_of(f.thing)
         let name = match f.thing { .Find { item } => item.facts().name.clone(), .Gear { .. } => tag.title.clone() }
         g.hud.tell(if mine { "In your bag: $name" } else { "Your buddy bagged: $name" }, tag.ink, match f.worth { .Plain => 3.0, .Fine => 4.0, .Grand => 6.0 })
+        if f.thing is .Find { item: .WhaleBone } { g.hud.tell("The whale’s ear bone. Buddies now bring each other back twice as fast.", tag.ink, 7.0) }
     }
     for f in mut g.takes.all { if f.landed.is_none() && f.done() { f.landed = .Some(0.0) } }
     g.takes.all.retain { f => (f.landed ?? 0.0) < BURSTS }
