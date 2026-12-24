@@ -1,0 +1,291 @@
+/// How the slough's small and wild animals are built and drawn. Each kind is one finely made body that goes
+/// to the graphics card once, and the card bends it: a frame sends only where each animal is and how it
+/// holds itself. Their coats are painted in the body's own space, so spots stay where they are as it
+/// swims, and the water hides them as it hides the reef. What they do is in wildlife.blood.
+namespace client
+
+/// What a body part wears, in the place of a tube's mottle.
+const BARE: f32 = 0.0
+const FUR: f32 = 1.0
+const SCALES: f32 = 2.0
+const SHELL: f32 = 3.0
+const EYE: f32 = 4.0
+
+/// How the card moves a body, by kind.
+const SWIMMER: f32 = 0.0
+const WALKER: f32 = 1.0
+const BURROWER: f32 = 2.0
+const WADER: f32 = 3.0
+
+/// One animal as it is drawn this frame. What `how` and `look` mean depends on its kind, as CRITTER_VS says.
+struct Stance { f: Frame, how: [f32; 4], look: [f32; 2] = [0.0, 0.0], size: f32 }
+
+/// Bodies of one kind, and where each of them is.
+struct Troop { mesh: u32, kind: f32, data: Vec<f32> = [], count: u32 = 0 }
+
+/// A swimmer's body runs from its nose at z 0.5 to its tail at -0.5. A limb's `part` is which one it is, and
+/// how far along it, 0 to 1.
+pub const CRITTER_VS: str = r#"
+layout(location = 0) in vec3 at; layout(location = 1) in vec3 normal; layout(location = 2) in vec3 paint;
+layout(location = 3) in vec3 part; layout(location = 4) in float wears;
+layout(location = 8) in vec3 where; layout(location = 9) in vec3 ahead; layout(location = 10) in vec3 up;
+layout(location = 11) in vec4 how; layout(location = 12) in vec4 look;
+out vec3 p, n, base, skin; flat out float coat, flash;
+void main() {
+  vec3 q = at, m = normal; float kind = look.z, limb = part.x, out_ = part.y, side = sign(limb);
+  if (kind < 0.5) {
+    // Its head turns on its neck: look.x aside and look.y up.
+    float neck = smoothstep(0.20, 0.38, q.z), a = look.x * neck, b = look.y * neck;
+    vec3 hinge = vec3(0.0, 0.0, 0.24), d = q - hinge;
+    d = vec3(d.x, cos(b) * d.y + sin(b) * d.z, cos(b) * d.z - sin(b) * d.y); m = vec3(m.x, cos(b) * m.y + sin(b) * m.z, cos(b) * m.z - sin(b) * m.y);
+    d = vec3(cos(a) * d.x + sin(a) * d.z, d.y, cos(a) * d.z - sin(a) * d.x); m = vec3(cos(a) * m.x + sin(a) * m.z, m.y, cos(a) * m.z - sin(a) * m.x);
+    q = hinge + d;
+    // Its fore flippers fan as it hangs in the water.
+    if (abs(limb) > 0.5) q.y += (sin(how.x * 0.6 + side) * 0.035 - 0.01) * out_;
+    // A stroke, how.y wide, runs down it and grows toward the tail. It curves into a turn, how.z, and arches, how.w.
+    float k = 0.5 - at.z, wave = how.x - k * 4.2, z = at.z;
+    q.x += how.y * k * k * sin(wave) + how.z * z * z; q.y += how.w * z * z;
+    float bend = how.y * (2.0 * k * sin(wave) - 4.2 * k * k * cos(wave)) - 2.0 * how.z * z;
+    m.z += bend * m.x - 2.0 * how.w * z * m.y;
+  } else if (kind < 1.5) {
+    // It steps by turns, how.x, as briskly as how.y. how.z is how low it crouches and how.w how high its claws are.
+    if (abs(limb) > 4.5) { q += vec3(side * 0.28, 0.62, -0.10) * how.w * out_; q.x -= side * (1.0 - how.w) * 0.10 * out_; }
+    else if (abs(limb) > 0.5) {
+      float s = how.x + abs(limb) * 1.9 + step(0.0, side) * 3.14159;
+      q.y += max(sin(s), 0.0) * 0.30 * out_ * how.y; q.x += cos(s) * 0.16 * out_ * how.y + side * how.z * 0.12 * out_;
+    }
+    q.y -= how.z * 0.10 * (1.0 - out_ * step(0.5, abs(limb)) * step(abs(limb), 4.5));
+  } else if (kind < 2.5) {
+    // It stands how.x of the way out of the mud, and leans with the water.
+    float h = q.y * how.x; q.xz *= mix(0.72, 1.0, how.x); q.y = h - (1.0 - how.x) * 0.25; q.xz += how.yz * h * h;
+  } else {
+    // Its legs walk, how.x and how.y, and it tips from the hips, how.z, to reach the mud with its bill.
+    if (abs(limb) > 0.5 && abs(limb) < 1.5) {
+      float s = how.x + step(0.0, side) * 3.14159; q.z += sin(s) * 0.12 * out_ * how.y; q.y += max(cos(s), 0.0) * 0.10 * out_ * how.y;
+    } else {
+      float t = how.z * (0.75 + 0.55 * out_); vec3 d = q - vec3(0.0, 0.50, 0.0);
+      q = vec3(0.0, 0.50, 0.0) + vec3(d.x, cos(t) * d.y - sin(t) * d.z, cos(t) * d.z + sin(t) * d.y); m = vec3(m.x, cos(t) * m.y - sin(t) * m.z, cos(t) * m.z + sin(t) * m.y);
+    }
+  }
+  vec3 left = cross(up, ahead);
+  p = where + (left * q.x + up * q.y + ahead * q.z) * look.w; n = left * m.x + up * m.y + ahead * m.z;
+  base = paint; coat = wears; flash = pow(max(sin(how.x * 0.17 + look.w * 400.0), 0.0), 5.0); skin = at * max(look.w, 0.16) + part.z + fract(look.w * 57.0) * 9.0;
+  gl_Position = project(p);
+}"#
+
+pub const CRITTER_FS: str = r#"
+in vec3 p, n, base, skin; flat in float coat, flash;
+void main() {
+  vec3 k = normalize(n), c = base; float gloss = 0.05;
+  if (coat > 0.5 && coat < 1.5) {
+    // A harbor seal's coat: dark spots, many with a pale ring, over fur that lies in streaks.
+    float spot = noise(skin * 15.0) * 0.58 + noise(skin * 33.0) * 0.42, streak = noise(skin * vec3(44.0, 44.0, 9.0));
+    float dark = smoothstep(0.52, 0.70, spot), ring = smoothstep(0.38, 0.54, spot) - dark;
+    c *= 0.72 + 0.56 * streak; c = mix(c, c * 1.55 + 0.012, ring * 0.55); c = mix(c, c * 0.30, dark * 0.80); gloss = 0.14;
+  } else if (coat > 1.5 && coat < 2.5) {
+    c *= 0.70 + 0.60 * noise(skin * vec3(70.0, 120.0, 90.0)); gloss = 0.40;
+  } else if (coat > 2.5 && coat < 3.5) {
+    c *= mix(0.40, 1.55, noise(skin * 31.0) * 0.6 + noise(skin * 74.0) * 0.4); gloss = 0.12;
+  } else if (coat > 3.5) gloss = 0.60;
+  vec3 lit = light(p, k, c, 0.0, gloss), day = daylight(p.y);
+  float rim = pow(1.0 - abs(dot(k, BACK)), 3.0);
+  lit += c * day * vec3(0.30, 0.52, 0.44) * rim * 0.55;
+  // Scales throw the sky back as a fish rolls, and a wet eye holds a spark of it.
+  float clear = 1.0;
+  if (coat > 1.5 && coat < 2.5) {
+    lit = lit * 1.35 + c * day * vec3(0.62, 0.80, 0.70) * pow(max(dot(k, normalize(BACK + vec3(0.0, 0.5, 0.0))), 0.0), 2.0) * (0.45 + 2.4 * flash);
+    // So small a thing would be lost in the first metres of murk, where an eye still picks it out by its moving.
+    clear = 0.62;
+  }
+  if (coat > 3.5) lit += day * vec3(0.55, 0.65, 0.60) * pow(max(dot(k, normalize(BACK + vec3(-0.2, 0.9, 0.1))), 0.0), 36.0);
+  float hid = thick(p) * clear;
+  color = vec4(mix(lit, veil(p), hid), 1.0 - hid);
+}"#
+
+/// Adds one of these bodies where it is now.
+fn Troop.add(mut t: Troop, s: Stance) {
+    for v in [s.f.at, s.f.ahead, s.f.up] { for x in [v.x, v.y, v.z] { t.data.push(x) } }
+    for x in s.how { t.data.push(x) }
+    for x in [s.look[0], s.look[1], t.kind, s.size] { t.data.push(x) }
+    t.count += 1
+}
+
+fn Troop.clear(mut t: Troop) {
+    t.data.clear()
+    t.count = 0
+}
+
+fn Troop.load(t: Troop) needs { Gpu } { if t.count > 0 { Gpu.instances(t.mesh, [3u8, 3, 3, 4, 4], t.data) } }
+fn Troop.draw(t: Troop) needs { Gpu } { if t.count > 0 { Gpu.draw(t.mesh, t.count) } }
+
+fn Troop.of(m: Mesh, kind: f32) -> Troop needs { Gpu } {
+    let mesh = Gpu.mesh([3u8, 3, 3, 3, 1])
+    let corner = m.corner_size()
+    let verts: Vec<f32> = []
+    for i in 0..m.count.to_u64() { for k in 0u64..13 { verts.push(m.verts[i * corner + k]) } }
+    Gpu.fill(mesh, verts, m.index)
+    Troop { mesh, kind }
+}
+
+/// How many floats each corner of a body built so far holds. CRITTER_VS reads only the first 13.
+fn Mesh.corner_size(m: Mesh) -> u64 { m.verts.len() / m.count.to_u64() }
+
+/// The frame bodies are built in.
+fn plain() -> Frame { Frame { at: math.Vec3.ZERO, side: v3(1.0, 0.0, 0.0), up: math.Vec3.Y, ahead: v3(0.0, 0.0, 1.0) } }
+
+fn hue(c: u32, wears: f32) -> Skin { Skin { color: rgb(c), glow: math.Vec3.ZERO, mottle: wears } }
+
+/// A smooth tube, `around` points round, that is limb `limb` from its first rib to its last.
+fn Mesh.limb(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin, limb: f32, around: u32) {
+    let all = rounded(ribs)
+    let first = m.verts.len()
+    m.sweep(all, up, skin, around)
+    let ring = (around + 1).to_u64()
+    let corner = m.corner_size()
+    for i in 0..all.len() * ring {
+        m.verts[first + i * corner + 9] = limb
+        m.verts[first + i * corner + 10] = (i / ring).to_f32() / (all.len() - 1).to_f32()
+    }
+}
+
+/// Repaints what was built since float `first`: `back` where it faces up, `belly` where it faces down.
+fn Mesh.countershade(mut m: Mesh, first: u64, back: u32, belly: u32) {
+    let (over, under) = (rgb(back), rgb(belly))
+    let at = first
+    while at < m.verts.len() {
+        let c = under.lerp(over, rise(-0.65, 0.35, m.verts[at + 4]))
+        m.verts[at + 6] = c.x
+        m.verts[at + 7] = c.y
+        m.verts[at + 8] = c.z
+        at += m.corner_size()
+    }
+}
+
+/// A round bead, such as an eye.
+fn Mesh.bead(mut m: Mesh, at: math.Vec3, size: math.Vec3, skin: Skin) {
+    let ribs: Vec<Rib> = []
+    for i in 0..=8 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() / 8.0 * 3.1415927)
+        ribs.push(rib(at.add(v3(0.0, 0.0, -c * size.z)), s * size.x, s * size.y))
+    }
+    m.sweep(ribs, math.Vec3.Y, skin, 12)
+}
+
+/// A harbor seal: a round dog's head on hardly any neck, a barrel of a body and flippers too small for it.
+fn seal_body() -> Mesh {
+    let m = Mesh.new()
+    let up = math.Vec3.Y
+    let fur = hue(0x6a6c68, FUR)
+    let body: Vec<Rib> = []
+    for (z, y, wide, tall) in [
+        (0.500f32, -0.006f32, 0.004f32, 0.004f32), (0.494, -0.005, 0.021, 0.018), (0.478, -0.003, 0.037, 0.031), (0.455, 0.002, 0.047, 0.042), (0.430, 0.008, 0.060, 0.058), (0.395, 0.011, 0.073, 0.071),
+        (0.350, 0.008, 0.077, 0.074), (0.300, 0.002, 0.082, 0.080), (0.235, -0.002, 0.108, 0.104), (0.150, -0.004, 0.138, 0.130), (0.050, -0.005, 0.156, 0.146), (-0.060, -0.004, 0.152, 0.141),
+        (-0.170, -0.001, 0.126, 0.117), (-0.270, 0.002, 0.088, 0.083), (-0.350, 0.004, 0.054, 0.053), (-0.405, 0.005, 0.034, 0.036), (-0.430, 0.005, 0.012, 0.014),
+    ] { body.push(rib(v3(0.0, y, z), wide, tall)) }
+    let first = m.verts.len()
+    m.limb(body, up, fur, 0.0, 30)
+    m.countershade(first, 0x63685f, 0xc9c0a8)
+    for x in [-1.0f32, 1.0] {
+        // Whisker pads, pale and soft, with the nose set between them.
+        m.bead(v3(x * 0.017, -0.012, 0.476), v3(0.023, 0.017, 0.023), hue(0x9a9484, BARE))
+        m.bead(v3(x * 0.047, 0.034, 0.436), v3(0.0205, 0.0220, 0.0190), hue(0x0a0908, EYE))
+        // Short fore flippers with a blunt, clawed edge.
+        let fore: Vec<Rib> = []
+        for (k, wide, thick) in [(0.0f32, 0.026f32, 0.016f32), (0.3, 0.036, 0.012), (0.65, 0.037, 0.008), (0.92, 0.024, 0.005), (1.0, 0.006, 0.002)] { fore.push(rib(v3(x * (0.110 + 0.085 * k), -0.066 - 0.050 * k, 0.190 - 0.075 * k), wide, thick)) }
+        m.limb(fore, v3(x * 0.45, 0.9, 0.0), hue(0x55564f, FUR), x, 12)
+        // Its hind flippers press sole to sole and sweep from side to side.
+        let hind: Vec<Rib> = []
+        for (k, wide, tall) in [(0.0f32, 0.014f32, 0.022f32), (0.3, 0.010, 0.040), (0.7, 0.007, 0.062), (0.95, 0.004, 0.058), (1.0, 0.002, 0.030)] { hind.push(rib(v3(x * (0.014 + 0.016 * k), 0.004, -0.385 - 0.125 * k), wide, tall)) }
+        m.limb(hind, up, hue(0x4a4b46, FUR), 0.0, 12)
+    }
+    m.bead(v3(0.0, 0.003, 0.4935), v3(0.0125, 0.0085, 0.0085), hue(0x15120f, EYE))
+    m
+}
+
+/// A small fish from ribs of (z, wide, tall), with a forked tail and a fin along its back.
+fn small_fish(shape: [(f32, f32, f32)], back: u32, belly: u32, fork: f32, fin: f32) -> Mesh {
+    let m = Mesh.new()
+    let up = math.Vec3.Y
+    let ribs: Vec<Rib> = []
+    for (z, wide, tall) in shape { ribs.push(rib(v3(0.0, 0.0, z), wide, tall)) }
+    let first = m.verts.len()
+    m.limb(ribs, up, hue(back, SCALES), 0.0, 12)
+    m.countershade(first, back, belly)
+    let web = hue(back, BARE)
+    for y in [-1.0f32, 1.0] { m.sweep([rib(v3(0.0, y * 0.010, -0.36), 0.006, 0.014), rib(v3(0.0, y * fork * 0.55, -0.43), 0.004, fork * 0.30), rib(v3(0.0, y * fork, -0.50), 0.001, 0.010)], up, web, 6) }
+    let top = shape[shape.len() / 2].2
+    m.sweep([rib(v3(0.0, top * 0.9, 0.06), 0.003, 0.004), rib(v3(0.0, top + fin * 0.35, -0.02), 0.003, fin * 0.50), rib(v3(0.0, top * 0.75 + fin * 0.20, -0.16), 0.001, fin * 0.30)], up, web, 6)
+    m.sweep([rib(v3(0.0, -top * 0.8, -0.04), 0.003, 0.004), rib(v3(0.0, -top - fin * 0.15, -0.12), 0.003, fin * 0.35), rib(v3(0.0, -top * 0.5, -0.22), 0.001, fin * 0.12)], up, web, 6)
+    for x in [-1.0f32, 1.0] { m.bead(v3(x * shape[2].1 * 0.86, shape[2].2 * 0.18, 0.405), v3(0.011, 0.024, 0.024), hue(0x0c0d0c, EYE)) }
+    m
+}
+
+/// Topsmelt: slim and silver, green along the back.
+fn topsmelt_body() -> Mesh { small_fish([(0.500f32, 0.004f32, 0.006f32), (0.470, 0.022, 0.030), (0.410, 0.034, 0.050), (0.280, 0.044, 0.070), (0.080, 0.048, 0.080), (-0.120, 0.038, 0.062), (-0.290, 0.020, 0.034), (-0.385, 0.010, 0.022)], 0x6e8c74, 0xe6eee0, 0.095, 0.050) }
+/// Shiner perch: as deep as a coin, dusky gold.
+fn perch_body() -> Mesh { small_fish([(0.500f32, 0.006f32, 0.010f32), (0.465, 0.030, 0.055), (0.400, 0.048, 0.105), (0.260, 0.062, 0.168), (0.060, 0.062, 0.190), (-0.130, 0.044, 0.140), (-0.290, 0.022, 0.060), (-0.385, 0.012, 0.036)], 0x8c8a4a, 0xe0d8a6, 0.120, 0.110) }
+
+/// A rock crab, its shell one across: broad and scalloped, with heavy black-tipped claws folded before it.
+fn crab_body() -> Mesh {
+    let m = Mesh.new()
+    let up = math.Vec3.Y
+    let first = m.verts.len()
+    let shell: Vec<Rib> = []
+    for (x, z, long, tall) in [(-0.50f32, 0.03f32, 0.03f32, 0.02f32), (-0.44, 0.03, 0.16, 0.075), (-0.28, 0.02, 0.28, 0.125), (0.0, 0.0, 0.34, 0.150), (0.28, 0.02, 0.28, 0.125), (0.44, 0.03, 0.16, 0.075), (0.50, 0.03, 0.03, 0.02)] { shell.push(rib(v3(x, 0.28, z), long, tall)) }
+    m.limb(shell, up, hue(0x7a3522, SHELL), 0.0, 20)
+    m.countershade(first, 0xa8482a, 0xc89a6a)
+    let shin = hue(0xa0502e, SHELL)
+    for side in [-1.0f32, 1.0] {
+        for k in 0..4 {
+            let i = k.to_f32()
+            let (z, out) = (0.12 - i * 0.13, 1.0 - (i - 1.2).abs() * 0.12)
+            m.limb([rib(v3(side * 0.34, 0.26, z), 0.045, 0.045), rib(v3(side * (0.34 + 0.28 * out), 0.44, z * 1.5), 0.042, 0.050), rib(v3(side * (0.34 + 0.50 * out), 0.26, z * 2.0 - 0.02), 0.028, 0.034), rib(v3(side * (0.34 + 0.62 * out), 0.0, z * 2.3 - 0.04), 0.006, 0.006)], up, shin, side * (i + 1.0), 8)
+        }
+        let claw = hue(0xb8502c, SHELL)
+        m.limb([rib(v3(side * 0.32, 0.24, 0.22), 0.050, 0.050), rib(v3(side * 0.46, 0.27, 0.38), 0.070, 0.075), rib(v3(side * 0.36, 0.25, 0.52), 0.095, 0.105), rib(v3(side * 0.20, 0.23, 0.58), 0.070, 0.075), rib(v3(side * 0.09, 0.22, 0.58), 0.020, 0.025)], up, claw, side * 5.0, 12)
+        m.limb([rib(v3(side * 0.20, 0.27, 0.585), 0.035, 0.030), rib(v3(side * 0.08, 0.27, 0.60), 0.028, 0.022), rib(v3(side * 0.03, 0.25, 0.60), 0.006, 0.006)], up, hue(0x1c1512, BARE), side * 5.0, 8)
+        m.bead(v3(side * 0.09, 0.34, 0.345), v3(0.030, 0.036, 0.030), hue(0x0c0a08, EYE))
+    }
+    m
+}
+
+/// The end of a gaper clam's siphon: two leathery pipes grown together, one across and one up.
+fn siphon_body() -> Mesh {
+    let m = Mesh.new()
+    let up = v3(0.0, 0.0, 1.0)
+    for (x, r) in [(-0.17f32, 0.23f32), (0.19, 0.18)] {
+        m.limb([rib(v3(x * 0.6, -0.30, 0.0), r * 1.15, r * 1.15), rib(v3(x * 0.8, 0.30, 0.0), r * 1.05, r * 1.10), rib(v3(x, 0.78, 0.0), r * 1.10, r * 1.15), rib(v3(x * 1.05, 0.95, 0.0), r * 1.18, r * 1.22), rib(v3(x * 1.05, 1.0, 0.0), r * 0.90, r * 0.95)], up, hue(0x6e5238, SHELL), 0.0, 14)
+        // Its rim is orange, and it is dark inside.
+        m.limb([rib(v3(x * 1.05, 0.985, 0.0), r * 0.98, r * 1.02), rib(v3(x * 1.05, 1.02, 0.0), r * 0.80, r * 0.84), rib(v3(x * 1.05, 1.0, 0.0), r * 0.60, r * 0.64)], up, hue(0xb8703a, SHELL), 0.0, 14)
+        m.limb([rib(v3(x * 1.05, 0.995, 0.0), r * 0.62, r * 0.66), rib(v3(x * 1.05, 1.0, 0.0), 0.0, 0.0)], up, hue(0x0c0907, BARE), 0.0, 14)
+    }
+    m
+}
+
+/// A marbled godwit in metres, standing in the shallows: from under water, mostly legs and a long bill.
+fn wader_body() -> Mesh {
+    let m = Mesh.new()
+    let first = m.verts.len()
+    let across = v3(1.0, 0.0, 0.0)
+    let trunk: Vec<Rib> = []
+    for (z, y, wide, tall) in [(-0.27f32, 0.60f32, 0.010f32, 0.010f32), (-0.19, 0.585, 0.045, 0.030), (-0.07, 0.57, 0.082, 0.078), (0.05, 0.575, 0.088, 0.092), (0.13, 0.63, 0.052, 0.056), (0.17, 0.71, 0.032, 0.034), (0.205, 0.775, 0.037, 0.036), (0.245, 0.782, 0.026, 0.026), (0.275, 0.775, 0.008, 0.008)] { trunk.push(rib(v3(0.0, y, z), tall, wide)) }
+    m.limb(trunk, across, hue(0x8a6440, SHELL), 0.0, 14)
+    m.countershade(first, 0x7a5636, 0xc09a6c)
+    let face = m.verts.len()
+    m.sweep([rib(v3(0.0, 0.776, 0.262), 0.0085, 0.0085), rib(v3(0.0, 0.765, 0.36), 0.006, 0.006), rib(v3(0.0, 0.772, 0.485), 0.003, 0.003)], across, hue(0xa8705c, BARE), 8)
+    for x in [-1.0f32, 1.0] { m.bead(v3(x * 0.031, 0.788, 0.212), v3(0.006, 0.008, 0.008), hue(0x0a0808, EYE)) }
+    // Its bill and eyes go with the end of its neck.
+    let at = face
+    while at < m.verts.len() {
+        m.verts[at + 10] = 1.0
+        at += m.corner_size()
+    }
+    for x in [-1.0f32, 1.0] {
+        m.limb([rib(v3(x * 0.040, 0.52, 0.0), 0.014, 0.014), rib(v3(x * 0.042, 0.29, -0.020), 0.0105, 0.0105), rib(v3(x * 0.045, 0.03, 0.0), 0.0075, 0.0075), rib(v3(x * 0.045, 0.0, 0.015), 0.010, 0.006)], across, hue(0x3a4244, BARE), x, 8)
+        for toe in [-0.55f32, 0.0, 0.55] {
+            let (s, c) = std.f32.sin_cos(toe)
+            m.limb([rib(v3(x * 0.045, 0.008, 0.0), 0.006, 0.005), rib(v3(x * 0.045 + s * 0.075, 0.004, c * 0.075), 0.003, 0.003)], math.Vec3.Y, hue(0x3a4244, BARE), x, 6)
+        }
+    }
+    m
+}
