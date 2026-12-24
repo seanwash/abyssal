@@ -11,7 +11,7 @@ const YOUNG: f32 = 0.76
 pub const OTTER_FUR: f32 = 6.0
 
 /// Fur is drawn as this many skins, one over another, each with fewer hairs in it than the last.
-const COATS: u32 = 6
+const COATS: u32 = 4
 /// How far up the hair a skin is, as a share of what `Skin.stuff` holds over `OTTER_FUR`.
 const TIPS: f32 = 0.4
 
@@ -126,6 +126,9 @@ pub fn Mesh.otter(mut m: Mesh, f: Frame, l: Lie, glow: math.Vec3, ache: math.Vec
     m.tuft(h, l.on(0.0, 0.018, 0.0), l.on(0.122, 0.112, 0.118), face, hair * mix(0.9, 0.55, l.fluff))
     // Broad whiskered cheeks round a dark triangle of nose.
     for x in [-1.0f32, 1.0] { m.tuft(h, l.on(x * 0.040, -0.030, 0.092), l.on(0.052, 0.043, 0.050), Skin { color: pale.scale(1.12), mottle: 0.0, ..face }, hair * 0.25) }
+    // These are a few dots across, so they are drawn with fewer corners.
+    let near = m.near
+    m.near = false
     // What shows through the fur stands clear of it.
     let clear = v3(0.0, 0.0, hair * 0.30 * l.fluff)
     m.lump(h, l.on(0.0, 0.008, 0.134).add(clear), l.on(0.034, 0.024, 0.020), Skin { color: rgb(0x0c0807), glow: math.Vec3.ZERO })
@@ -142,6 +145,7 @@ pub fn Mesh.otter(mut m: Mesh, f: Frame, l: Lie, glow: math.Vec3, ache: math.Vec
             m.tube([rib(from, 0.0030 * s, 0.0030 * s), rib(h.out(l.on(x * 0.115, -0.045 + k * 0.026, 0.124)), 0.0024 * s, 0.0024 * s), rib(h.out(l.on(x * 0.160, -0.075 + k * 0.034, 0.112)), 0.0010 * s, 0.0010 * s)], h.up, Skin { color: rgb(0xd8ccb4), glow: rgb(0xd8ccb4).scale(0.10) })
         }
     }
+    m.near = near
 
     // Forepaws: folded on its chest, held out, or round what lies there. They shake, she cannot help it.
     for x in [-1.0f32, 1.0] {
