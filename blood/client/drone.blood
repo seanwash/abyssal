@@ -9,6 +9,9 @@ const VOLTS: math.Vec3 = math.Vec3 { x: 0.55, y: 1.7, z: 2.6 }
 const EMBER: math.Vec3 = math.Vec3 { x: 2.6, y: 1.25, z: 0.35 }
 /// Metres its sounds carry.
 const HUMS: f64 = 16.0
+/// A shot, both divers' hits and the discharge can all land in the same frame.
+const HULL_GAIN: f32 = 0.65
+const SHOCK_GAIN: f32 = 0.30
 /// Seconds a shock is seen.
 const SHOCK_TIME: f32 = 0.42
 /// Seconds its works burn as it is wrecked.
@@ -297,7 +300,7 @@ fn Game.blow(mut g: Game, by: u64) -> (math.Vec3, f32) needs { Speaker } {
     let at = g.on_drone(by)
     let loud: f32 = if by == g.me { 1.0 } else { 0.5 }
     g.poses[by].glow = 1.0
-    if g.dive.divers[by].carries(.Harpoon) { g.gadgets.fire(by, at, loud) }
+    if g.dive.divers[by].carries(.Harpoon) { g.gadgets.fire(by, at, loud * 0.5) }
     (at, loud)
 }
 
@@ -306,7 +309,7 @@ fn Game.hear_drone(mut g: Game, e: rules.Event) needs { Speaker } {
     match e {
         .Struck { by } => {
             let (at, loud) = g.blow(by)
-            Speaker.play(g.machine.clang, loud, 1.0, 0.0)
+            Speaker.play(g.machine.clang, loud * HULL_GAIN, 1.0, 0.0)
             g.machine.hit = 1.0
             g.machine.scatter(at, 16, 4.0, EMBER)
         }
@@ -318,8 +321,8 @@ fn Game.hear_drone(mut g: Game, e: rules.Event) needs { Speaker } {
         }
         .Cracked { by } => {
             let (at, loud) = g.blow(by)
-            Speaker.play(g.machine.clang, loud, 0.8, 0.0)
-            Speaker.play(g.machine.give, 1.0, 1.0, 0.0)
+            Speaker.play(g.machine.clang, loud * HULL_GAIN, 0.8, 0.0)
+            Speaker.play(g.machine.give, HULL_GAIN, 1.0, 0.0)
             g.machine.hit = 1.6
             g.machine.scatter(at, 40, 6.0, EMBER)
             g.bubbles.burst(at)
@@ -327,8 +330,8 @@ fn Game.hear_drone(mut g: Game, e: rules.Event) needs { Speaker } {
         }
         .Wrecked { by } => {
             let (at, loud) = g.blow(by)
-            Speaker.play(g.machine.clang, loud, 0.7, 0.0)
-            Speaker.play(g.machine.die, 1.0, 1.0, 0.0)
+            Speaker.play(g.machine.clang, loud * HULL_GAIN, 0.7, 0.0)
+            Speaker.play(g.machine.die, HULL_GAIN, 1.0, 0.0)
             g.machine.hit = 2.2
             g.machine.wreck = 0.0
             g.machine.scatter(to_v3(g.dive.drone.body.at), 80, 8.0, EMBER)
@@ -337,7 +340,7 @@ fn Game.hear_drone(mut g: Game, e: rules.Event) needs { Speaker } {
         }
         .Shocked => {
             let (loud, side) = g.heard(g.dive.drone.body.at, HUMS)
-            Speaker.play(g.machine.crack, loud, 1.0, side)
+            Speaker.play(g.machine.crack, loud * SHOCK_GAIN, 1.0, side)
             g.machine.since = 0.0
             g.machine.burst = to_v3(g.dive.drone.body.at)
         }

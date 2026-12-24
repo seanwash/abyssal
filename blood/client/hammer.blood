@@ -166,7 +166,7 @@ fn Game.hear_hammer(mut g: Game, e: rules.Event) needs { Speaker } {
             let m = g.dive.hammers[hammer]
             let (loud, side) = g.heard(m.foot, POUNDS)
             if g.dive.divers[g.me].aboard { loud = 0.0 }
-            Speaker.play(g.hammers.thud, loud, 1.0, side)
+            Speaker.play(g.hammers.thud, loud * 0.6, 1.0, side)
             if m.gone() > 0 { Speaker.play(g.hammers.jangle, loud * loud, 1.06 - m.gone().to_f32() * 0.07, side) }
             g.hammers.all[hammer].since = 0.0
             g.hammers.all[hammer].jar = 1.0

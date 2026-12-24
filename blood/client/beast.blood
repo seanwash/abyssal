@@ -97,7 +97,7 @@ pub fn Creature.step(mut c: Creature, b: rules.Beast, at: math.Vec3, reef: rules
 
 /// Sounds its singing and its wind-up as each begins.
 pub fn Creature.sing(mut c: Creature, b: rules.Beast, loud: f32, side: f32) needs { Speaker } {
-    let notes = b.notes()
+    let notes = b.sounding_notes()
     let now: Option<u64> = match b.song.pulse(notes) {
         .Some(p) => .Some(p.0)
         .None => .None

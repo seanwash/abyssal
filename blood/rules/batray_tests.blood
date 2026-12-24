@@ -53,6 +53,22 @@ fn Dive.sing_with(mut d: Dive, reef: Reef, most: f64, wrong: bool) -> Sung {
     s
 }
 
+test "the bat ray finishes each reply on the note the diver played while accepting the next phrase" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = on_flats(reef, .Harpoon, 0.0, 1)
+    for phrase in 0..PHRASES {
+        let r = Ray { phrase, echoes: true }
+        d.beasts[0].mind = .Ray(r)
+        d.beasts[0].song = Song { listening: LISTENS + 0.23 }
+        d.step_alone(reef, 0, Stroke {})
+        let b = d.beasts[0]
+        assert d.ray().phrase == (phrase + 1) % PHRASES
+        let notes = b.sounding_notes()
+        assert b.song.pulse(notes) is .Some((i, _)) && i == 2
+        assert notes[2].pitch == batray_phrase(phrase)[2].pitch
+    }
+}
+
 test "the bat ray comes to a diver who keeps still in any pit, whatever the tide does, and six phrases calm her with any kit" {
     let reef = Zone.ElkhornSlough.reef()
     for kit in Kit.values() {

@@ -26,12 +26,12 @@ const BAY: u32 = 0x3a9080
     next_shrimp: f32
     next_knock: f32
     next_cry: f32
-    /// How far open the flap was a moment ago.
+    /// How far open the flap was a moment ago, or -1 before the first frame.
     flap: f64
 }
 
 fn Estuary.open(zone: rules.Zone) -> Estuary needs { Speaker } {
-    let e = Estuary { here: false, rush: 0, shrimp: 0, groan: 0, slam: 0, knock: 0, cry: 0, next_rush: 0.0, next_shrimp: 0.0, next_knock: 0.0, next_cry: 6.0, flap: 0.0 }
+    let e = Estuary { here: false, rush: 0, shrimp: 0, groan: 0, slam: 0, knock: 0, cry: 0, next_rush: 0.0, next_shrimp: 0.0, next_knock: 0.0, next_cry: 6.0, flap: -1.0 }
     if zone != rules.Zone.ElkhornSlough { return e }
     let rush = Tape.new(RUSH_LASTS.to_f64())
     rush.hiss(0.0, RUSH_LASTS.to_f64(), 0.006, 0.055, 2.4, 1.0)
@@ -117,7 +117,7 @@ fn Estuary.sound(mut e: Estuary, d: rules.Dive, me: u64, dt: f32) needs { Speake
     let loud = std.f64.clamp(1.15 - to.length() / GATE_CARRIES, 0.0, 1.0).to_f32()
     let side = std.f64.clamp((to.x - to.z) * 0.09, -0.8, 0.8).to_f32()
     if loud > 0.02 {
-        if was < 0.05 && flap >= 0.05 { Speaker.play(e.groan, loud, 1.0, side) }
+        if was >= 0.0 && was < 0.05 && flap >= 0.05 { Speaker.play(e.groan, loud, 1.0, side) }
         if was > 0.1 && flap <= 0.1 { Speaker.play(e.slam, loud, 1.0, side) }
         if flap < 0.05 && e.next_knock <= 0.0 {
             Speaker.play(e.knock, loud * 0.6, 1.0, side)

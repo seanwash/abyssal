@@ -45,6 +45,15 @@ pub fn Beast.notes(b: Beast) -> Vec<Note> {
     }
 }
 
+/// The ray accepts the next phrase a quarter second before her reply ends.
+/// Her last note belongs to the phrase she is singing back.
+pub fn Beast.sounding_notes(b: Beast) -> Vec<Note> {
+    if b.mind is .Ray(r) && b.song.listening > LISTENS && !r.echoes {
+        return batray_phrase((r.phrase + PHRASES - 1) % PHRASES)
+    }
+    b.notes()
+}
+
 /// Its kind's name in a party's log, which keeps whose songs each diver knows.
 pub fn Beast.kind(b: Beast) -> str {
     match b.mind {

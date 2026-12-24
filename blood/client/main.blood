@@ -426,15 +426,18 @@ fn Game.heard(g: Game, at: rules.P3, far: f64) -> (f32, f32) {
 
 /// Sounds what the animals are doing, each as loud as it is near.
 fn Game.listen(mut g: Game) needs { Speaker } {
+    let aboard = g.dive.divers[g.me].aboard
     for i in 0..g.stage.creatures.len() {
         let b = g.dive.beasts[i]
         let (loud, side) = g.heard(b.body.at, g.stage.creatures[i].voice.carries)
+        if aboard { loud = 0.0 }
         g.stage.creatures[i].sing(b, loud, side)
         g.stage.creatures[i].wingbeat(loud, side)
         if g.stage.creatures[i].came_out(b) { g.hud.tell(words_of(b).found, ALARM, 4.0) }
     }
     if !g.dive.drone.here { return }
     let (loud, side) = g.heard(g.dive.drone.body.at, HUMS)
+    if aboard { loud = 0.0 }
     if g.machine.sing(g.dive.drone, loud, side) { g.hud.tell(if g.dive.drone.prey == .Some(g.me) { "A machine has seen you." } else { "A machine has seen your buddy." }, ALARM, 2.5) }
 }
 
@@ -444,12 +447,14 @@ fn Game.brief(mut g: Game) { if g.lessons.knows(.Sing) { g.hud.brief(g.dive.dive
 /// Turns what happened in the last step into words and effects.
 fn Game.hear(mut g: Game) needs { Speaker } {
     let lost = false
+    // A shock plays the discharge and up to two simultaneous impacts.
+    let impact: f32 = if g.dive.events.any({ e => e is .Shocked }) { SHOCK_GAIN } else { 1.0 }
     for i in 0..g.dive.events.len() {
         let e = g.dive.events[i]
         match e {
             .Bite { who } => {
                 g.bubbles.burst(to_v3(g.dive.divers[who].body.at))
-                Speaker.play(g.voices.bite, if who == g.me { 1.0 } else { 0.4 }, 1.0, 0.0)
+                Speaker.play(g.voices.bite, if who == g.me { impact } else { impact * 0.4 }, 1.0, 0.0)
                 if who == g.me { g.hurt = 1.0 }
             }
             .Played { beast, by, note, right } => if right {
