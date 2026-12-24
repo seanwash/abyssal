@@ -46,11 +46,66 @@ test "a seizure hears no notes and keeps the diver's place in the song" {
     d.answer(i, 0, .Short)
     assert d.beasts[i].song.answered == 1
     d.beasts[i].mind = .Sealion(.Seize { left: BOUT, flailed: false })
+    d.wait_beside(reef, 0.5)
     d.answer(i, 0, .Long)
     assert d.beasts[i].song.answered == 1
-    d.wait_beside(reef, BOUT + 0.1)
+    d.wait_beside(reef, BOUT - 0.4)
     d.answer(i, 0, .Long)
     assert d.beasts[i].song.answered == 2
+}
+
+test "a right note counts as a seizure begins, and a wrong one is lost on it" {
+    let reef = Reef.cannery_row()
+    for (beat, heard) in [(Beat.Short, 1u64), (Beat.Long, 0)] {
+        let d = evening(reef)
+        let i = d.sealion_at()
+        d.beasts[i].meter = 0.5
+        d.beasts[i].mind = .Sealion(.Seize { left: BOUT, flailed: false })
+        d.wait_beside(reef, 0.2)
+        let before = d.beasts[i].meter
+        d.answer(i, 0, beat)
+        assert d.beasts[i].song.answered == heard
+        assert d.beasts[i].meter >= before
+    }
+}
+
+test "one tap too many before a hold costs nothing, a second does, and a late one does" {
+    let reef = Reef.cannery_row()
+    for (wait, costs) in [(0.2f64, [false, true]), (0.8, [true, true])] {
+        let d = evening(reef)
+        let i = d.sealion_at()
+        d.beasts[i].meter = 0.5
+        d.answer(i, 0, .Short)
+        d.wait_beside(reef, wait)
+        for cost in costs {
+            let before = d.beasts[i].meter
+            d.answer(i, 0, .Short)
+            assert (d.beasts[i].meter < before) == cost
+            assert d.beasts[i].song.answered == 1
+        }
+    }
+}
+
+/// The calm animal `i` loses as diver `by` holds where its song begins with a tap.
+fn Dive.cost_of_wrong(mut d: Dive, i: u64, by: u64) -> f64 {
+    d.beasts[i].meter = 0.5
+    d.answer(i, by, .Long)
+    0.5 - d.beasts[i].meter
+}
+
+test "wrong notes cost more once a diver keeps making them, until the animal sings again" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let i = d.sealion_at()
+    let odd = d.cost_of_wrong(i, 0)
+    assert odd > 0.0
+    for _more in 0..2 { assert d.cost_of_wrong(i, 0) == odd }
+    assert d.cost_of_wrong(i, 0) > odd * 2.0
+    // A buddy's slips are their own.
+    assert d.cost_of_wrong(i, 1) == odd
+    d.beasts[i].mind = .Sealion(.Rest { left: 60.0 })
+    d.wait_beside(reef, LISTENS + 0.1)
+    assert d.cost_of_wrong(i, 0) == odd
 }
 
 test "a seizure winds a diver right beside the sea lion once, and no one farther off" {
@@ -74,4 +129,26 @@ test "a finished song holds the sea lion's next seizure off" {
     for n in sealion_song() { d.answer(i, 0, n.beat) }
     d.wait_beside(reef, HELD_OFF - 0.1)
     assert !d.beasts[i].busy()
+}
+
+test "a finished song is sung back whole, and notes played over it neither count nor cost" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let i = d.sealion_at()
+    for n in sealion_song() { d.answer(i, 0, n.beat) }
+    let calm = d.beasts[i].meter
+    let sung: Vec<u64> = []
+    for _step in 0..((REPLIES - EARS) / DT).to_u64() - 1 {
+        d.wait_beside(reef, DT)
+        for by in 0u64..2 { for beat in [Beat.Short, Beat.Long] { d.answer(i, by, beat) } }
+        if d.beasts[i].song.pulse(sealion_song()) is .Some(p) { if sung.len() == 0 || sung[sung.len() - 1] != p.0 { sung.push(p.0) } }
+        assert d.beasts[i].song.answered == 0
+        assert d.beasts[i].meter == calm
+    }
+    assert sung.len() == sealion_song().len()
+    for n in 0..sung.len() { assert sung[n] == n }
+    // A diver who comes in on its last note is heard.
+    d.wait_beside(reef, DT * 3.0)
+    d.answer(i, 0, .Short)
+    assert d.beasts[i].song.answered == 1
 }

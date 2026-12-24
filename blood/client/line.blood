@@ -114,10 +114,10 @@ fn later(sent: [rules.Input], step: u32) -> Vec<rules.Input> {
 }
 
 /// Notes on their way to the server, which it has not judged yet.
-pub fn Line.notes(l: Line) -> u64 {
-    let n: u64 = 0
-    for i in l.sent { if i.stroke.beat != rules.Beat.Rest { n += 1 } }
-    n
+pub fn Line.notes(l: Line) -> Vec<rules.Beat> {
+    let all: Vec<rules.Beat> = []
+    for i in l.sent { if i.stroke.beat != rules.Beat.Rest { all.push(i.stroke.beat) } }
+    all
 }
 
 /// Takes in the server's report, just read into `d`: swims your unanswered steps again from where

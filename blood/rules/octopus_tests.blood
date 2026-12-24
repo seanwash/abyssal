@@ -250,7 +250,7 @@ test "once a diver misses a note its skin showed, the plate shows that note unti
     assert d.octo().unwritten()
 }
 
-test "a shudder is felt coming, no arm comes with it, and a note played in it is lost and never wrong" {
+test "a shudder is felt coming, no arm comes with it, and a note played well into it is lost and never wrong" {
     let reef = Reef.cannery_row()
     for kit in [Kit.Harpoon, Kit.Medic] {
         let d = roused(reef, .Some(kit), false)
@@ -265,12 +265,32 @@ test "a shudder is felt coming, no arm comes with it, and a note played in it is
         let shook: u64 = 0
         while d.octo().shaking() {
             shook += 1
-            d.stay_by(reef, 0, if shook % 8 == 1 { .Short } else { .Rest })
+            d.stay_by(reef, 0, if shook % 8 == 1 && d.beasts[OCTO].roused >= EARS + LATE { .Short } else { .Rest })
             for e in d.events { assert !(e is .Played { .. }) && !(e is .Turned { .. }) }
             assert shook < 90
         }
         assert d.beasts[OCTO].song.answered == 0
     }
+}
+
+test "it hears nothing from the moment it pours itself to its next seat" {
+    let reef = Reef.cannery_row()
+    let d = roused(reef, .None, false)
+    let steps: u64 = 0
+    while !d.octo().pouring() {
+        let b = d.beasts[OCTO]
+        d.stay_by(reef, 0, if steps % 12 != 0 || b.busy() { .Rest } else { b.notes()[b.song.answered].beat })
+        steps += 1
+        assert steps < 3000
+    }
+    let poured: u64 = 0
+    while d.octo().pouring() {
+        assert !d.beasts[OCTO].song.replying()
+        d.stay_by(reef, 0, if poured % 4 == 0 { .Short } else { .Rest })
+        poured += 1
+        assert d.beasts[OCTO].song.answered == 0
+    }
+    assert poured > 20
 }
 
 test "in the last verse it changes one note of its song, and never the first two" {

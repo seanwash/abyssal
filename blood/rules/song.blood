@@ -2,6 +2,8 @@
 /// pulses the tune through its body in short and long beats, and a diver near it gives the tune back
 /// by tapping and holding the action key: each press sounds the next note. Beats are judged by kind
 /// and order, never by the clock, and a lunge breaks in on a song without losing the diver's place.
+/// Fingers that run on by one note, or a moment into a lunge, are forgiven. When a song is finished the
+/// animal sings it back, quick and light, before the next can begin.
 namespace rules
 
 /// One note: tapped or held, and how many semitones it stands above the D below middle C's octave.
@@ -19,8 +21,25 @@ const REST: f64 = 1.4
 const SONG: f64 = 0.34
 const RIGHT: f64 = 0.03
 const WRONG: f64 = 0.03
+/// Slips a diver may make in a song at that cost or none, and what each wrong note after them costs.
+/// Letting the animal sing clears them, so only pressing on without listening is dear.
+const SLIPS: u64 = 3
+const FRAYS: f64 = 0.20
 /// Seconds after a note that the animal waits for the next before it sings again.
 const LISTENS: f64 = 2.2
+/// Seconds it takes to sing a finished song back, with the breath it draws first, and how long it
+/// then listens before it sings again.
+const REPLIES: f64 = 1.6
+const BREATH: f64 = 0.2
+const SETTLED: f64 = 1.6
+
+/// Seconds after a right note that one more like it, where the song wants the other kind, is let by:
+/// a finger that ran on, or a buddy on the same note.
+const RUNS_ON: f64 = 0.5
+/// Seconds into a wind-up that a right note still counts, since the diver played it before they saw,
+/// and how much longer for one still on its way to the server.
+const EARS: f64 = 0.25
+const LATE: f64 = 0.15
 
 /// Where an animal and its divers are in its song.
 @derive(Copy) pub struct Song {
@@ -28,10 +47,25 @@ const LISTENS: f64 = 2.2
     pub sung: f64 = 0.0
     /// Notes given back so far.
     pub answered: u64 = 0
-    /// Seconds it goes on listening.
+    /// Seconds it goes on listening. More than `LISTENS` is what it has left of singing back.
     pub listening: f64 = 0.0
     /// Who has played a note of it this time round.
     players: [bool; 2] = [false, false]
+    /// Whether a note has been let by, or was wrong, since the last right one.
+    let_by: bool = false
+    /// Each diver's notes that were wrong or let by since it last sang or was finished.
+    slips: [u64; 2] = [0, 0]
+}
+
+/// Counts one more wrong note by diver `by`. Returns the calm it costs.
+fn Song.slip(mut s: Song, by: u64) -> f64 {
+    s.slips[by] += 1
+    if s.slips[by] > SLIPS { FRAYS } else { WRONG }
+}
+
+/// Whether `beat` from diver `by`, which is not the note it wants, is only the last note once more.
+fn Song.runs_on(s: Song, notes: [Note], by: u64, beat: Beat) -> bool {
+    !s.let_by && s.slips[by] < SLIPS && s.answered > 0 && notes[s.answered - 1].beat == beat && s.listening > LISTENS - RUNS_ON
 }
 
 fn length(n: Note) -> f64 { if n.beat == Beat.Long { LONG } else { SHORT } }
@@ -39,9 +73,19 @@ fn length(n: Note) -> f64 { if n.beat == Beat.Long { LONG } else { SHORT } }
 /// The note it is singing now and how strongly, 0 to 1. It picks up from the diver's place, so
 /// hearing it always tells you what comes next.
 pub fn Song.pulse(s: Song, notes: [Note]) -> Option<(u64, f64)> {
-    if s.listening > 0.0 || s.sung < 0.0 { return .None }
-    let at = s.sung
-    for i in s.answered..notes.len() {
+    if s.listening > LISTENS {
+        let whole: f64 = 0.0
+        for n in notes { whole += length(n) + GAP }
+        return sounding(notes, 0, (LISTENS + REPLIES - BREATH - s.listening) * whole / (REPLIES - BREATH))
+    }
+    if s.listening > 0.0 || s.sung < 0.0 { .None } else { sounding(notes, s.answered, s.sung) }
+}
+
+/// The note sounding `after` seconds into singing `notes` from the one numbered `from`, and how strongly.
+fn sounding(notes: [Note], from: u64, after: f64) -> Option<(u64, f64)> {
+    if after < 0.0 { return .None }
+    let at = after
+    for i in from..notes.len() {
         let long = length(notes[i])
         if at < long { return .Some((i, std.f64.min(1.0, std.f64.min(at / 0.05, (long - at) / 0.10)))) }
         at -= long + GAP
@@ -50,15 +94,24 @@ pub fn Song.pulse(s: Song, notes: [Note]) -> Option<(u64, f64)> {
     .None
 }
 
-/// Carries the singing on by `dt`, round and round, unless it is listening. `quiet` holds it back.
+/// Whether it is singing a finished song back, too taken up with it to hear a note. As it ends, a
+/// diver who comes in early is heard.
+pub fn Song.replying(s: Song) -> bool { s.listening > LISTENS + EARS }
+
+/// Carries the singing on by `dt`, round and round, unless it is listening. `quiet` holds it back, and
+/// cuts short its singing back.
 fn Song.step(mut s: Song, notes: [Note], quiet: bool, dt: f64) {
+    if s.listening > LISTENS && (quiet || s.listening - dt <= LISTENS) { s.listening = SETTLED }
     if quiet {
         s.sung = -0.35
         return
     }
     if s.listening > 0.0 {
         s.listening -= dt
-        if s.listening <= 0.0 { s.sung = -0.1 }
+        if s.listening <= 0.0 {
+            s.sung = -0.1
+            s.slips = [0, 0]
+        }
         return
     }
     let round = REST

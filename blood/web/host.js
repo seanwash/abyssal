@@ -18,6 +18,8 @@ const ears = new AudioContext({ sinkId: { type: "none" } });
 const master = ears.createGain();
 master.connect(ears.destination);
 const sounds = [];
+/** The sound that lasts until it is let go. */
+let held;
 const programs = [];
 const meshes = [];
 const targets = [{ fb: null }];
@@ -252,6 +254,28 @@ const imports = {
     it.connect(level).connect(place).connect(master);
     it.start(0, from);
   },
+  /** Swells in and dies away softly, so that a tap is a touch of it and a hold is all of it. */
+  ear_hold(id, gain, rate) {
+    imports.ear_let_go();
+    if (ears.state !== "running") {
+      return;
+    }
+    const it = new AudioBufferSourceNode(ears, {
+      buffer: sounds[id].buffer,
+      loop: true,
+      playbackRate: rate,
+    });
+    const level = new GainNode(ears, { gain: 0 });
+    level.gain.setTargetAtTime(gain, ears.currentTime, 0.06);
+    it.connect(level).connect(master);
+    it.start();
+    held = { it, level };
+  },
+  ear_let_go() {
+    held?.level.gain.setTargetAtTime(0, ears.currentTime, 0.07);
+    held?.it.stop(ears.currentTime + 0.6);
+    held = undefined;
+  },
   wire_call(p, n, version) {
     const at = new URL(
       `dive/${text(p, n)}/${diver()}/${page}/${version}`,
@@ -370,7 +394,9 @@ const start = async () => {
     if (ears.state === "suspended") {
       ears.resume();
     }
-    if (wasm.abyssal_key(game, scratch, lend(e.code), down, e.repeat)) {
+    if (
+      wasm.abyssal_key(game, scratch, lend(e.code), down, e.repeat, e.timeStamp)
+    ) {
       e.preventDefault();
     }
   };

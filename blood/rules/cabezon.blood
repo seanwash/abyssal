@@ -128,7 +128,8 @@ fn Dive.stir(d: Dive, l: Beast, c: Cabezon, dt: f64) -> f64 {
     if stir == 0.0 { return -0.25 * dt }
     if l.song.answered > c.heard { return stir - SOOTHES }
     // A note just played that took the song no further was a wrong one, which costs nothing near a medic.
-    if !d.tended(l) && l.song.listening > LISTENS - dt * 1.5 && l.song.answered == c.heard { stir + JARS } else { stir }
+    let just = l.song.listening > LISTENS - dt * 1.5 && l.song.listening <= LISTENS
+    if !d.tended(l) && just && l.song.answered == c.heard { stir + JARS } else { stir }
 }
 
 /// Where diver `i` will be in `soon` seconds if they keep on as they are. One coming at him is met
