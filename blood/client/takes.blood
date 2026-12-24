@@ -1,0 +1,236 @@
+/// Picking things up, as you see and hear it: a find springs off the reef and flies to the hand that
+/// reached for it, and rings as it goes in the bag. Your own leaves the moment you press, before the
+/// server has answered. If your buddy had it first, it turns in the water and goes to them.
+namespace client
+
+/// How much is made of taking something.
+@derive(Copy, Eq) enum Worth { Plain, Fine, Grand }
+
+fn worth_of(t: rules.Thing) -> Worth {
+    match t {
+        .Find { item } => match item.facts().rank { .Specimen | .Sample => .Plain, .Fossil | .Evidence => if item.facts().pry { .Grand } else { .Fine } }
+        .Gear { piece } => match piece.tier() { .Tuned => .Plain, .Rare => .Fine, .Named => .Grand }
+    }
+}
+
+/// Seconds a thing hangs over where it lay, turning, before it flies, and how high it rises there.
+fn Worth.hangs(w: Worth) -> (f32, f32) { match w { .Plain => (0.05, 0.14), .Fine => (0.22, 0.40), .Grand => (0.55, 0.70) } }
+/// Seconds it then flies.
+fn Worth.flies(w: Worth) -> f32 { match w { .Plain => 0.19, .Fine => 0.26, .Grand => 0.34 } }
+
+/// Something on its way from the reef to diver `to`.
+struct Flight {
+    find: u64
+    thing: rules.Thing
+    worth: Worth
+    from: math.Vec3
+    to: u64
+    age: f32 = 0.0
+    /// Whether the dive has it in their bag. Until then your browser only expects it, since step `step`.
+    sure: bool
+    step: u32
+    /// Seconds since it reached them, once it has.
+    landed: Option<f32> = Option<f32>.None
+}
+
+/// Seconds its sparks fly from their hand then.
+const BURSTS: f32 = 0.24
+
+/// Steps the server may be past yours before a find it still has lying is not yours after all.
+const DOUBT: u32 = 4
+/// Seconds within which one find after another counts as a run, each a note higher than the last.
+const STREAK: f64 = 1.6
+const RUN_UP: [f64; 6] = [0.0, 2.0, 4.0, 7.0, 9.0, 12.0]
+
+pub struct Takes {
+    all: Vec<Flight>
+    /// How far each find was worked loose at the last frame.
+    worked: Vec<f64>
+    /// How many finds you have taken in a run, and seconds since the last.
+    streak: u64
+    since: f64
+}
+
+pub fn Takes.new() -> Takes { Takes { all: [], worked: [], streak: 0, since: 1.0e9 } }
+
+/// Forgets everything under way, as when the party goes to another zone.
+fn Takes.clear(mut t: Takes) {
+    t.all.clear()
+    t.worked.clear()
+}
+
+fn Flight.done(f: Flight) -> bool { f.sure && f.age >= f.worth.hangs().0 + f.worth.flies() }
+
+/// Where it is `age` seconds after it was taken, on its way to `hand`.
+fn Flight.at(f: Flight, age: f32, hand: math.Vec3) -> math.Vec3 {
+    let (hangs, high) = f.worth.hangs()
+    let rise = std.f32.clamp(age / hangs, 0.0, 1.0)
+    let over = f.from.add(v3(0.0, high * rise * (2.0 - rise), 0.0))
+    let k = std.f32.clamp((age - hangs) / f.worth.flies(), 0.0, 1.0)
+    // It gathers speed, and bows up a little on the way.
+    over.lerp(hand, k * k).add(v3(0.0, std.f32.sin(k * 3.1415927) * 0.22, 0.0))
+}
+
+/// Draws what is in flight, each with sparks of its own colour behind it. `hands` are the divers'.
+fn Mesh.flights(mut m: Mesh, t: Takes, hands: [math.Vec3; 2]) {
+    for f in t.all {
+        let ink = tag_of(f.thing).ink
+        let hand = hands[f.to]
+        let level = Frame.new(math.Vec3.ZERO, 0.0, 0.0, 0.0)
+        let shine = Skin { color: v3(ink.r, ink.g, ink.b), glow: v3(ink.r, ink.g, ink.b).scale(2.4) }
+        if f.landed is .Some(since) {
+            let k = since / BURSTS
+            let n = match f.worth { .Plain => 9u64, .Fine => 16, .Grand => 26 }
+            for i in 0..n {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 2.4)
+                let y = 1.0 - (i.to_f32() + 0.5) * 2.0 / n.to_f32()
+                let round = std.f32.sqrt(1.0 - y * y)
+                let out = (0.10 + k * (2.0 - k) * (if f.worth == Worth.Plain { 0.34 } else { 0.62 }))
+                let size = 0.036 * (1.0 - k)
+                m.lump(level, hand.add(v3(s * round, y, c * round).scale(out)), v3(size, size, size), shine)
+            }
+            continue
+        }
+        let frame = Frame.new(f.at(f.age, hand).add(v3(0.0, -0.08, 0.0)), f.find.to_f32() * 1.7 + f.age * 9.0, 0.0, f.age * 2.0)
+        match f.thing {
+            .Find { item } => m.look(item, frame, 1.3)
+            .Gear { piece } => m.gear(piece.slot, frame, 1.3)
+        }
+        let sparks = match f.worth { .Plain => 6u64, .Fine => 12, .Grand => 20 }
+        for i in 1..=sparks {
+            let ago = f.age - i.to_f32() * 0.014
+            if ago < 0.0 { break }
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 2.4 + f.age * 7.0)
+            let off = v3(s, std.f32.sin(i.to_f32() * 1.7), c).scale(0.03 + i.to_f32() * 0.008)
+            let size = 0.034 * (1.0 - i.to_f32() / (sparks + 1).to_f32())
+            m.lump(level, f.at(ago, hand).add(off), v3(size, size, size), shine)
+        }
+    }
+}
+
+/// Knocks the plankton round `at` away and lights it.
+fn Plankton.stir(mut p: Plankton, at: math.Vec3, reach: f32) {
+    for s in mut p.specks {
+        let away = s.at.sub(at)
+        let far = away.length()
+        if far >= reach { continue }
+        let near = 1.0 - far / reach
+        s.vel = s.vel.add(away.normalize_or_zero().scale(near * 1.6))
+        s.glow = std.f32.max(s.glow, near)
+    }
+}
+
+/// Find `find` goes to diver `by`. `sure` says the dive has it so, and not only this browser.
+fn Game.take(mut g: Game, find: u64, by: u64, sure: bool) needs { Speaker } {
+    for f in mut g.takes.all {
+        if f.find != find || f.landed.is_some() { continue }
+        if f.to != by {
+            f.to = by
+            if by != g.me { g.hud.tell("Your buddy got there first.", PAPER, 2.0) }
+        }
+        f.sure = f.sure || sure
+        return
+    }
+    let l = g.dive.haul[find]
+    let at = to_v3(l.at)
+    let worth = worth_of(l.thing)
+    g.takes.all.push(Flight { find, thing: l.thing, worth, from: at, to: by, sure, step: g.line.step })
+    g.poses[by].glow = 1.0
+    let mine = by == g.me
+    if mine {
+        g.takes.streak = if g.takes.since < STREAK { std.num.min(g.takes.streak + 1, RUN_UP.len() - 1) } else { 0 }
+        g.takes.since = 0.0
+    }
+    let (loud, side) = if mine { (1.0f32, 0.0f32) } else { g.heard(l.at, 18.0) }
+    Speaker.play(g.voices.pluck, 0.9 * loud, if mine { lift(RUN_UP[g.takes.streak]) } else { 0.9 }, side)
+    // Fine things hum as they rise.
+    if worth != Worth.Plain { Speaker.play(g.voices.rises, 0.8 * loud, if worth == Worth.Grand { 0.75 } else { 1.0 }, side) }
+    g.plankton.stir(at, if worth == Worth.Plain { 1.1 } else { 2.2 })
+    for _i in 0..(if worth == Worth.Plain { 5u64 } else { 14 }) { g.bubbles.puff(at, math.Vec3.ZERO, 0.7) }
+}
+
+/// What this browser expected, set against what the server has just told: a find it has not come to yet stays
+/// yours, and one that is not yours after all lies there again.
+fn Game.weigh_takes(mut g: Game, used: u32) needs { Speaker } {
+    for f in mut g.takes.all {
+        if f.sure { continue }
+        match g.dive.haul[f.find].lot {
+            .Bagged { by } => {
+                f.to = by
+                f.sure = true
+            }
+            .Lying => if used < f.step + DOUBT { g.dive.haul[f.find].lot = .Bagged { by: f.to } }
+            .Away => {}
+        }
+    }
+    let before = g.takes.all.len()
+    g.takes.all.retain { f => f.sure || used < f.step + DOUBT }
+    if g.takes.all.len() < before { Speaker.play(g.voices.knock, 0.5, 1.0, 0.0) }
+}
+
+/// Moves everything in flight on, and rings for what has reached its diver.
+fn Game.land_takes(mut g: Game, dt: f32) needs { Speaker } {
+    g.takes.since += dt.to_f64()
+    for f in mut g.takes.all {
+        f.age += dt
+        if f.landed is .Some(since) { f.landed = .Some(since + dt) }
+    }
+    for i in 0..g.takes.all.len() {
+        let f = g.takes.all[i]
+        if f.landed.is_some() || !f.done() { continue }
+        let mine = f.to == g.me
+        let loud: f32 = if mine { 0.9 } else { 0.35 }
+        match f.worth {
+            .Plain => Speaker.play(g.voices.bagged, loud * 0.8, if mine { lift(RUN_UP[g.takes.streak]) } else { 1.0 }, 0.0)
+            .Fine => Speaker.play(g.voices.pried, loud, 1.0, 0.0)
+            .Grand => {
+                Speaker.play(g.voices.pried, loud, 1.0, 0.0)
+                Speaker.play(g.voices.named, loud, 1.0, 0.0)
+            }
+        }
+        g.hud.pops[f.to] = 1.0
+        g.poses[f.to].glow = 1.0
+        let tag = tag_of(f.thing)
+        let name = match f.thing { .Find { item } => item.facts().name.clone(), .Gear { .. } => tag.title.clone() }
+        g.hud.tell(if mine { "In your bag: $name" } else { "Your buddy bagged: $name" }, tag.ink, match f.worth { .Plain => 3.0, .Fine => 4.0, .Grand => 6.0 })
+    }
+    for f in mut g.takes.all { if f.landed.is_none() && f.done() { f.landed = .Some(0.0) } }
+    g.takes.all.retain { f => (f.landed ?? 0.0) < BURSTS }
+}
+
+/// Cracks each time something being pried gives, higher as it comes nearer to loose.
+fn Game.hear_prying(mut g: Game) needs { Speaker } {
+    if g.takes.worked.len() != g.dive.haul.len() { g.takes.worked = [l.work for l in g.dive.haul] }
+    for i in 0..g.dive.haul.len() {
+        let l = g.dive.haul[i]
+        let before = (g.takes.worked[i] * rules.GIVES).floor()
+        let now = (l.work * rules.GIVES).floor()
+        g.takes.worked[i] = l.work
+        if now <= before || l.lot != rules.Lot.Lying { continue }
+        let (loud, side) = g.heard(l.at, 18.0)
+        Speaker.play(g.voices.gives, loud, lift(now * 2.0 - 2.0), side)
+        g.plankton.stir(to_v3(l.at), 1.5)
+        for _i in 0..9 { g.bubbles.puff(to_v3(l.at), math.Vec3.ZERO, 0.9) }
+    }
+}
+
+/// The key went down with no song to play and no kit to use. It shows and sounds at once, whatever it finds.
+fn Game.reach_out(mut g: Game) needs { Speaker } {
+    if !g.dive.divers[g.me].swimming() { return }
+    match g.dive.target(g.me) {
+        .Bag { find } => {
+            g.poses[g.me].glow = 1.0
+            if g.dive.haul[find].thing.pry() {
+                Speaker.play(g.voices.strain, 0.5, 1.0, 0.0)
+            } else if g.dive.bag_full(g.me) {
+                Speaker.play(g.voices.knock, 0.6, 1.0, 0.0)
+                g.hud.balked = 1.0
+            }
+        }
+        .Nothing => {
+            g.poses[g.me].glow = 0.6
+            Speaker.play(g.voices.sweep, 0.5, 1.0, 0.0)
+        }
+        _ => {}
+    }
+}
