@@ -2,7 +2,7 @@
 /// whale's bones half way up and the farms' culverts at its head. Nothing here means a diver harm.
 namespace client
 
-const BONE: u32 = 0xc9bd98
+const BONE: u32 = 0xf2ead4
 const TULE: u32 = 0x7f8c3a
 /// How far the frogs are heard, and the middle of the pool the culverts run into.
 const FROGS_CARRY: f64 = 30.0
@@ -84,7 +84,7 @@ fn spine_at(floor: f64, v: f64) -> math.Vec3 {
 
 /// The whale: its back sunk along the pool, its ribs arching over whoever swims up it, and its skull down in the mud.
 fn Built.whale(mut b: Built, reef: rules.Reef) needs { Gpu } {
-    let bone = made_of(BONE, TIMBER)
+    let bone = made_of(BONE, BLEACHED)
     let floor = reef.floor_at(rules.WHALE).y
     let m = Mesh.new()
     for i in 0..15 {
@@ -93,7 +93,10 @@ fn Built.whale(mut b: Built, reef: rules.Reef) needs { Gpu } {
         if at.y.to_f64() < floor - 0.1 { continue }
         let way = spine_at(floor, v + 0.1).sub(at).normalize_or_zero()
         m.tube([rib(at.sub(way.scale(0.27)), 0.0, 0.0), rib(at.sub(way.scale(0.26)), 0.20, 0.20), rib(at, 0.15, 0.15), rib(at.add(way.scale(0.26)), 0.20, 0.20), rib(at.add(way.scale(0.27)), 0.0, 0.0)], math.Vec3.Y, bone)
-        m.bar(at, at.add(v3(0.0, 0.52, 0.0)), 0.055, bone)
+        // A blade of bone stands on each, and a shorter one lies out to either side.
+        let wide = to_v3(rules.uv(1.0, 0.0).at_height(0.0))
+        m.tube([rib(at, 0.10, 0.13), rib(at.add(v3(0.0, 0.30, 0.0)), 0.045, 0.15), rib(at.add(v3(0.0, 0.46, 0.0)), 0.03, 0.10), rib(at.add(v3(0.0, 0.48, 0.0)), 0.0, 0.0)], way, bone)
+        m.tube([rib(at.sub(wide.scale(0.56)), 0.0, 0.0), rib(at.sub(wide.scale(0.53)), 0.03, 0.10), rib(at, 0.08, 0.12), rib(at.add(wide.scale(0.53)), 0.03, 0.10), rib(at.add(wide.scale(0.56)), 0.0, 0.0)], way, bone)
     }
     for i in 0..8 {
         let v = rules.WHALE.v - 3.4 + i.to_f64() * 0.98
@@ -104,11 +107,12 @@ fn Built.whale(mut b: Built, reef: rules.Reef) needs { Gpu } {
             let ribs: Vec<Rib> = []
             let steps: u64 = if whole { 9 } else { 5 }
             for k in 0..steps {
-                let t = k.to_f64() / 8.0
+                // Each stops at a height of its own, most of them short of the mud.
+                let t = k.to_f64() / 8.0 * (0.86 + 0.05 * ((i * 7 + (if side > 0.0 { 2u64 } else { 0 })) % 4).to_f64())
                 let out = side * 1.95 * std.f64.sin(t * 2.3) / std.f64.sin(1.5708)
                 let y = top.y.to_f64() + 0.12 * std.f64.sin(t * 3.1) - (top.y.to_f64() - floor + 0.4) * t * t
-                let r = 0.105 - 0.055 * t.to_f32()
-                ribs.push(rib(to_v3(rules.uv(rules.WHALE.u + 0.5 * std.f64.sin((v - rules.WHALE.v) * 0.35) + out, v - t * 0.55).at_height(y)), r, r * 1.35))
+                let r = 0.05 + 0.10 * std.f32.sin(0.35 + t.to_f32() * 2.5)
+                ribs.push(rib(to_v3(rules.uv(rules.WHALE.u + 0.5 * std.f64.sin((v - rules.WHALE.v) * 0.35) + out, v - t * t * 1.1).at_height(y)), r * 0.62, r * 1.45))
             }
             m.tube(ribs, to_v3(rules.uv(0.0, 1.0).at_height(0.0)), bone)
         }

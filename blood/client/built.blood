@@ -10,6 +10,8 @@ const BRICK: f32 = 2.0
 const SOFT_THING: f32 = 3.0
 /// Concrete that has stood in the tide: mussels where it reaches, and paler below.
 const PIER: f32 = 4.0
+/// Old bone, bleached and pitted.
+const BLEACHED: f32 = 5.0
 
 pub const BUILT_VS: str = r#"
 layout(location = 0) in vec3 at; layout(location = 1) in vec3 normal; layout(location = 2) in vec3 paint;
@@ -41,6 +43,11 @@ void main() {
     vec2 f = abs(fract(q) - 0.5);
     float mortar = max(smoothstep(0.44, 0.48, f.x), smoothstep(0.36, 0.46, f.y)), tone = hash(ivec3(floor(q), 5));
     c = mix(base * mix(0.5, 1.35, tone), vec3(0.40, 0.37, 0.29), mortar * 0.75); h = (1.0 - mortar) * 0.05 + grit * 0.02;
+  } else if (kind > 4.5) {
+    // Pale and chalky, with pores, and stained only where the mud has lain against it.
+    float pore = smoothstep(0.62, 0.80, noise(p * 27.0));
+    c = base * mix(0.80, 1.08, crag * 0.6 + grit * 0.4) * (1.0 - 0.35 * pore); h = grit * 0.012 - pore * 0.012;
+    c = mix(c, vec3(0.36, 0.27, 0.13), smoothstep(0.9, 0.1, p.y - BED + crag * 0.5) * 0.6);
   } else if (kind > 3.5) {
     // Streaked concrete, then barnacles, then mussels packed shell to shell in a band the tide leaves and covers.
     c = base * mix(0.55, 1.2, noise(p * vec3(3.0, 0.5, 3.0)) * 0.7 + grit * 0.3); h = grit * 0.02;
@@ -51,7 +58,7 @@ void main() {
     c = mix(c, mix(vec3(0.012, 0.014, 0.024), vec3(0.075, 0.085, 0.130), smoothstep(0.35, 0.75, shell)), mussels); h = mix(h, shell * 0.09, mussels);
   }
   // The reef is taking all of it back.
-  float taken = smoothstep(0.50, 0.68, crag * 0.55 + noise(p * 0.8 + 9.0) * 0.45 + g.y * 0.16) * (1.0 - soft) * (kind > 3.5 ? smoothstep(-1.8, -3.0, p.y) * 0.8 : 1.0);
+  float taken = smoothstep(0.50, 0.68, crag * 0.55 + noise(p * 0.8 + 9.0) * 0.45 + g.y * 0.16) * (1.0 - soft) * step(kind, 4.5) * (kind > 3.5 ? smoothstep(-1.8, -3.0, p.y) * 0.8 : 1.0);
   c = mix(c, crust(p, g.y - 0.15, crag, grit), taken * 0.9);
   // Edge on, a bump has no answer.
   vec3 k = bump(p, g, h + taken * crag * 0.1);
