@@ -28,8 +28,9 @@ fn Health.step(mut h: Health, b: rules.Beast, beat: f32, dt: f32) {
     h.sick += ((if b.calm { 0.0 } else { 1.0 - meter * 0.7 }) - h.sick) * (1.0 - std.f32.exp(-(if b.calm { 0.8f32 } else { 4.0 }) * dt))
 }
 
-/// How strongly sickness shows in its veins, for `Skin.ill`. It sinks from sight as the animal is soothed.
-pub fn Health.ill(h: Health) -> f32 { h.sick * (1.0 - h.relief * 0.6) }
+/// How strongly sickness shows in its veins, for `Skin.ill`. It sinks from sight as the animal is
+/// soothed, and faster than `sick`, which its warnings are lit by.
+pub fn Health.ill(h: Health) -> f32 { std.f32.max(1.0 - (1.0 - h.sick) * 1.29, 0.0) * (1.0 - h.relief * 0.6) }
 
 /// The light its skin gives off beside its sickness. `flare` is how near it is to striking, 0 to 1.
 fn Health.signs(h: Health, flare: f32) -> math.Vec3 {

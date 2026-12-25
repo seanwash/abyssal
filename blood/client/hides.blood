@@ -36,9 +36,9 @@ vec2 vessels(vec2 p) {
   float dot_ = max(fwidth(p.x), 1e-4), band = floor(p.y / 4.0), y = p.y - band * 4.0, n = floor(y), t = y - n;
   float u = p.x + hash(ivec3(int(band), 7, 3)) * 9.0, wide = exp2(-n), cell = u / wide - floor(u / wide) - 0.5;
   float off = abs(abs(cell) - 0.25 * smoothstep(0.0, 1.0, t)) * wide, live = 1.0;
-  // Some branches give out, and all that would have grown from them.
-  for (int i = 0; i <= int(n); i++) {
-    if (hash(ivec3(int(floor(u * exp2(float(i) + 1.0))), i, int(band))) < 0.26) live *= i < int(n) ? 0.0 : 1.0 - t;
+  // Some branches give out, and all that would have grown from them. A loop of a fixed length is much quicker.
+  for (int i = 0; i < 4; i++) {
+    if (i <= int(n) && hash(ivec3(int(floor(u * exp2(float(i) + 1.0))), i, int(band))) < 0.26) live *= i < int(n) ? 0.0 : 1.0 - t;
   }
   live *= smoothstep(0.0, 0.5, y) * smoothstep(4.0, 2.8, y);
   float w = 0.052 * exp2(-y * 0.62) * live;
@@ -60,7 +60,7 @@ void sicken(vec3 q, vec2 at, float core, float ill, inout Matter m) {
   vec2 big = vessels(at + wander), small = vessels(vec2(at.x * 0.9 - at.y * 0.5, at.y * 0.9 + at.x * 0.5) * 2.3 + wander * 2.0 + 5.3);
   float reach = smoothstep(0.0, 0.5, took), vein = max(big.x, small.x * 0.45) * reach, near = max(big.y, small.y * 0.4) * reach;
   float beat = 0.70 + 0.30 * sin(TIME * 1.7 - at.y), pale = dot(m.paint, vec3(0.35, 0.5, 0.15));
-  m.paint = mix(m.paint, (min(pale, 0.13) * 1.5 + 0.055) * vec3(1.16, 0.52, 0.94), took * ill * 0.78);
+  m.paint = mix(m.paint, (min(pale, 0.085) * 1.5 + 0.055) * vec3(1.16, 0.52, 0.94), took * ill * 0.78);
   m.paint = mix(m.paint, (min(pale, 0.15) * 1.7 + 0.045) * vec3(1.05, 0.95, 0.38), edge * ill * 0.55);
   m.paint = mix(m.paint, vec3(0.090, 0.012, 0.085), near * ill * 0.80);
   m.paint = mix(m.paint, vec3(0.022, 0.004, 0.032), vein * ill * 0.94);
@@ -91,7 +91,7 @@ void ray(vec3 q, float dots, float ill, vec3 n, inout Matter m) {
   m.high = strut * 0.0022 - hole * 0.012 + cloud * 0.006;
   m.gloss = 0.22; m.sheen = 0.035 * over; m.rim = 0.6;
   // It spreads from her gills out along the struts.
-  sicken(vec3(q.x * 1.9, over * 3.0, q.z * 2.4), vec2(fan * 3.6 + step(0.0, q.x) * 11.0, x * 6.0 + 0.6), clamp(0.80 - 0.34 * x, 0.0, 1.0) * mix(0.6, 1.0, over) * smoothstep(1.9, 1.3, q.z) * mix(0.74, 1.0, smoothstep(0.05, 0.65, q.z)), ill, m);
+  sicken(vec3(q.x * 1.9, over * 3.0, q.z * 2.4), vec2(fan * 3.6 + step(0.0, q.x) * 11.0, x * 6.0 + 0.6), clamp(0.46 - 0.10 * x, 0.0, 1.0) * mix(0.6, 1.0, over) * smoothstep(1.9, 1.3, q.z) * mix(0.74, 1.0, smoothstep(0.05, 0.65, q.z)), ill, m);
 }
 
 void flounder(vec3 q, float dots, float how, inout Matter m) {
@@ -169,7 +169,7 @@ void lingcod(vec3 q, float dots, float how, float ill, inout Matter m) {
   float gill = smoothstep(0.024, 0.0, abs(q.z - 0.44 + q.y * q.y * 2.6)) * step(-0.14, q.y);
   m.paint *= 1.0 - 0.5 * gill;
   m.high = fine * 0.003 - gill * 0.012; m.gloss = 0.30; m.sheen = 0.05; m.rim = 0.6;
-  sicken(q * vec3(6.0, 6.0, 4.0), vec2(atan(q.x, q.y) * 0.95, q.z * 3.6), 0.38, ill, m);
+  sicken(q * vec3(6.0, 6.0, 4.0), vec2(atan(q.x, q.y) * 0.95, q.z * 3.6), 0.34, ill, m);
 }
 
 void cabezon(vec3 q, float dots, float ill, inout Matter m) {
@@ -184,7 +184,7 @@ void cabezon(vec3 q, float dots, float ill, inout Matter m) {
   float under = smoothstep(-0.04, -0.12, q.y);
   m.paint = mix(back, m.paint * 1.5 + 0.05, under * 0.7);
   m.high = (big + mid * 0.5) * 0.008 + fine * 0.003; m.gloss = 0.36; m.sheen = 0.06; m.rim = 0.6;
-  sicken(q * 7.0, vec2(atan(q.x, q.y) * 0.95, q.z * 5.0), 0.47, ill, m);
+  sicken(q * 7.0, vec2(atan(q.x, q.y) * 0.95, q.z * 5.0), 0.43, ill, m);
 }
 
 void sculpin_fin(vec3 q, float dots, float way, float ill, inout Matter m) {
@@ -226,7 +226,10 @@ void octopus(vec3 q, float dots, float how, float ill, float arm, inout Matter m
   m.paint = mix(m.paint, skin, show);
   m.high *= 0.35 + 0.65 * show;
   m.gloss = 0.42; m.sheen = 0.07; m.rim = 0.6;
-  sicken(own * (arm > 0.5 ? vec3(7.0, 7.0, 3.0) : vec3(3.6)), vec2(a * (arm > 0.5 ? 0.45 : 0.80), own.z * (arm > 0.5 ? 4.0 : 3.0)), arm > 0.5 ? clamp(0.70 - q.z * 0.20, 0.2, 1.0) : 0.60, ill, m);
+  vec3 well = m.paint;
+  sicken(own * (arm > 0.5 ? vec3(7.0, 7.0, 3.0) : vec3(3.6)), vec2(a * (arm > 0.5 ? 0.45 : 0.80), own.z * (arm > 0.5 ? 4.0 : 3.0)), arm > 0.5 ? clamp(0.43 - q.z * 0.05, 0.2, 1.0) : 0.41, ill, m);
+  // Her red shows through a bruise, and in the dark of her den its light would be all there was to see.
+  m.paint = mix(well, m.paint, 0.82); m.lit *= 0.45;
 }
 
 void fur(vec3 q, float dots, float ill, inout Matter m) {
