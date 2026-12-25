@@ -130,19 +130,19 @@ vec3 daylight(float y) { return SUN * exp(min(y, 0.0) * vec3(0.150, 0.068, 0.080
 /// `G[22].z` is yours and `G[22].w` your buddy's, 0 by day.
 vec3 embers(vec3 p, vec3 n) {
   if (LIVING <= 0.0) return vec3(0.0);
-  float sum = 0.0;
-  for (int i = 0; i < 2; i++) {
-    vec3 d = G[10 + i].xyz - p;
-    sum += (i == 0 ? G[22].z : G[22].w) * exp(-dot(d.xz, d.xz) * 0.15) * smoothstep(-0.5, 0.8, d.y) / (1.0 + max(d.y, 0.0) * 0.05);
-  }
+  // Both at once, since this is worked out for every dot on the plate.
+  vec2 x = vec2(G[10].x, G[11].x) - p.x, y = vec2(G[10].y, G[11].y) - p.y, z = vec2(G[10].z, G[11].z) - p.z;
+  vec2 by = max(1.0 - (x * x + z * z) * 0.048, 0.0);
+  float sum = dot(G[22].zw * by * by, clamp(y * 0.8 + 0.4, 0.0, 1.0)) * 0.85;
   return vec3(1.0, 0.66, 0.36) * sum * (0.35 + 0.65 * max(n.y, 0.0));
 }
 vec3 light(vec3 p, vec3 n, vec3 base, float thin, float gloss) {
   vec3 day = daylight(p.y) * railed(p);
   float open = gaps(p);
   vec3 c = base * (mix(vec3(0.014, 0.030, 0.032), vec3(0.17, 0.21, 0.155), n.y * 0.5 + 0.5) * day * (0.55 + 0.65 * open) + 0.004);
+  // The moon is too dim to throw a net of light, and it is slow to work out.
   float net = exp(p.y * 0.30);
-  if (n.y > 0.0 && thin < 0.5) c += base * day * vec3(0.62, 0.72, 0.46) * n.y * open * (0.34 + (net > 0.06 && p.y < 0.0 ? ripples(p) * net * 1.5 : 0.0));
+  if (n.y > 0.0 && thin < 0.5) c += base * day * vec3(0.62, 0.72, 0.46) * n.y * open * (0.34 + (net > 0.06 && p.y < 0.0 ? (LIVING > 0.0 ? 0.4 : ripples(p)) * net * 1.5 : 0.0));
   c += base * headlights(p) * 1.6;
   c += base * thin * vec3(1.15, 0.95, 0.38) * day * (0.05 + 0.34 * open);
   for (int i = 0; i < 2; i++) {
@@ -211,17 +211,18 @@ vec3 waterline(vec3 c, vec3 p) {
   float foam = wash * smoothstep(0.50 - wash * 0.20, 1.00 - wash * 0.18, torn);
   return c * (1.0 - 0.35 * by * smoothstep(0.18, 0.0, up) * step(0.0, up)) + vec3(0.17, 0.25, 0.22) * SUN * (foam * 0.85 + wash * 0.10) * by;
 }
-/// Motes of cold light on what lives, gathered in knots with dark between, waking and fading as slow waves pass.
-float motes(vec3 p, float many) {
-  float knot = smoothstep(0.52, 0.70, noise(p * 0.85 + 7.0));
-  if (knot <= 0.0) return 0.0;
-  float wave = smoothstep(0.30, 0.72, noise(p * 0.42 + vec3(TIME * 0.10, 0.0, -TIME * 0.07)));
-  return (smoothstep(1.0 - many, 1.0, noise(p * 13.0 + 3.0)) * (0.55 + 0.45 * sin(TIME * 1.3 + p.x * 5.0 + p.z * 3.0)) + 0.06) * wave * knot;
+/// Motes of cold light on what lives, gathered in knots with dark between, waking and fading as a slow wave passes.
+/// `fine` is grain the surface has already worked out for its paint, 0 to 1, and `many` how much of it shines.
+float motes(vec3 p, float fine, float many) {
+  float knot = smoothstep(0.50, 0.72, noise(p * 0.60 + vec3(TIME * 0.09, 7.0, -TIME * 0.06)));
+  return knot * (smoothstep(1.0 - many, 1.0, fine) + 0.06);
 }
+/// The faint edge the moon leaves on stone, sand and weed, so that they stand out from the water behind them.
+#define MOONLIT vec3(0.006, 0.018, 0.027)
 /// How nearly edge on a surface is, where a skin of small lives shows most.
 float brink(vec3 n) { float e = 1.0 - abs(dot(n, BACK)); return e * e; }
-/// Adds light of its own to a surface already seen through the water, which hides only some of it.
-vec4 alight(vec4 c, vec3 glow, vec3 p) { return vec4(c.rgb + glow * LIVING * (1.0 - 0.6 * thick(p)), c.a); }
+/// Adds light of its own to a surface already `seen` through the water, which hides only some of it.
+vec4 alight(vec4 c, vec3 glow) { return vec4(c.rgb + glow * LIVING * (0.4 + 0.6 * c.a), c.a); }
 vec3 bump(vec3 p, vec3 n, float h) {
   vec3 dx = dFdx(p), dy = dFdy(p), r1 = cross(dy, n), r2 = cross(n, dx);
   float det = dot(dx, r1);
@@ -314,7 +315,7 @@ void main() {
     lit *= 1.0 - G[21].x * smoothstep(1.0, 0.3, length(vec2(w.y * o.x - w.x * o.y, w.x * o.x + w.y * o.y) / vec2(1.70, 0.85)));
   }
   color = seen(waterline(lit, p), p);
-  if (LIVING > 0.0) color = alight(color, mix(vec3(0.02, 0.30, 0.42), vec3(0.20, 0.10, 0.55), m.y) * motes(p, 0.15) * 0.55 * (1.0 - 0.7 * m.w), p);
+  if (LIVING > 0.0) color = alight(color, mix(vec3(0.02, 0.30, 0.42), vec3(0.20, 0.10, 0.55), m.y) * motes(p, fine, 0.15) * 0.55 * (1.0 - 0.7 * m.w) + MOONLIT * brink(normalize(n)));
 }"#
 
 pub const ROCK_VS: str = r#"
@@ -340,7 +341,7 @@ void main() {
   vec3 k = bump(p, g, crag * 0.24 + grit * 0.040 + bloom * 0.03);
   color = seen(waterline(light(p, k, base, 0.0, 0.05), p), p);
   // Strawberry anemones really do shine back red in blue light.
-  if (LIVING > 0.0) color = alight(color, bloom * vec3(0.85, 0.10, 0.26) * 0.8 + vec3(0.02, 0.26, 0.34) * motes(p, 0.15) * (0.25 + 1.5 * brink(g)), p);
+  if (LIVING > 0.0) color = alight(color, bloom * vec3(0.85, 0.10, 0.26) * 0.8 + vec3(0.02, 0.26, 0.34) * motes(p, grit, 0.15) * (0.25 + 1.5 * brink(g)) + MOONLIT * brink(g));
 }"#
 
 /// Reads kelp from the rows `Forest.lay_out` writes: the movers in the first, then for each plant its twist
@@ -478,7 +479,7 @@ void main() {
   base = mix(base, vec3(0.42, 0.40, 0.35), smoothstep(0.66, 0.74, wrinkle * 0.7 + worn * 0.3) * step(0.62, fract(skin.z * 2.71)) * 0.8);
   color = seen(light(p, normalize(k + vec3(wrinkle - 0.5, 0.0, worn - 0.5) * 0.5), base, 1.0, 0.05), p);
   // On kelp it runs along the edges of the blades.
-  if (LIVING > 0.0) { float e = smoothstep(0.45, 0.95, abs(skin.y)); color = alight(color, vec3(0.03, 0.42, 0.50) * motes(p, 0.22 + 0.16 * e) * (0.35 + 1.5 * e), p); }
+  if (LIVING > 0.0) { float e = smoothstep(0.45, 0.95, abs(skin.y)); color = alight(color, vec3(0.03, 0.42, 0.50) * motes(p, wrinkle, 0.12 + 0.12 * e) * (0.35 + 1.5 * e) + MOONLIT * 0.5 * e); }
 }"#
 
 pub const FLESH_VS: str = r#"
@@ -523,11 +524,13 @@ void main() {
   vec3 c = light(p, k, m.paint, 0.0, m.gloss * (1.0 - hid)) + m.paint * vec3(0.20, 0.42, 0.38) * rim * 0.9 * m.rim * (1.0 - hid);
   // The bright water overhead, lying along whatever is wet.
   if (m.sheen > 0.0) c += daylight(p.y) * vec3(0.55, 0.78, 0.72) * m.sheen * (1.0 - hid) * pow(max(dot(k, normalize(vec3(0.0, 1.0, 0.0) + BACK)), 0.0), 9.0);
-  color = vec4(murk(c + glow * (0.10 + rim * 1.25) + m.lit, p), 1.0);
+  color = seen(c + glow * (0.10 + rim * 1.25) + m.lit, p);
   // By night an animal keeps an edge of cold light, unless it is hiding. A diver has a fainter one, and so has
   // a machine, in the grey of moonlight on metal, so that only what lives seems to glow.
   bool metal = stuff > 9.5 && stuff < 10.5 || stuff > 14.5 && stuff < 15.5;
-  if (LIVING > 0.0 && stuff > 0.5) color = alight(color, (stuff > 19.5 ? base * 0.8 + vec3(0.07, 0.11, 0.15) : metal ? vec3(0.20, 0.21, 0.23) : vec3(0.05, 0.50, 0.66)) * (0.07 + rim * 1.45) * (1.0 - hid), p);
+  if (LIVING > 0.0 && stuff > 0.5) color = alight(color, (stuff > 19.5 ? base * 0.8 + vec3(0.07, 0.11, 0.15) : metal ? vec3(0.20, 0.21, 0.23) : vec3(0.05, 0.50, 0.66)) * (0.07 + rim * 1.45) * (1.0 - hid));
+  // The finish never softens it.
+  color.a = 1.0;
 }"#
 
 pub const SPECK_VS: str = r#"
@@ -597,6 +600,8 @@ void main() {
       sum += headlights(p) * (0.5 + stuff) * 0.16 * len;
     }
   }
+  // By night the moon lies on the water overhead, so up and down show even where nothing else does.
+  if (LIVING > 0.0) sum += vec3(0.003, 0.018, 0.031) * LIVING * exp(min(mid.y, 0.0) * 0.26);
   color = vec4(sum, 1.0);
 }"#
 

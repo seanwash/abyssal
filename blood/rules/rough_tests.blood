@@ -212,6 +212,20 @@ test "in a row that is well, a rough evening leaves the octopus and a sea lion t
     assert d.prize().lot == Lot.Lying
 }
 
+test "on a restless evening the octopus changes a note of her first two verses, and in her last only the one she always does" {
+    let reef = Reef.cannery_row()
+    let d = having(reef, RESTLESS)
+    let calm = having(reef, Sky {})
+    for verse in 0u64..3 {
+        for twist in 2u64..6 {
+            d.beasts[OCTO].mind = .Octopus(Octopus { verse, twist })
+            calm.beasts[OCTO].mind = .Octopus(Octopus { verse, twist })
+            let same = [n.beat for n in d.beasts[OCTO].notes()] == [n.beat for n in calm.beasts[OCTO].notes()]
+            assert same == (verse == 2) && d.beasts[OCTO].changed().is_none() == (verse == 2)
+        }
+    }
+}
+
 /// Plays the lingcod and the cabezon through as someone would who holds still to sing, waits to hear what changed
 /// and slips aside from a strike. Returns whether they calmed it before they ran out of air.
 fn plays_through(reef: Reef, i: u64, kit: Kit) -> bool {
