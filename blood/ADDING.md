@@ -52,9 +52,13 @@ A second zone's animals load their voices when the party first goes there. `chec
 
 ## A machine
 
-There are two: the survey drone, in `rules/drone.blood` and `client/drone.blood`, and the hammer, in `rules/hammer.blood` and `client/hammer.blood`.
+There are three: the survey drone, in `rules/drone.blood` and `client/drone.blood`, the hammer, in `rules/hammer.blood` and `client/hammer.blood`, and the ebb pump, in `rules/pump.blood` and `client/pump.blood`.
 
 To put a hammer in another zone, give its `Place` a `Footing` in `hammers`: where it stands, and which finds its wreck leaves. A zone can have several. The floor for 5 m round it should be bare, level and at least 4 m deep, so that a diver can get above its ring. Its blows break any song within 22 m along the floor (`DIN`), and `Dive.shudder` says how hard a point shudders from the last one.
+
+The ebb pump stands at `PUMP`, in any zone whose `Place` is `pumped`. The jetty, the way behind it and its pipe hang off that point, in `rules/jetty.blood`, and the mites it calls are in `rules/mite.blood`. Its hull never moves, so it is one mesh made once, in `client/pump_body.blood`. The current its mouths make runs only down their lanes. A diver holding the key on something at the pump keeps hold of it by `Dive.pump_grip`.
+
+Anything that should change once the pump is wrecked asks one of two things. `Dive.quiet()` says it is stopped this evening, and stills the hammers. `Log.stilled` says the party has stopped it on some evening, and is kept in their save for good, so it can be asked in any zone.
 
 Another kind of machine needs a field of its own in `Dive`, in `Evening`, in both halves of `Dive.travel`, and in `Dive.write` and `Dive.read`. If it moves, it also needs a last body in `Dive.bodies`. A list with one entry for each that stands in the zone, as the hammers have, leaves it out of zones without one.
 
