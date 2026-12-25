@@ -19,8 +19,9 @@ const FLAIL_AIR: f64 = 6.0
 @derive(Copy) pub enum Sealion {
     Rest { left: f64 },
     Seize { left: f64, flailed: bool },
-    /// Well and out in the water, where it swims `like` a harbor seal: as curious, and as careful of divers.
-    Swims { like: Seal },
+    /// Well and out in the water, where it swims `like` a harbor seal: as curious, and as careful of divers. It `owes`
+    /// the party its gear until the evening's first step.
+    Swims { like: Seal, owes: bool },
 }
 
 fn sealion(home: P3) -> Beast {
@@ -44,7 +45,7 @@ fn Sealion.held_off(s: Sealion) -> Sealion {
     match s {
         .Rest { left } => .Rest { left: std.f64.max(left, HELD_OFF) }
         .Seize { left, flailed } => .Seize { left, flailed }
-        .Swims { like } => .Swims { like }
+        .Swims { like, owes } => .Swims { like, owes }
     }
 }
 
@@ -82,7 +83,7 @@ fn Dive.sealion_flail(mut d: Dive, mut s: Beast) {
 }
 
 fn Sealion.write(s: Sealion, mut p: Pen) {
-    if s is .Swims { like } {
+    if s is .Swims { like, .. } {
         p.byte(2)
         like.doing.write(mut p)
         return
@@ -98,7 +99,7 @@ fn Sealion.write(s: Sealion, mut p: Pen) {
 
 fn read_sealion(mut r: std.bytes.Reader, at: P3) -> Option<Sealion> {
     let doing = r.u8()?
-    if doing == 2 { return .Some(.Swims { like: Seal { bed: at, body: Body { at, vel: P3.ZERO, yaw: 0.0 }, doing: read_seals(mut r)? } }) }
+    if doing == 2 { return .Some(.Swims { like: Seal { bed: at, body: Body { at, vel: P3.ZERO, yaw: 0.0 }, doing: read_seals(mut r)? }, owes: false }) }
     let left = read_num(mut r)?
     .Some(match doing {
         0 => .Rest { left }
