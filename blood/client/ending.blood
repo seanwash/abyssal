@@ -6,6 +6,8 @@ namespace client
 /// Seconds to read the last answer before the page turns, and to look round for a diver who comes to it later.
 const SINKS_IN: f32 = 8.0
 const LOOKS_ROUND: f32 = 2.5
+/// Seconds the last answer has to itself, before the station holds still to build what the page shows.
+const LANDS: f32 = 1.5
 
 /// Who brought up find `item`, as a figure's name goes on.
 fn brought_by(s: rules.Shelf, item: rules.Item, what: str) -> str {
@@ -126,12 +128,27 @@ fn Game.take_shelf(mut g: Game, move s: rules.Shelf, arriving: bool) {
     if g.ended { g.shelf.ending = false }
 }
 
+/// Builds the slough for the ending while its reader is at the station, so that the page turns without a halt.
+/// It takes a quarter of a second in all, and each call does one part.
+fn Game.ready_ending(mut g: Game) needs { Gpu, Speaker } {
+    if g.stage.reef.zone == .ElkhornSlough || g.turning > SINKS_IN - LANDS { return }
+    for s in mut g.stages {
+        if s.reef.zone != .ElkhornSlough { continue }
+        let all = s.reef.animals()
+        let n = s.creatures.len()
+        if n < all.len() { s.creatures.push(Creature.new(all[n], voice_among(all[n], g.stage.creatures))) }
+        return
+    }
+    if g.shelf.case.closed(.Two) { g.stages.push(Stage.build(.ElkhornSlough)) }
+}
+
 /// Tells the station you have seen the ending, or turns to it when it is time. Returns whether it did.
 fn Game.turn_page(mut g: Game, dt: f32) -> bool needs { Gpu, Speaker, Wire } {
     if g.owes_word && !g.dive.waits {
         g.owes_word = false
         g.choose(.SawEnding)
     }
+    g.ready_ending()
     if !g.shelf.ending || g.dive.waits { return false }
     g.turning -= dt
     if g.turning > 0.0 { return false }
