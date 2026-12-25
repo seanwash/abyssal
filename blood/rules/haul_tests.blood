@@ -445,7 +445,8 @@ test "everything an animal or the drone leaves goes in a full bag and takes none
         d.wreck_drone(reef)
         let won: u64 = 0
         for k in 0..d.haul.len() {
-            if d.haul[k].from.is_none() { continue }
+            // A calm evening has no prize.
+            if d.haul[k].from.is_none() || d.haul[k].from == .Some(d.prize_mark()) { continue }
             // One that lay beside another may have come with it.
             assert d.haul[k].lot != Lot.Away
             won += 1

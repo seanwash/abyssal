@@ -1,0 +1,47 @@
+/// Re-rigging: a party breaks up a spare piece of gear to move one of its lines onto a piece it keeps. The two
+/// are for the same slot, so a line only ever goes where one like it could have been rolled. A piece takes a
+/// line this way once.
+///
+/// A line the piece has already gives way to a better one. Otherwise the new one goes on the end, or on a piece
+/// with no room for another, in the place of one the diver picks. Its first line always stays.
+namespace rules
+
+pub fn Piece.rerigged(p: Piece) -> bool { p.moved }
+
+/// The line of this piece that `perk` takes the place of, where the diver picked `over`: one past the last if it
+/// goes on the end, or nothing if it cannot go on.
+fn Piece.gives_up(p: Piece, perk: Perk, over: u64) -> Option<u64> {
+    for i in 0..p.count { if p.perks[i].stat == perk.stat { return if perk.amount > p.perks[i].amount { .Some(i) } else { .None } } }
+    if p.count < MOST_PERKS { return .Some(p.count) }
+    if over >= 1 && over < p.count { .Some(over) } else { .None }
+}
+
+/// Whether the diver has to pick which line of this piece makes way for `perk`.
+pub fn Piece.picks(p: Piece, perk: Perk) -> bool { p.count == MOST_PERKS && !p.lines().any({ l => l.stat == perk.stat }) }
+
+/// This piece with line `line` of `spare` moved onto it, or nothing if that cannot be done. A named piece is
+/// never broken up, and what a line costs its wearer never moves.
+pub fn Piece.with_line(p: Piece, spare: Piece, line: u64, over: u64) -> Option<Piece> {
+    if p.moved || p.id == spare.id || p.slot != spare.slot || spare.title is .Named { .. } || line >= spare.count { return .None }
+    let perk = spare.perks[line]
+    if perk.amount <= 0 { return .None }
+    let at = p.gives_up(perk, over)?
+    let out = Piece { moved: true, ..p }
+    out.perks[at] = perk
+    out.count = std.num.max(p.count, at + 1)
+    .Some(out)
+}
+
+/// Diver `who` breaks up piece `spare` to move its line `line` onto piece `keep`.
+fn Dive.rerig(mut d: Dive, who: u64, keep: u16, spare: u16, line: u64, over: u64) -> Option<Refusal> {
+    if !d.log.seasoned() { return .None }
+    let .Some(piece) = d.log.locker.find(keep) else { return .Some(.NoPiece) }
+    let .Some(from) = d.log.locker.find(spare) else { return .Some(.NoPiece) }
+    if d.log.locker.wearer(keep) is .Some(w) { if w != d.who[who] && d.stays(1 - who) && w == d.who[1 - who] { return .Some(.Worn) } }
+    if d.log.locker.wearer(spare).is_some() { return .Some(.Worn) }
+    let .Some(better) = piece.with_line(from, line, over) else { return .Some(.NoPiece) }
+    for p in mut d.log.locker.pieces { if p.id == keep { p = better } }
+    let refused = d.give_away(spare)
+    for i in 0u64..2 { d.divers[i].build = d.build_of(i) }
+    refused
+}

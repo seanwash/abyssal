@@ -36,8 +36,9 @@ fn beat_bits(b: Beat) -> u8 { match b { .Rest => 0, .Short => 1, .Long => 2 } }
 fn beat_of(bits: u8) -> Beat { if bits == 1 { Beat.Short } else if bits == 2 { Beat.Long } else { Beat.Rest } }
 
 /// A choice is a message of its own, told from an input by its length: which one, and two numbers
-/// that say what it is about.
+/// that say what it is about. Re-rigging takes four more.
 pub fn Choice.write(c: Choice) -> Vec<u8> {
+    if c is .Rerig { keep, spare, line, over } { return [WIRE, 6, (keep / 256).to_u8(), (keep % 256).to_u8(), (spare / 256).to_u8(), (spare % 256).to_u8(), line.to_u8(), over.to_u8()] }
     let row: [u64; 3] = match c {
         .Evening => [0, 0, 0]
         .Pin { item, question } => [1, item.tag(), question.tag()]
@@ -46,14 +47,20 @@ pub fn Choice.write(c: Choice) -> Vec<u8> {
         .GiveAway { piece } => [11, (piece / 256).to_u64(), (piece % 256).to_u64()]
         .Kit { kit } => [3, kit.tag(), 0]
         .Travel { zone } => [4, zone.tag(), 0]
+        .Tonight { sky } => [5, sky.bits().to_u64(), 0]
+        .Rerig { .. } => [6, 0, 0]
     }
     [WIRE, row[0].to_u8(), row[1].to_u8(), row[2].to_u8()]
 }
 
 /// A choice from bytes a browser sent, or nothing if they are not one.
 pub fn Choice.read(b: [u8]) -> Option<Choice> {
+    if b.len() == 8 && b[0] == WIRE && b[1] == 6 {
+        return .Some(.Rerig { keep: b[2].to_u16() * 256 + b[3].to_u16(), spare: b[4].to_u16() * 256 + b[5].to_u16(), line: b[6].to_u64(), over: b[7].to_u64() })
+    }
     if b.len() != 4 || b[0] != WIRE { return .None }
     match b[1] {
+        5 => .Some(.Tonight { sky: sky_of(b[2]) })
         0 => .Some(.Evening)
         1 => .Some(.Pin { item: Item.at(b[2].to_u64())?, question: Question.at(b[3].to_u64())? })
         2 => .Some(.Mark { question: Question.at(b[2].to_u64())?, answer: b[3].to_u64() })
@@ -80,6 +87,8 @@ fn Pen.beast(mut p: Pen, b: Beast) {
     p.byte(b.song.answered.to_u8())
     p.byte((if b.calm { 1u8 } else { 0 }) + (if b.known[0] { 2u8 } else { 0 }) + (if b.known[1] { 4u8 } else { 0 }))
     p.byte(match b.prey { .Some(i) => i.to_u8(), .None => NO_ONE })
+    // The changed notes, each one higher so that 0 is none.
+    p.byte((match b.turned { .Some(i) => i + 1, .None => 0 }).to_u8() + (match b.was { .Some(i) => i + 1, .None => 0 }).to_u8() * 16)
     b.mind.write(mut p)
 }
 fn Pen.event(mut p: Pen, e: Event) {
@@ -132,6 +141,8 @@ fn Pen.event(mut p: Pen, e: Event) {
         .MiteShocked { mite } => [68, 0, mite, 0]
         .MiteHit { mite, by } => [69, by, mite, 0]
         .MiteWrecked { mite, by } => [70, by, mite, 0]
+        .Won { find } => [71, 0, find, 0]
+        .CalledOff => [72, 0, 0, 0]
     }
     for x in row { p.byte(x.to_u8()) }
 }
@@ -177,6 +188,7 @@ fn Pen.shelf(mut p: Pen, s: Shelf) {
     p.byte(s.zones.len().to_u8())
     for z in s.zones { p.byte(z.tag().to_u8()) }
     for z in s.heading { p.byte(match z { .Some(it) => it.tag().to_u8(), .None => NO_ONE }) }
+    s.outlook.write(mut p)
 }
 fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     let trips = r.u32_le()?
@@ -184,6 +196,7 @@ fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     let s = Shelf {
         trips, yours: flags & 1 != 0, kept: if flags & 2 != 0 { .Saved } else if flags & 4 != 0 { .Failed } else { .Nowhere }, fresh: [], entries: []
         case: Case { pins: [], settled: [], marks: [] }, gear: Rack { hung: [], fresh: 0 }, zones: [], heading: [.None, .None]
+        outlook: Outlook { open: false, offers: [], asks: [.None, .None] }
     }
     for _i in 0..r.u8()? { s.fresh.push(Item.at(r.u8()?.to_u64())?) }
     for _i in 0..r.u8()? {
@@ -197,6 +210,7 @@ fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     s.gear = read_rack(mut r)?
     for _i in 0..r.u8()? { s.zones.push(Zone.at(r.u8()?.to_u64())?) }
     for i in 0u64..2 { s.heading[i] = Zone.at(r.u8()?.to_u64()) }
+    s.outlook = read_outlook(mut r)?
     .Some(s)
 }
 
@@ -229,6 +243,7 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
     for m in d.hammers { m.write(mut p) }
     d.pump.write(mut p)
     p.byte(if d.log.stilled { 1 } else { 0 })
+    d.write_tonight(mut p)
     p.byte(d.line.to_u8())
     p.num(d.gate.open)
     p.num(d.tide.began)
@@ -262,6 +277,9 @@ fn read_beast(mut r: std.bytes.Reader, mut b: Beast) -> Option<()> {
     b.known = [flags & 2 != 0, flags & 4 != 0]
     let prey = r.u8()?
     b.prey = if prey < 2 { .Some(prey.to_u64()) } else { .None }
+    let changed = r.u8()?.to_u64()
+    b.turned = if changed % 16 > 0 { .Some(changed % 16 - 1) } else { .None }
+    b.was = if changed / 16 > 0 { .Some(changed / 16 - 1) } else { .None }
     b.mind = read_mind(mut r, b.body.at)?
     // The server reports every step.
     b.rouse(DT)
@@ -302,6 +320,7 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
     for m in mut d.hammers { read_hammer(mut r, mut m)? }
     d.pump = read_pump(mut r)?
     d.log.stilled = r.u8()? == 1
+    d.read_tonight(mut r)?
     d.line = r.u8()?.to_u64()
     d.gate.open = read_num(mut r)?
     d.tide.began = read_num(mut r)?
@@ -368,6 +387,8 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 68 { Event.MiteShocked { mite: beast } }
             else if kind == 69 { Event.MiteHit { mite: beast, by: who } }
             else if kind == 70 { Event.MiteWrecked { mite: beast, by: who } }
+            else if kind == 71 { Event.Won { find: beast } }
+            else if kind == 72 { Event.CalledOff }
             else { Event.Again })
     }
     for s in mut d.seals { read_seal(mut r, mut s)? }

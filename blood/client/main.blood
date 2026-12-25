@@ -55,6 +55,7 @@ struct Game {
     was: Vec<rules.Body>
     poses: [Pose; 2]
     mood: Mood
+    lights: Lights
     /// Time not yet stepped.
     owed: f64
     focus: math.Vec3
@@ -105,9 +106,11 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         if option(asked, "calm").is_some() { dive.all_well() }
         if option(asked, "quiet").is_some() { dive.all_wrecked() }
         if option(asked, "still").is_some() { dive.all_healed(stage.reef, option(asked, "calm").is_some()) }
+        dive.set_sky(option(asked, "night").is_some(), option(asked, "restless").is_some())
         if option(asked, "wears") is .Some(names) { for name in names.split(",") { dive.lend(0, name) } }
     }
     let start = dive.divers[0].body
+    let lights = Lights { night: if dive.tonight.night { 1.0 } else { 0.0 } }
     let drone = dive.drone
     let view = View.open()
     view.quality = pinned ?? 1.0
@@ -117,7 +120,8 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
     bubbles.burst(to_v3(start.at))
     stage.creatures = each_creature(dive, [])
     let g = Game {
-        mood: Mood.of(dive.water_in(rules.area_at(dive.place.areas, start.at.x, start.at.z)))
+        mood: Mood.of(dive.water_in(rules.area_at(dive.place.areas, start.at.x, start.at.z))).darkened(lights.night)
+        lights
         was: dive.bodies()
         shelf: dive.shelf(0)
         desk: Desk {}
@@ -558,7 +562,11 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 g.hud.tell("Your buddy is diving again.", PAPER, 3.0)
             }
             .Passed { line } => g.hud.tell("${g.dive.place.lines[line].name}: from here on, you start again at this line.", PAPER, 4.0)
-            .Evening => g.hud.tell(if g.dive.healed() { "A new evening. Some of the animals are sick again, and the reef has more to find." } else { "A new evening. The animals are sick again, and the reef has more to find." }, PAPER, 5.0)
+            .Evening => if g.dive.tonight.rough() {
+                g.hud.tell("${sky_name(g.dive.tonight)}. ${sky_words(g.dive.tonight)}. The last animal you calm frees the prize.", sky_ink(g.dive.tonight), 7.0)
+            } else {
+                g.hud.tell(if g.dive.healed() { "A new evening. Some of the animals are sick again, and the reef has more to find." } else { "A new evening. The animals are sick again, and the reef has more to find." }, PAPER, 5.0)
+            }
             .Refused { who, why } => if who == g.me {
                 g.hud.tell(match why {
                     .InWater => "A new evening waits until your buddy is out of the water."
@@ -602,6 +610,11 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             .Struck { .. } | .Cracked { .. } | .Wrecked { .. } | .Glanced { .. } | .Shocked | .Opened { .. } => g.hear_drone(e)
             .Hammered { .. } | .Caught { .. } | .Knocked { .. } | .BoltOut { .. } | .Toppled { .. } | .BoltsFound { .. } | .SongBroken { .. } | .Shaken { .. } | .Jarred { .. } => g.hear_hammer(e)
             .PumpWoke | .Choked { .. } | .PartBroken { .. } | .PumpStopped { .. } | .Sliced { .. } | .RopeCut { .. } | .NetSunk { .. } | .MitesCalled | .MiteShocked { .. } | .MiteHit { .. } | .MiteWrecked { .. } => g.hear_pump(e)
+            .Won { find } => {
+                let .Gear { piece } = g.dive.haul[find].thing else { continue }
+                g.hud.tell("The evening’s prize has come loose: ${piece.name()}. Bring it up to keep it.", tier_ink(piece.tier()), 7.0)
+            }
+            .CalledOff => g.hud.tell("A calm evening again. The animals are as you left them.", PAPER, 5.0)
             .Again => {
                 g.was = g.dive.bodies()
                 g.focus = to_v3(g.dive.divers[g.me].body.at)
@@ -700,7 +713,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let me = if g.opening.on { rules.Body { at: g.opening.stands(g.stage.reef), vel: rules.P3.ZERO, yaw: 0.0 } } else { bodies[g.me] }
     let at = to_v3(me.at)
     let area = rules.area_at(g.dive.place.areas, me.at.x, me.at.z)
-    g.mood.ease(Mood.of(g.dive.water_in(area)).tidal(g.dive.tide, murk_by(g.dive, me.at, clock), g.dive.place.areas[area].water.steady), 1.0 - std.f32.exp(-1.5 * dt))
+    g.mood.ease(Mood.of(g.dive.water_in(area)).tidal(g.dive.tide, murk_by(g.dive, me.at, clock), g.dive.place.areas[area].water.steady).darkened(if g.dive.tonight.night { 1.0 } else { 0.0 }), 1.0 - std.f32.exp(-1.5 * dt))
     // The camera leads the way the diver is going, and a bite knocks it.
     g.focus = g.focus.lerp(at.add(to_v3(me.vel).scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
     let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10 + g.dive.shudder(me.at).to_f32() * 0.09 + g.engine.shakes(g.dive.pump, me.at) * 0.10
@@ -710,6 +723,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.cove.draw_near(g.dive, at, aspect, dt)
     let camera = if g.opening.on { g.film(aspect) } else { Camera.new(shaken.add(g.cove.pan()).add(v3(0.0, g.engine.lean * LEANS, 0.0)), aspect, g.cove.view_height()) }
 
+    g.lights.step(g.dive, dt)
     g.flesh.clear()
     let movers: Vec<Mover> = []
     let lamps = [Lamp.OFF, Lamp.OFF]
@@ -733,7 +747,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         lamps[i] = Lamp {
             at: g.poses[i].lamp(frame)
             aim: frame.turn(v3(0.0, -0.30, 1.0)).normalize_or_zero()
-            strength: if d.down { 2.0 } else { 9.0 * sight(d) * sight(d) }
+            strength: if d.down { 2.0 } else { 9.0 * sight(d) * sight(d) * g.lights.lamp(i) }
         }
     }
     g.flesh.gadgets(g.gadgets, g.dive, frames, g.poses, clock.to_f32())
@@ -890,6 +904,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         sight: sight(g.dive.divers[g.me])
         whole: g.opening.on && g.opening.scene == .Sealion
         healed: g.dive.healed()
+        living: g.lights.living(g.me)
+        embers: [g.lights.ember(g.me), g.lights.ember(other)]
     }, g.stage.reef, mut g.stage.scenery, g.stage.forest, g.plankton, g.bubbles, g.flats.mud, g.shafts, g.wakes, g.stage.creatures, w, h)
     if g.opening.on {
         g.hud.draw_story(g.opening, g.dive.beasts[LION], g.muted, dt, w, h, dot, mut g.view.globals)

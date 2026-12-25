@@ -41,6 +41,8 @@ pub const STORY: str = "KeyT"
     climbed: bool = false
     /// The kit you are reading about, or none for your own.
     kit: Option<rules.Kit> = Option<rules.Kit>.None
+    /// The evening you are reading about, while the shelf shows those on offer.
+    evening: Option<rules.Sky> = Option<rules.Sky>.None
     gear: Browse = Browse {}
     board: Pinboard = Pinboard {}
 }
@@ -80,6 +82,7 @@ pub fn Desk.press(mut k: Desk, d: rules.Dive, me: u64, s: rules.Shelf, code: str
         if p.tab().code != code { continue }
         // A clue being carried goes back first.
         if p == Page.Shelf && k.page == Page.Board && k.board.put_back() { return .Taken }
+        k.evening = .None
         k.page = if k.page == p { Page.Shelf } else { p }
         k.kit = .None
         if !k.gear.chosen() { k.gear.show_new(s) }
@@ -133,8 +136,10 @@ fn zone_words(d: rules.Dive, me: u64, s: rules.Shelf) -> str {
     "To ${mine.place().name} once $waits · [F] ${if next == d.place.zone { "Stay here" } else { "Go to $to" }}"
 }
 
-/// The shelf's keys: the swim keys look along it, R begins a new evening, and F asks for another zone.
+/// The shelf's keys: the swim keys look along it, R begins a new evening, N shows the evenings on offer, and F
+/// asks for another zone.
 fn Desk.press_shelf(mut k: Desk, d: rules.Dive, s: rules.Shelf, code: str) -> Press {
+    if k.evening.is_some() || code == EVENINGS { return k.press_evenings(d, s, code) }
     if code == "KeyR" { return .Chose { choice: .Evening } }
     if code == STORY { return .Story }
     if code == USE { if next_zone(d, s) is .Some(zone) { return .Chose { choice: .Travel { zone } } } }
@@ -357,6 +362,7 @@ fn Hud.shelf_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, x
     if board.len() > 0 { news.push("[C] $board") }
     if s.gear.fresh > 0 { news.push("[G] ${counted(s.gear.fresh, "new piece")} in the locker") }
     if d.evening_waits().is_none() { news.push("[R] Begin a new evening") }
+    if s.outlook.offers.len() > 0 { news.push(evening_news(s)) }
     for words in news { y = h.fitted_line(words, x, y, width, Set { size: 20.0 * size }) + line + 1.0 }
     if news.len() == 0 {
         let words = if s.fresh.len() > 0 { "Dive when you are ready." } else if k.climbed { "Your bag was empty this trip. Press [Space] by a find to bag it, then climb out to log it." } else { "The shelf is as you left it. Dive when you are ready." }
@@ -426,7 +432,7 @@ fn Hud.tabs(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, page: Page, p: S
         let tab = t.tab()
         let words = "[${tab.cap}] ${tab.name}"
         let news = match t {
-            .Shelf => if s.heading[0].is_none() && s.heading[1].is_some() { "YOUR TURN" } else if s.fresh.len() > 0 { "${s.fresh.len()} NEW" } else { "" }
+            .Shelf => if s.heading[0].is_none() && s.heading[1].is_some() || s.outlook.asks[0].is_none() && s.outlook.asks[1].is_some() { "YOUR TURN" } else if s.fresh.len() > 0 { "${s.fresh.len()} NEW" } else { "" }
             .Kit => ""
             .Locker => if s.gear.fresh > 0 { "${s.gear.fresh} NEW" } else { "" }
             .Board => board_news(d, me, s).0
@@ -507,7 +513,10 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
     let top = p.top + 32.0
     let drawing = Option<(rules.Item, f32, f32)>.None
     match k.page {
-        .Shelf => {
+        .Shelf => if k.offered(d, s) is .Some(it) {
+            h.evening_list(d, s, it, p)
+            h.evening_card(d, me, s, it, p)
+        } else {
             h.shelf(d, s, k, p)
             let picked = k.picked(s)
             // A low window has room for only the chosen find's own family beside its drawing.
@@ -535,11 +544,11 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
         }
     }
     h.footing(d, me, s, match k.page {
-        .Shelf => if s.entries.len() > 1 { "[W A S D] Look over the shelf" } else { "" }
+        .Shelf => if k.offered(d, s).is_some() { "[W] [S] Look over the evenings   [Esc] Shelf" } else if s.entries.len() > 1 { "[W A S D] Look over the shelf" } else { "" }
         .Kit => "[W] [S] Look over the kits"
         .Locker => if s.gear.hung.len() > 0 { "[A] [D] Slot   [W] [S] Piece" } else { "" }
         .Board => if k.board.carrying() { "[W] [S] Choose a question" } else { "[W A S D] Look over the board" }
-    }, lessons.station_hint(s, k), if k.page == Page.Shelf { "[T] See the opening again" } else { "" }, muted, p)
+    }, lessons.station_hint(s, k), if k.page == Page.Shelf && k.offered(d, s).is_none() { "[T] See the opening again" } else { "" }, muted, p)
     h.finish(mut globals)
     if drawing is .Some((item, y, room)) { if room > 40.0 { h.portrait.show(item, x, y, width, room, h.w, h.h, h.dot) } }
 }
