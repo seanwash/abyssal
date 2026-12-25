@@ -277,10 +277,12 @@ fn Mesh.machine(mut m: Mesh, mut k: Machine, d: rules.Drone) {
 /// Its charge gathering, and the shock going out.
 fn Mesh.volts(mut m: Mesh, mut k: Machine, d: rules.Drone) {
     let reach = rules.SHOCK_REACH.to_f32()
-    if d.doing is .Charge { ready, .. } {
+    if d.doing is .Charge { ready, again, .. } {
         let c = ready.to_f32()
         // How far it will reach is plain from the start.
         m.hoop(k.body.at, reach, 0.022, Skin { color: rgb(0x9fe8ff), glow: VOLTS.scale(0.5 + c * 0.8) })
+        // Two rings, one in the other, for two shocks.
+        if again { m.hoop(k.body.at, reach * 0.9, 0.022, Skin { color: rgb(0x9fe8ff), glow: VOLTS.scale(0.5 + c * 0.8) }) }
         m.hoop(k.body.at, std.f32.max(reach * c, 0.05), 0.016 + 0.03 * c, Skin { color: rgb(0xd8f6ff), glow: VOLTS.scale(0.6 + c * 1.6) })
         for _i in 0..3 + (c * 6.0).to_u32() {
             let way = v3(k.some(), k.some() * 0.7, k.some()).normalize_or_zero()
@@ -390,8 +392,11 @@ fn drone_caption(d: rules.Dive, me: u64) -> Option<Caption> {
     if m.wrecked() { return .Some(Caption { kick: "WRECKED", title: "Survey drone", act: "Its lens is dark." }) }
     let mine = m.prey == .Some(me)
     let reach = d.target(me) is .Drone
-    let act = if charging { if far < rules.SHOCK_REACH + 0.5 { "It’s charging: swim clear of the ring" } else { "It’s charging: stay outside the ring" } }
-        else if m.doing is .Reel { .. } { "It has shut tight. Watch for its next charge" }
+    // On its last section it shocks twice, and the ring is doubled for the first.
+    let last = m.hull <= 1.0
+    let act = if charging && last { if m.doing is .Charge { again: true, .. } { "It will shock twice: swim clear and stay clear" } else { "The second shock is coming: stay clear of the ring" } }
+        else if charging { if far < rules.SHOCK_REACH + 0.5 { "It’s charging: swim clear of the ring" } else { "It’s charging: stay outside the ring" } }
+        else if m.doing is .Reel { .. } { "It has shut tight, and blows glance off. Swim clear before it charges" }
         else if d.gets_through(me) {
             if reach { if v.carries(.Harpoon) { "Press [Space] to fire" } else if v.carries(.Medic) { "Press [Space] to cut its cables" } else { "Press [Space] to strike it" } }
             else if to.y.abs() > 1.2 && rules.hyp2(to.x, to.z) < 2.5 { if to.y < 0.0 { "Sink [J] to its depth to hit it" } else { "Rise [K] to its depth to hit it" } }
