@@ -368,7 +368,11 @@ fn caption(d: rules.Dive, me: u64, lessons: Lessons, near: Option<Near>, sounded
     if d.target(me) is rules.Target.Climb && hint.is_none() { return line_caption(d, me, lessons) ?? Caption {} }
     // A drone about to hurt them comes before the surge and the other machine.
     let shocks = drone_caption(d, me) is .Some(c) && c.alarm
-    if !shocks { if gate_caption(d, me, sounded) is .Some(c) { return c } }
+    if gate_caption(d, me, sounded) is .Some(c) {
+        if !shocks { return c }
+        // Both at once: the surge's word goes over the drone's.
+        if drone_caption(d, me) is .Some(m) { return Caption { sub: c.act.clone(), ..m } }
+    }
     if flap_caption(d, me) is .Some(c) { return c }
     if !shocks { if hammer_caption(d, me) is .Some(c) { if c.alarm { return c } } }
     if drone_caption(d, me) is .Some(c) { return c }
