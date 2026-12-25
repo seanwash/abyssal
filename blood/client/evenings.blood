@@ -105,6 +105,7 @@ pub fn Desk.space(k: Desk, d: rules.Dive, s: rules.Shelf) -> Plunge {
 
 /// The big button's words, and whether pressing it does anything.
 fn Desk.space_words(k: Desk, d: rules.Dive, me: u64, s: rules.Shelf) -> (str, bool) {
+    if s.ending { return ("[Space] Turn the page", true) }
     if s.outlook.offers.len() == 0 { return ("[Space] Dive", true) }
     // While it settles it reads as it will in a moment.
     let does = Desk { settles: 0.0, ..k }.space(d, s)

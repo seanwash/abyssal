@@ -112,6 +112,8 @@ fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
     Tonight { sky: Sky },
     /// Break up piece `spare` to move its line `line` onto piece `keep`, in the place of `over` if it has no room.
     Rerig { keep: u16, spare: u16, line: u64, over: u64 },
+    /// You have seen the end of page two.
+    SawEnding,
 }
 
 /// Why the station would not do it.
@@ -130,6 +132,7 @@ pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
         .Travel { zone } => d.head_for(who, zone)
         .Tonight { sky } => d.ask_for(who, sky)
         .Rerig { keep, spare, line, over } => d.rerig(who, keep, spare, line, over)
+        .SawEnding => d.see_ending(who)
     }
     if refused is .Some(why) { d.events.push(Event.Refused { who, why }) }
     d.take_up(reef)

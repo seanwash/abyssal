@@ -277,3 +277,25 @@ test "either machine's clue asks whose it was, and no answer opens before all th
     d.choose(reef, 0, .Pin { item: .SignScarrowby, question: .Machine })
     for i in 0u64..3 { assert d.shelf(0).case.open(.Machine, i) }
 }
+
+test "page two’s end is due once to each diver, and waits for one who was away" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.seat(reef, 1, B)
+    for q in Question.values() {
+        d.pin_all(reef, q)
+        assert !d.shelf(0).ending && !d.shelf(1).ending
+        for who in 0u64..2 { d.choose(reef, who, .Mark { question: q, answer: right_answer(q) }) }
+    }
+    assert d.shelf(0).ending && d.shelf(1).ending
+    d.choose(reef, 0, Choice.read(Choice.SawEnding.write()) ?? Choice.Evening)
+    let seen = Dive.new(reef, Log.new())
+    for who in 0u64..2 {
+        let told = seen.read(d.write(who, 0, true))
+        assert told is .Some(it) && it.shelf is .Some(s) && s.ending == (who == 1)
+    }
+    let back = Dive.new(reef, Log.read(d.log.write()) ?? Log.new())
+    back.seat(reef, 0, A)
+    back.seat(reef, 1, B)
+    assert !back.shelf(0).ending && back.shelf(1).ending
+}

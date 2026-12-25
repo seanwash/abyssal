@@ -49,6 +49,7 @@ pub fn Choice.write(c: Choice) -> Vec<u8> {
         .Travel { zone } => [4, zone.tag(), 0]
         .Tonight { sky } => [5, sky.bits().to_u64(), 0]
         .Rerig { .. } => [6, 0, 0]
+        .SawEnding => [12, 0, 0]
     }
     [WIRE, row[0].to_u8(), row[1].to_u8(), row[2].to_u8()]
 }
@@ -66,6 +67,7 @@ pub fn Choice.read(b: [u8]) -> Option<Choice> {
         2 => .Some(.Mark { question: Question.at(b[2].to_u64())?, answer: b[3].to_u64() })
         10 => .Some(.Wear { piece: b[2].to_u16() * 256 + b[3].to_u16() })
         11 => .Some(.GiveAway { piece: b[2].to_u16() * 256 + b[3].to_u16() })
+        12 => .Some(.SawEnding)
         3 => .Some(.Kit { kit: Kit.at(b[2].to_u64())? })
         4 => .Some(.Travel { zone: Zone.at(b[2].to_u64())? })
         _ => .None
@@ -173,7 +175,7 @@ fn read_loot(mut r: std.bytes.Reader, mut l: Loot) -> Option<()> {
 
 fn Pen.shelf(mut p: Pen, s: Shelf) {
     p.out.push_u32_le(s.trips)
-    p.byte((if s.yours { 1u8 } else { 0 }) + (match s.kept { .Nowhere => 0u8, .Saved => 2, .Failed => 4 }))
+    p.byte((if s.yours { 1u8 } else { 0 }) + (match s.kept { .Nowhere => 0u8, .Saved => 2, .Failed => 4 }) + (if s.ending { 8u8 } else { 0 }))
     p.byte(s.fresh.len().to_u8())
     for i in s.fresh { p.byte(i.tag().to_u8()) }
     p.byte(s.entries.len().to_u8())
@@ -196,7 +198,7 @@ fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     let s = Shelf {
         trips, yours: flags & 1 != 0, kept: if flags & 2 != 0 { .Saved } else if flags & 4 != 0 { .Failed } else { .Nowhere }, fresh: [], entries: []
         case: Case { pins: [], settled: [], marks: [] }, gear: Rack { hung: [], fresh: 0 }, zones: [], heading: [.None, .None]
-        outlook: Outlook { open: false, offers: [], asks: [.None, .None] }
+        outlook: Outlook { open: false, offers: [], asks: [.None, .None] }, ending: flags & 8 != 0
     }
     for _i in 0..r.u8()? { s.fresh.push(Item.at(r.u8()?.to_u64())?) }
     for _i in 0..r.u8()? {

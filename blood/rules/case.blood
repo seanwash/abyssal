@@ -321,7 +321,7 @@ pub fn CasePage.words(p: CasePage) -> PageWords {
         // What they are after is for page three.
         .Two => PageWords {
             name: "Page two", head: "PAGE TWO", title: "Who is doing this?"
-            end: "The pipe feeds the bloom, and the machines that hammer the seabed are Thole & Marrow’s. The pipe runs on into the dark, toward the canyon. What are they after down there?"
+            end: "The pipe feeds the bloom, and the machines that hammer the seabed are Thole & Marrow’s. The pipe runs on into the dark, toward the canyon. What are they after down there? The story rests here for now."
         }
     }
 }

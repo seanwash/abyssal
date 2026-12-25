@@ -23,11 +23,11 @@ pub fn Page.tab(p: Page) -> Tab {
 /// The key that does what the open page offers. Space always dives.
 pub const USE: str = "KeyF"
 
-/// The key that tells the opening again, from the shelf.
+/// The key that tells the opening again from the shelf, and the end of page two from the board.
 pub const STORY: str = "KeyT"
 
 /// What became of a key pressed at the station.
-@derive(Copy) pub enum Press { Unused, Taken, Story, Chose { choice: rules.Choice } }
+@derive(Copy) pub enum Press { Unused, Taken, Story { tale: Tale }, Chose { choice: rules.Choice } }
 
 /// How long the screen has been open, and what it has shown so far.
 @derive(Copy) pub struct Desk {
@@ -144,7 +144,7 @@ fn zone_words(d: rules.Dive, me: u64, s: rules.Shelf) -> str {
 fn Desk.press_shelf(mut k: Desk, d: rules.Dive, s: rules.Shelf, code: str) -> Press {
     if k.evening.is_some() || code == EVENINGS { return k.press_evenings(d, s, code) }
     if code == "KeyR" { return .Chose { choice: .Evening } }
-    if code == STORY { return .Story }
+    if code == STORY { return .Story { tale: .Opening } }
     if code == USE { if next_zone(d, s) is .Some(zone) { return .Chose { choice: .Travel { zone } } } }
     let .Some((right, down)) = way(code) else { return .Unused }
     let .Some(from) = k.picked(s) else { return .Taken }
@@ -477,7 +477,7 @@ fn buddy_words(d: rules.Dive, me: u64, party: bool) -> (str, str) {
 }
 
 /// Under every page: your buddy, what the swim keys do here or what a newcomer has to learn, whether the
-/// sound is off, how to see the opening `again`, and the big button, which says what it does.
+/// sound is off, how to see a story `again`, and the big button, which says what it does.
 fn Hud.footing(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, keys: str, hint: Option<(Lesson, str)>, again: str, muted: bool, p: Spread) {
     let other = d.divers[1 - me]
     let (words, more) = buddy_words(d, me, s.kept != rules.Kept.Nowhere)
@@ -553,7 +553,7 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
         .Kit => "[W] [S] Look over the kits"
         .Locker => if k.gear.rig.is_some() { "[W] [S] Look over the lines" } else if s.gear.hung.len() > 0 { "[A] [D] Slot   [W] [S] Piece" } else { "" }
         .Board => if k.board.carrying() { "[W] [S] Choose a question" } else { "[W A S D] Look over the board" }
-    }, lessons.station_hint(s, k), if k.page == Page.Shelf && k.offered(d, s).is_none() { "[T] See the opening again" } else { "" }, muted, p)
+    }, lessons.station_hint(s, k), if k.page == Page.Shelf && k.offered(d, s).is_none() { "[T] See the opening again" } else if k.page == Page.Board && s.case.closed(.Two) { "[T] See the end of page two again" } else { "" }, muted, p)
     h.finish(mut globals)
     if drawing is .Some((item, y, room)) { if room > 40.0 { h.portrait.show(item, x, y, width, room, h.w, h.h, h.dot) } }
 }

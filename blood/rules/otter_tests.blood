@@ -173,3 +173,18 @@ test "both browsers are told where the otter’s pup is, whatever holds it" {
     }
     assert home && adrift && carried && wrapped
 }
+
+test "the otter has her pup while the party is elsewhere, until a new evening parts them" {
+    let slough = Zone.ElkhornSlough.reef()
+    let l = Log.new()
+    l.trips = 1
+    let d = Dive.new(slough, move l)
+    d.seat(slough, 0, A)
+    assert !d.pup_home()
+    d.all_well()
+    d.travel(Reef.cannery_row())
+    assert d.pup_home()
+    d.travel(slough)
+    d.choose(slough, 0, .Evening)
+    assert !d.pup_home()
+}

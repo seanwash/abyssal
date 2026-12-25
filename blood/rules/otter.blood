@@ -402,6 +402,14 @@ pub fn Dive.reunion(d: Dive) -> Option<f64> {
     }
 }
 
+/// Whether the otter has her pup, by this evening or by the slough's as the party left it. A new evening parts them
+/// again, and one that nobody has seen yet counts as that.
+pub fn Dive.pup_home(d: Dive) -> bool {
+    let all = d.beasts.clone()
+    for e in d.evenings { for b in e.beasts { all.push(b) } }
+    all.any({ b => b.calm && b.mind is .Otter(o) && o.pup is .Home { .. } })
+}
+
 /// Whether animal `i`, just calmed by diver `by`, keeps what it leaves for now. She does, until she has her pup.
 fn Dive.keeps_back(mut d: Dive, i: u64, by: u64) -> bool {
     let .Otter(o) = d.beasts[i].mind else { return false }

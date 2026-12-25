@@ -194,6 +194,7 @@ fn Desk.press_board(mut k: Desk, s: rules.Shelf, code: str) -> Press {
         return .Taken
     }
     if code == USE { return k.board.act(s) }
+    if code == STORY && s.case.closed(.Two) { return .Story { tale: .Ending } }
     .Unused
 }
 
