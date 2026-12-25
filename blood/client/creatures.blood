@@ -39,7 +39,7 @@ pub fn words_of(b: rules.Beast) -> Words {
     match b.mind {
         .Lingcod(_) => lingcod_words()
         .Cabezon(_) => cabezon_words()
-        .Sealion(_) => sealion_words()
+        .Sealion(doing) => sealion_words(doing)
         .Octopus(o) => octopus_words(o)
         .Ray(_) => batray_words()
         .Otter(_) => otter_words()
@@ -107,7 +107,7 @@ fn Creature.move_form(mut c: Creature, b: rules.Beast, at: math.Vec3, reef: rule
             .Sealion(l)
         }
         .Octopus(o) => {
-            if b.mind is .Octopus(is) { beat = o.step(b, is, at, reef, dt) }
+            if b.mind is .Octopus(is) { beat = o.step(b, is, at, c.near, reef, dt) }
             .Octopus(o)
         }
         .Ray(f) => {
