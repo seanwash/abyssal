@@ -111,7 +111,7 @@ pub fn Shafts.draw(s: Shafts) needs { Gpu } {
 }
 
 /// Which piece the locker's page is on, in which slot, and the seconds X has been held to part with it.
-@derive(Copy) pub struct Browse { id: u16 = 0, slot: rules.Slot = rules.Slot.Tank, parting: Option<f32> = Option<f32>.None }
+@derive(Copy) pub struct Browse { id: u16 = 0, slot: rules.Slot = rules.Slot.Tank, parting: Option<f32> = Option<f32>.None, rig: Option<Rig> = Option<Rig>.None }
 
 /// Seconds X is held to part with a piece for good: longer for a named one.
 fn parting_time(t: rules.Tier) -> f32 { if t == rules.Tier.Named { 2.0 } else { 0.8 } }
@@ -158,17 +158,25 @@ pub fn Browse.show_new(mut b: Browse, s: rules.Shelf) {
 /// it off, and holding X parts with it.
 pub fn Browse.press(mut b: Browse, s: rules.Shelf, code: str) -> Press {
     b.parting = .None
+    if b.rig is .Some(r) {
+        b.press_rig(s, r, code)
+        return .Taken
+    }
     if way(code) is .Some((right, _)) && right != 0.0 {
         let slots = rules.Slot.values()
         b = Browse { slot: slots[(b.slot.tag() + (if right > 0.0 { 1 } else { slots.len() - 1 })) % slots.len()] }
         return .Taken
     }
     let all = in_order(s.gear, b.slot)
-    let ours = way(code).is_some() || code == USE || code == "KeyX"
+    let ours = way(code).is_some() || code == USE || code == RERIG || code == "KeyX"
     if all.len() == 0 || !ours { return if ours { .Taken } else { .Unused } }
     let at = b.at(all)
     let h = all[at]
     b.id = h.piece.id
+    if code == RERIG {
+        if movable(s, h).len() > 0 { b.rig = .Some(Rig {}) }
+        return .Taken
+    }
     if code == USE { return .Chose { choice: .Wear { piece: h.piece.id } } }
     if code == "KeyX" {
         if h.by == rules.Holder.Nobody { b.parting = .Some(0.0) }
@@ -187,6 +195,7 @@ pub fn Browse.hold(mut b: Browse, s: rules.Shelf, down: bool, dt: f32) -> Option
     if !down || all.len() == 0 { return .None }
     let at = b.at(all)
     let h = all[at]
+    if b.rig is .Some(r) { return b.hold_rig(s, h, r, held + dt) }
     if h.piece.id != b.id || h.by != rules.Holder.Nobody { return .None }
     if held + dt < parting_time(h.piece.tier()) {
         b.parting = .Some(held + dt)
@@ -285,7 +294,7 @@ fn Hud.piece_card(mut h: Hud, it: rules.Hung, worn: Option<rules.Piece>, x: f32,
     let ink = tier_ink(piece.tier())
     let line = 24.0 * size
     let y = h.fitted_line(piece.name(), x, top, width, Set { size: 30.0 * size, ink }) + line
-    h.left("${tier_word(piece.tier())} ${slot_word(piece.slot)} · ${piece.kind()}", x, y, Set { size: 20.0 * size, ink: SOFT })
+    h.left("${tier_word(piece.tier())} ${slot_word(piece.slot)} · ${piece.kind()}${if piece.rerigged() { " · re-rigged" } else { "" }}", x, y, Set { size: 20.0 * size, ink: SOFT })
     y += line * 1.35
     for perk in piece.lines() { y = h.fitted_line(perk.words(), x, y, width, Set { size: BODY * size }) + line }
     if piece.title is .Named { power } { y = h.wrapped(power.facts().power, x, y + 3.0, width, line, Set { size: BODY * size, ink }) + line }
@@ -334,6 +343,7 @@ fn Hud.locker_card(mut h: Hud, s: rules.Shelf, b: Browse, p: Spread) {
     let size = h.fit(foot, { mut g, size => g.piece_card(it, worn, x, p.top + 34.0, width, foot, size) })
     let _ = h.piece_card(it, worn, x, p.top + 34.0, width, foot, size)
     let act = match it.by { .You => "[F] Take off", .Buddy => "Your buddy is wearing that.", .Nobody | .Gone => "[F] Wear" }
+    if movable(s, it).len() > 0 { act = "$act   [R] Re-rig" }
     let _ = h.offer(act, p)
     if it.by != rules.Holder.Nobody { return }
     // The hold fills behind its own words, well away from Wear.

@@ -27,7 +27,8 @@ fn Desk.offered(k: Desk, d: rules.Dive, s: rules.Shelf) -> Option<Choosing> {
     .Some(evenings(s)[0])
 }
 
-/// The keys while they are shown: W and S go along them, F asks for one, and N goes back to the finds.
+/// The keys while they are shown: W and S go along them, F takes back what you asked for, and N goes back to the
+/// finds. Space asks, and `space` says so.
 fn Desk.press_evenings(mut k: Desk, d: rules.Dive, s: rules.Shelf, code: str) -> Press {
     if s.outlook.offers.len() == 0 {
         k.evening = .None
@@ -43,13 +44,20 @@ fn Desk.press_evenings(mut k: Desk, d: rules.Dive, s: rules.Shelf, code: str) ->
         k.evening = .None
         return .Taken
     }
-    if code == USE { return if blocked(d, s, now.sky).is_some() { .Taken } else { .Chose { choice: .Tonight { sky: now.sky } } } }
+    if code == USE { return if s.outlook.asks[0] is .Some(sky) { .Chose { choice: .Tonight { sky } } } else { .Taken } }
     let .Some((_, down)) = way(code) else { return .Unused }
     let at: u64 = 0
     for i in 0..all.len() { if all[i].sky == now.sky { at = i } }
     if down > 0.0 { at = std.num.min(at + 1, all.len() - 1) } else if down < 0.0 && at > 0 { at -= 1 }
     k.evening = .Some(all[at].sky)
     .Taken
+}
+
+/// Turns to the evenings, at this one.
+pub fn Desk.read_about(mut k: Desk, sky: rules.Sky) {
+    k.page = .Shelf
+    k.evening = .Some(sky)
+    k.settles = 0.6
 }
 
 fn sky_name(s: rules.Sky) -> str { if s.night && s.restless { "Restless night" } else if s.night { "Night" } else if s.restless { "Restless" } else { "Calm evening" } }
@@ -68,11 +76,50 @@ fn evening_news(s: rules.Shelf) -> str {
 }
 fn asked(s: rules.Sky) -> str { if s.night && s.restless { "a restless night" } else if s.night { "a night dive" } else if s.restless { "a restless evening" } else { "a calm evening" } }
 
-/// Why nobody can ask for this evening now, or nothing if they can.
-fn blocked(d: rules.Dive, s: rules.Shelf, sky: rules.Sky) -> Option<str> {
-    if s.outlook.asks[0] == .Some(sky) { return .None }
-    if !sky.rough() { return if d.tonight.rough() { .None } else { .Some("This is the evening you are having.") } }
-    if d.gives_way() { .None } else if d.tonight == sky { .Some("This is the evening you are having.") } else { .Some("Calm the animals still sick, then ask.") }
+/// What Space does at the station. It only ever dives into the evening the button names.
+@derive(Copy, Eq) pub enum Plunge {
+    Dive,
+    /// Ask for the evening being read about, which begins at once if nobody else has to agree.
+    Ask { sky: rules.Sky },
+    /// Show the evening you asked for and are waiting on, since diving now would be into another.
+    Show { sky: rules.Sky },
+    Nothing,
+}
+
+/// Whether the evening on is a rough one that is over, so that asking for the same is asking for a new one.
+fn over(d: rules.Dive, sky: rules.Sky) -> bool { sky.rough() && d.tonight == sky && d.begun && d.all_calm() }
+
+pub fn Desk.space(k: Desk, d: rules.Dive, s: rules.Shelf) -> Plunge {
+    if s.outlook.offers.len() == 0 { return .Dive }
+    let now = if k.page == Page.Shelf { k.offered(d, s) } else { Option<Choosing>.None }
+    if k.settles > 0.0 { return .Nothing }
+    if s.outlook.asks[0] is .Some(mine) {
+        let .Some(e) = now else { return .Show { sky: mine } }
+        if e.sky == mine { return .Nothing }
+    }
+    let .Some(e) = now else { return .Dive }
+    if d.tonight == e.sky && !over(d, e.sky) { return .Dive }
+    if e.sky.rough() && !d.gives_way() { return .Nothing }
+    .Ask { sky: e.sky }
+}
+
+/// The big button's words, and whether pressing it does anything.
+fn Desk.space_words(k: Desk, d: rules.Dive, me: u64, s: rules.Shelf) -> (str, bool) {
+    if s.outlook.offers.len() == 0 { return ("[Space] Dive", true) }
+    // While it settles it reads as it will in a moment.
+    let does = Desk { settles: 0.0, ..k }.space(d, s)
+    let alone = !d.divers[1 - me].here
+    match does {
+        .Dive => ("[Space] Dive · ${sky_name(d.tonight)}", true)
+        .Show { sky } => ("[Space] You asked for ${asked(sky)}", true)
+        .Nothing => (if s.outlook.asks[0].is_some() { "Waiting for your buddy" } else { "Not yet" }, false)
+        .Ask { sky } => {
+            let agreed = alone || s.outlook.asks[1] == .Some(sky)
+            (if !sky.rough() { if agreed { "[Space] Call it off" } else { "[Space] Ask to call it off" } }
+                else if agreed { if over(d, sky) { "[Space] Begin a new ${sky_name(sky)}" } else { "[Space] Begin ${sky_name(sky)}" } }
+                else { "[Space] Ask for ${sky_name(sky)}" }, true)
+        }
+    }
 }
 
 /// The list: every evening's name, what it is like and its prize, and what each of you asks for.
@@ -102,19 +149,20 @@ fn Hud.evening_list(mut h: Hud, d: rules.Dive, s: rules.Shelf, now: Choosing, p:
     if all.len() < 4 { let _ = h.wrapped("Bring a prize home, and both can come at once.", p.x + 18.0, y + 22.0, p.wide - 36.0, 24.0, Set { size: SMALL, face: Face.Italic, ink: SOFT }) }
 }
 
-/// The card: what the chosen evening changes, its prize beside what each of you wears there, and what F does.
+/// The card: what the chosen evening changes, its prize beside what each of you wears there, and how it stands.
 fn Hud.evening_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, now: Choosing, p: Spread) {
     let (x, width) = (p.side + 20.0, p.broad - 40.0)
     let size = h.fit(p.foot - 60.0, { mut g, size => g.evening_words(s, now, x, p.top + 36.0, width, size) })
     let _ = h.evening_words(s, now, x, p.top + 36.0, width, size)
     let other = d.divers[1 - me]
-    let both = other.here
-    let act = match blocked(d, s, now.sky) {
-        .Some(why) => why
-        .None => if s.outlook.asks[0] == .Some(now.sky) { if both && !other.aboard { "Waiting for your buddy to climb out · [F] Never mind" } else { "Waiting for your buddy to agree · [F] Never mind" } }
-            else if !both || s.outlook.asks[1] == .Some(now.sky) { if now.sky.rough() { "[F] Begin this evening" } else { "[F] Call off tonight’s, and lose its prize" } }
-            else { "[F] Ask your buddy for this evening" }
-    }
+    let rough = now.sky.rough()
+    let act = if s.outlook.asks[0] == .Some(now.sky) { if other.here && !other.aboard { "Waits for your buddy to climb out · [F] Never mind" } else { "Waits for your buddy to agree · [F] Never mind" } }
+        else if rough && d.prize_waits() { "Tonight’s prize is still in the water. Bring it up first." }
+        else if d.tonight == now.sky && !over(d, now.sky) { "This is the evening you are having." }
+        else if !rough { "Tonight’s prize would be lost. The animals stay as they are." }
+        else if !d.gives_way() { "Calm the animals still sick first." }
+        else if s.outlook.asks[1] == .Some(now.sky) { "Your buddy asks for this evening." }
+        else { "" }
     let _ = h.offer(act, p)
 }
 
@@ -125,8 +173,8 @@ fn Hud.evening_words(mut h: Hud, s: rules.Shelf, now: Choosing, x: f32, top: f32
     let .Some(o) = now.offer else {
         return h.wrapped("Nothing about the water or the songs is different. Gear still comes loose beside the animals you calm.", x, y, width, line, body)
     }
-    if o.sky.night { y = h.wrapped("Hold still, and your lamp sinks to an ember while everything alive begins to glow. Swim, and it flares up again.", x, y, width, line, body) + line * 1.4 }
-    if o.sky.restless { y = h.wrapped("Every animal changes one note of its song, and a different one each time round. The plate leaves that note blank. Listen for it.", x, y, width, line, body) + line * 1.4 }
+    if o.sky.night { y = h.wrapped("Hold still, and your lamp sinks to an ember and living things glow. Swim, and it flares: a dazzled animal hears no notes, so dodge, then hold still to sing.", x, y, width, line, body) + line * 1.4 }
+    if o.sky.restless { y = h.wrapped("Every animal changes one note of its song, and a different one each time round. That note is left blank. Watch its body flash violet, short or long, and listen.", x, y, width, line, body) + line * 1.4 }
     y = h.head("THE PRIZE", x, y + 6.0 * size)
     let gold = tier_ink(if o.named > 0 { rules.Tier.Named } else { rules.Tier.Rare })
     y = h.fitted_line(prize_words(o), x, y + 4.0, width, Set { size: 26.0 * size, ink: gold }) + line

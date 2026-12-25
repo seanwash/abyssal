@@ -165,7 +165,9 @@ pub struct Dive {
     pub prize: Slot
     pub won: bool
     /// Whether an animal or a machine has given anything up this evening.
-    begun: bool
+    pub begun: bool
+    /// Seconds each diver's lamp still dazzles animals.
+    glares: [f64; 2]
     /// The evening each diver has asked for.
     asks: [Option<Sky>; 2]
     /// The area each diver last ran out of air in, as the zone lists them.
@@ -212,6 +214,7 @@ pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
         prize: .Lamp
         won: false
         begun: false
+        glares: [0.0, 0.0]
         asks: [.None, .None]
         fell: [0, 0]
         log: move log
@@ -554,6 +557,7 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
     }
     d.clock += dt
     for i in 0u64..2 { if d.divers[i].swimming() { d.breathe(i, dt) } }
+    for i in 0u64..2 { d.glares[i] = d.glare(i, d.glares[i], dt) }
     d.even_out(dt)
     let on = d.act(reef, dt)
     d.gather(reef, on, dt)
@@ -658,7 +662,7 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
             .Bag { find } => if stroke.act && d.haul[find].thing.pry() { on[i] = .Some(find) }
             // One press climbs out, so a key still held does not dive straight back in.
             .Climb => if stroke.beat != Beat.Rest { d.climb(i) }
-            .Calm { beast } => if stroke.beat != Beat.Rest { d.answer(beast, i, stroke.beat) }
+            .Calm { beast } => if stroke.beat != Beat.Rest && !d.dazzling(i) { d.answer(beast, i, stroke.beat) }
             .Share { who } => if stroke.act { d.share_air(who, i, dt) }
             .Buddy { who } => if stroke.act {
                 reviving[who] = true
