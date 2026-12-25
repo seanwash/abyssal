@@ -39,6 +39,7 @@ fn Game.marks_line(g: Game, line: u64, way: rules.Way, words: str, ink: Ink) -> 
     let y = g.dive.divers[g.me].body.at.y
     let it = g.dive.place.lines[line]
     let end = way.first.u == it.at.u && way.first.v == it.at.v
+    if g.stage.reef.dips(way, g.dive.divers[g.me].body.at) is .Some(low) { return Mark { at: to_v3(low), words: "${it.name}, through the pump$words · ${way.far.to_u32()} m", ink, end: false, clear: [] } }
     let at = to_v3(way.first.at_height(std.f64.min(y, -0.6)))
     let clear: Vec<math.Vec3> = []
     let deep: f64 = -0.6

@@ -130,6 +130,28 @@ test "from behind the wrecked pump the mark leads a diver out through its middle
     }
 }
 
+test "a diver who goes up for air behind the wrecked pump is sent down again to get out" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (aside, on) in [(0.0f64, 0.5f64), (-3.0, 4.0), (2.5, 12.0)] {
+        let d = at_line(reef, 2, 5.0)
+        d.divers[0].body.at = uv(PUMP.u + aside, PUMP.v + PUMP_DEEP + on).at_height(-1.0)
+        let out = false
+        for _i in 0..(60.0 / DT).to_u64() {
+            let at = d.divers[0].body.at
+            if to_map(at.x, at.z).v < PUMP.v - 1.0 {
+                out = true
+                break
+            }
+            // They keep their depth unless the mark lies lower.
+            let way = reef.way(d.map_of(0), HARBOR_LINE)
+            let to = reef.dips(way, at) ?? way.first.at_height(at.y)
+            d.divers[0].air = AIR_MAX
+            d.tick(reef, [d.steers_for(0, to_map(to.x, to.z), to.y), Stroke {}])
+        }
+        assert out
+    }
+}
+
 test "no place the board or a mark names tells of the pump until the party has stopped it" {
     let reef = Zone.ElkhornSlough.reef()
     for stilled in [false, true] {
