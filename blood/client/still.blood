@@ -1,0 +1,59 @@
+/// How a diver who keeps still looks: dug in on the bottom behind a rim of mud, or holding on to kelp or eelgrass.
+namespace client
+
+/// How far in front of a diver their hands close on a blade.
+const BLADE_OFF: f64 = 0.7
+
+fn grasps_at(b: rules.Body) -> math.Vec3 { to_v3(b.at.plus(rules.P3 { x: std.f64.sin(b.yaw) * BLADE_OFF, y: 0.0, z: std.f64.cos(b.yaw) * BLADE_OFF })) }
+
+/// How far a diver who has dug in lies into the mud.
+const LIES_IN: f64 = 0.17
+
+/// The mud a diver has heaped up round them by the time they are `dug` in.
+fn Mesh.burrow(mut m: Mesh, b: rules.Body, dug: f32, ground: rules.Ground, muddy: bool) {
+    let f = Frame.new(to_v3(b.at), b.yaw.to_f32(), 0.0, 0.0)
+    let ribs: Vec<Rib> = []
+    for i in 0u64..=28 {
+        let turn = (i % 28).to_f32() / 28.0 * 6.2831853
+        let (s, c) = std.f32.sin_cos(turn)
+        let odd = 0.5 + 0.5 * std.f32.sin(turn * 5.0 + 1.0) * std.f32.cos(turn * 3.0)
+        // Broad and low, and mostly under the floor, so that only a soft bank shows.
+        ribs.push(rib(f.laid(v3(s * (0.60 + 0.08 * odd), -0.05, c * 1.10 - 0.32), ground), (0.24 + 0.12 * odd) * dug, (0.13 + 0.07 * odd) * dug))
+    }
+    m.tube(ribs, math.Vec3.Y, Skin.plain(if muddy { 0x565039 } else { 0x857a60 }))
+}
+
+/// The blades a diver who holds on has wound round them, as an otter does, from the floor up. `f` is their body's frame.
+fn Mesh.wrapped(mut m: Mesh, f: Frame, clock: f32, grass: bool) {
+    let skin = Skin { mottle: 0.4, ..Skin.plain(if grass { 0x6f9a34 } else { 0x7d6a24 }) }
+    for n in 0u64..3 {
+        let odd = n.to_f32() * 2.1
+        let ribs: Vec<Rib> = []
+        for i in 0u64..=26 {
+            let k = i.to_f32() / 26.0
+            // A turn and a half round the body, with an end that hangs to the root and one that streams off.
+            let round = std.f32.clamp((k - 0.22) / 0.56, 0.0, 1.0)
+            let (s, c) = std.f32.sin_cos(round * 9.4 + 3.14 + odd * 0.3)
+            let loose = std.f32.max(0.22 - k, 0.0) * 4.5
+            let streams = std.f32.max(k - 0.78, 0.0) * 4.5
+            let sway = std.f32.sin(clock * 0.9 + odd + k * 5.0) * 0.10 * (loose + streams)
+            ribs.push(rib(f.out(v3(s * 0.27 + sway, c * 0.21 - loose * 0.8 + streams * 0.25, 0.28 - n.to_f32() * 0.30 - round * 0.22 - streams * 0.5)), if grass { 0.022 } else { 0.034 }, 0.008))
+        }
+        m.tube(ribs, math.Vec3.Y, skin)
+    }
+}
+
+/// Mud flies as a diver digs in, and settles once they lie still. `was` is how far each had dug a frame ago.
+fn Mud.dig(mut m: Mud, was: f64, dug: f64, floor: math.Vec3) {
+    if dug > 0.0 && was <= 0.0 { for _i in 0..5 { m.puff(floor, 0.5, 0.26, 0.42, 1.8) } }
+    if dug >= 1.0 && was < 1.0 { for _i in 0..9 { m.puff(floor, 0.8, 0.34, 0.45, 2.6) } }
+}
+
+/// What to say to a diver whose gear works while they keep still.
+fn still_caption(d: rules.Dive, me: u64) -> Option<Caption> {
+    let grass = d.place.zone == rules.Zone.ElkhornSlough
+    if d.rafts(me) { return .Some(Caption { act: (if grass { "You drift with the eelgrass, and hardly use any air." } else { "You drift with the kelp, and hardly use any air." }).clone() }) }
+    if d.divers[me].dug_in() { return .Some(Caption { act: "You’re dug in. Nothing can shove you." }) }
+    if d.target(me) is rules.Target.Frond { return .Some(Caption { act: (if grass { "Hold [Space] to hold on to the eelgrass" } else { "Hold [Space] to hold on to the kelp" }).clone() }) }
+    .None
+}

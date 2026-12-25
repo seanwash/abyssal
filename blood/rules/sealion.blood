@@ -69,7 +69,7 @@ fn Dive.sealion_flail(mut d: Dive, mut s: Beast) {
     for i in 0u64..2 {
         let to = d.divers[i].body.at.less(s.body.at)
         if !d.divers[i].swimming() || to.length() > FLAIL { continue }
-        d.divers[i].body.vel = d.divers[i].body.vel.plus(P3 { y: 0.0, ..to }.unit().times(3.0))
+        d.shove(i, P3 { y: 0.0, ..to }.unit().times(3.0))
         d.wound(mut s, i, FLAIL_AIR)
     }
 }

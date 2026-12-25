@@ -1,0 +1,145 @@
+/// What Harbor Seal's Whisker shows its wearer: the wake that each animal and machine leaves in the water, two threads
+/// of light wound round each other that spread and fade as the water settles. Animals leave pearl and machines ember.
+/// It only adds light, so murk that hides whatever made it does not hide the way it went.
+namespace client
+
+/// Seconds a wake lasts, and metres from one eddy in it to the next.
+const TRAIL_LASTS: f32 = 14.0
+const EDDY_APART: f32 = 0.35
+/// How fast something has to go through the water around it to leave one.
+const STIRS_WATER: f32 = 0.35
+/// Farther than this from its last eddy, it did not swim here.
+const TOO_FAR_TO_JOIN: f32 = 2.5
+
+const WAKE_VS: str = r#"
+layout(location = 0) in vec3 at; layout(location = 1) in vec3 how; layout(location = 2) in vec3 tint;
+out vec3 q; out vec3 c; out vec3 p;
+void main() { q = how; c = tint; p = at; gl_Position = project(at); }"#
+
+const WAKE_FS: str = r#"
+in vec3 q; in vec3 c; in vec3 p; out vec4 color;
+void main() {
+  // q is how far across it is, -1 to 1, how far along in metres, and how much of it is left.
+  float x = q.x, turn = sin(q.y * 2.6 - TIME * 0.7) * 0.46;
+  float a = exp(-(x - turn) * (x - turn) * 60.0), b = exp(-(x + turn) * (x + turn) * 60.0);
+  float halo = exp(-x * x * 5.0) * smoothstep(1.0, 0.6, abs(x));
+  float torn = mix(1.0, 0.35 + 1.3 * noise(p * 3.1 - TIME * vec3(0.1, 0.05, 0.08)), 1.0 - q.z * 0.6);
+  color = vec4(c * ((a + b) * 0.85 + halo * 0.24) * q.z * torn, 0.0);
+}"#
+
+@derive(Copy) struct Eddy { at: math.Vec3, along: f32, age: f32, joins: bool }
+
+/// The wake of one body. `rests` once the body has slowed, so that the next eddy starts a new thread.
+struct Wake { eddies: Vec<Eddy>, rests: bool, wide: f32, tint: math.Vec3 }
+
+pub struct Wakes { all: Vec<Wake>, mesh: u32, program: u32, verts: Vec<f32>, index: Vec<u32>, count: u32 }
+
+pub fn Wakes.open() -> Wakes needs { Gpu } {
+    Wakes { all: [], mesh: Gpu.mesh([3u8, 3, 3]), program: Gpu.program("${HEAD}${WAKE_VS}", "${HEAD}${NOISE}${WAKE_FS}"), verts: [], index: [], count: 0 }
+}
+
+/// Body `n` is at `at` in a dive's water, `wide` metres across.
+fn Wakes.follow(mut w: Wakes, n: u64, d: rules.Dive, at: math.Vec3, vel: math.Vec3, wide: f32, machine: bool, clock: f64) {
+    while w.all.len() <= n { w.all.push(Wake { eddies: [], rests: true, wide: 0.0, tint: math.Vec3.ZERO }) }
+    w.all[n].wide = wide
+    w.all[n].tint = if machine { v3(1.20, 0.31, 0.10) } else { v3(0.20, 0.44, 0.42) }
+    if vel.sub(water_at(d, at, clock)).length() < STIRS_WATER {
+        w.all[n].rests = true
+        return
+    }
+    let eddy = Eddy { at, along: 0.0, age: 0.0, joins: false }
+    let many = w.all[n].eddies.len()
+    if many > 0 {
+        let last = w.all[n].eddies[many - 1]
+        let far = at.sub(last.at).length()
+        if far < EDDY_APART { return }
+        eddy.joins = !w.all[n].rests && far < TOO_FAR_TO_JOIN
+        eddy.along = last.along + far
+    }
+    w.all[n].rests = false
+    w.all[n].eddies.push(eddy)
+}
+
+/// Notes where everything that swims is this frame, and lays out what `me` sees of their wakes. `shark` is where it is drawn.
+pub fn Wakes.step(mut w: Wakes, d: rules.Dive, me: u64, bodies: [rules.Body], shark: Option<math.Vec3>, camera: Camera, clock: f64, dt: f32) {
+    w.verts.clear()
+    w.index.clear()
+    w.count = 0
+    // One too faint to see, so that the first frame has the shader ready.
+    let here = to_v3(bodies[me].at)
+    w.span(here, here, math.Vec3.ZERO, math.Vec3.ZERO, (0.0, 0.0), (0.0, 0.0), math.Vec3.ZERO)
+    if !d.divers[me].swimming() || !d.divers[me].build.has(.HarborSeal) {
+        w.all.clear()
+        return
+    }
+    let many = d.beasts.len()
+    for i in 0..many {
+        let b = d.beasts[i]
+        if b.nature().ashore { continue }
+        w.follow(i, d, to_v3(bodies[2 + i].at), to_v3(bodies[2 + i].vel), b.nature().hull.r.to_f32(), false, clock)
+    }
+    let hull = bodies[2 + many]
+    if d.drone.here && !d.drone.wrecked() { w.follow(many, d, to_v3(hull.at), to_v3(hull.vel), 0.55, true, clock) }
+    for i in 0..d.seals.len() {
+        let seal = bodies[3 + many + i]
+        if !d.seals[i].ashore() { w.follow(many + 1 + i, d, to_v3(seal.at), to_v3(seal.vel), 0.40, false, clock) }
+    }
+    let next = many + 1 + d.seals.len()
+    for n in 0u64..2 {
+        let mite = bodies[2 + next + n]
+        if d.pump.mites[n].flies() { w.follow(next + n, d, to_v3(mite.at), to_v3(mite.vel), 0.32, true, clock) }
+    }
+    // It is always on its way.
+    if shark is .Some(at) { w.follow(next + 2, d, at, v3(9.0, 0.0, 0.0), 0.36, false, clock) }
+    for i in 0..w.all.len() {
+        w.all[i].fade(dt)
+        w.lay_out(i, camera)
+    }
+}
+
+/// Builds the strip of wake `i`, turned to face the camera.
+fn Wakes.lay_out(mut w: Wakes, i: u64, camera: Camera) {
+    for k in 1..w.all[i].eddies.len() {
+        let (a, b) = (w.all[i].eddies[k - 1], w.all[i].eddies[k])
+        if !b.joins || !camera.sees(b.at, 1.5) { continue }
+        let (from, to) = (w.all[i].edge(k - 1, camera), w.all[i].edge(k, camera))
+        let left = (w.all[i].left(k - 1), w.all[i].left(k))
+        w.span(a.at, b.at, from, to, (a.along, b.along), left, w.all[i].tint)
+    }
+}
+
+fn Wake.fade(mut w: Wake, dt: f32) {
+    for e in mut w.eddies { e.age += dt }
+    w.eddies.retain { e => e.age < TRAIL_LASTS }
+}
+
+/// From the middle of the wake to its edge, at eddy `k`.
+fn Wake.edge(w: Wake, k: u64, camera: Camera) -> math.Vec3 {
+    let e = w.eddies[k]
+    let from = if k > 0 && e.joins { w.eddies[k - 1].at } else { e.at }
+    let to = if k + 1 < w.eddies.len() && w.eddies[k + 1].joins { w.eddies[k + 1].at } else { e.at }
+    camera.back.cross(to.sub(from)).normalize_or_zero().scale(std.f32.min(w.wide, 0.7) * (0.55 + 0.75 * e.age / TRAIL_LASTS))
+}
+
+/// How much of the wake is left at eddy `k`. It thins to nothing at each end of a thread, and as it ages.
+fn Wake.left(w: Wake, k: u64) -> f32 {
+    let e = w.eddies[k]
+    if k == 0 || !e.joins || k + 1 < w.eddies.len() && !w.eddies[k + 1].joins { return 0.0 }
+    let old = 1.0 - e.age / TRAIL_LASTS
+    old * std.f32.sqrt(old)
+}
+
+/// One stretch of a wake, from `a` to `b`, with half its width at each, how far along each is and how much is left there.
+fn Wakes.span(mut w: Wakes, a: math.Vec3, b: math.Vec3, wide_a: math.Vec3, wide_b: math.Vec3, along: (f32, f32), left: (f32, f32), tint: math.Vec3) {
+    for (at, x, y, k) in [(a.sub(wide_a), -1.0f32, along.0, left.0), (a.add(wide_a), 1.0f32, along.0, left.0), (b.sub(wide_b), -1.0f32, along.1, left.1), (b.add(wide_b), 1.0f32, along.1, left.1)] {
+        for v in [at.x, at.y, at.z, x, y, k, tint.x, tint.y, tint.z] { w.verts.push(v) }
+    }
+    for i in [0u32, 1, 2, 1, 3, 2] { w.index.push(w.count + i) }
+    w.count += 4
+}
+
+pub fn Wakes.draw(w: Wakes, globals: [f32]) needs { Gpu } {
+    Gpu.use_program(w.program, globals)
+    Gpu.fill(w.mesh, w.verts, w.index)
+    Gpu.draw(w.mesh, 1)
+}

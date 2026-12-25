@@ -69,6 +69,7 @@ fn Game.settle_in(mut g: Game) needs { Gpu, Speaker } {
     g.engine.arrive(g.dive.pump)
     g.bubbles.all.clear()
     g.takes.clear()
+    g.wakes.all.clear()
     g.was = g.dive.bodies()
     let at = g.dive.divers[g.me].body.at
     g.focus = to_v3(at)

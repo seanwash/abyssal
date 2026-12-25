@@ -322,6 +322,7 @@ fn gate_caption(d: rules.Dive, me: u64, sounded: bool) -> Option<Caption> {
         return .Some(if runs { Caption { act: "Hold [Space] to hang on to the piling", alarm: true } } else { Caption { act: "Swim while the water is slack, or hold [Space] to hang on" } })
     }
     if d.gate.surge(d.divers[me].body.at, d.clock).length() < 1.5 { return .None }
+    if d.divers[me].dug_in() { return .Some(Caption { act: "You’re dug in, and the surge runs over you. Move on when it turns." }) }
     if !sounded && d.kit_answers(me) && d.divers[me].carries(.Sonar) { return .Some(Caption { act: "Press [Space] to sound the surge, or get to a piling and hold on.", alarm: true }) }
     .Some(if d.on_line(me) { Caption { act: "Your buddy has the line. Swim through!" } } else { Caption { act: "The surge is too strong to swim. Get to a piling and hold on.", alarm: true } })
 }
@@ -364,6 +365,7 @@ fn caption(d: rules.Dive, me: u64, lessons: Lessons, near: Option<Near>, sounded
     if ray_hint(d, me) is .Some(says) { return Caption { act: says.clone() } }
     if diver.air < LOW_AIR { return Caption { act: "Air is low: rise [K] to the surface to refill.", alarm: true } }
     if hint is .Some(c) { return c }
+    if still_caption(d, me) is .Some(c) { return c }
     if line_caption(d, me, lessons) is .Some(c) { return c }
     if share_caption(d, me) is .Some(c) { return c }
     if d.find_past_reach(me) is .Some(find) {

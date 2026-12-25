@@ -90,7 +90,7 @@ fn Beast.reward(b: Beast) -> Option<Power> {
         .Sealion(_) => .None
         .Octopus(_) => .Some(.Octopus)
         .Ray(_) => .None
-        .Otter(_) => .None
+        .Otter(_) => .Some(.Raft)
     }
 }
 

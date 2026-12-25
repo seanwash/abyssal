@@ -143,7 +143,7 @@ fn Dive.lingcod_bite(mut d: Dive, mut l: Beast) -> bool {
     let head = l.body.at.plus(P3 { x: std.f64.sin(l.body.yaw) * 0.8, y: 0.0, z: std.f64.cos(l.body.yaw) * 0.8 })
     for i in 0u64..2 {
         if !d.divers[i].swimming() || d.divers[i].body.at.dist(head) > 0.95 { continue }
-        d.divers[i].body.vel = d.divers[i].body.vel.plus(l.body.vel.unit().times(4.0))
+        d.shove(i, l.body.vel.unit().times(4.0))
         d.wound(mut l, i, BITE_AIR)
         return true
     }

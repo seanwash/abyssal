@@ -565,10 +565,17 @@ pub fn Mesh.flats(mut m: Mesh, s: Flats, reef: rules.Reef, camera: Camera) {
     let at = v3(bed.x.to_f32() + s.aside.x, 0.0, bed.z.to_f32() + s.aside.z)
     at.y = reef.ground.height_at(at.x.to_f64(), at.z.to_f64()).to_f32()
     if camera.sees(at, 0.6) { m.flounder(at, s, reef.ground) }
-    if !s.swims { return }
-    let (to, heads) = rules.shark_at(rules.Shark { gone: s.gone.to_f64(), off: s.off.to_f64(), shooed: s.shooed })
-    let swims = v3(to.x.to_f32(), reef.ground.height_at(to.x, to.z).to_f32() + 2.10 + std.f32.sin(s.clock * 0.7) * 0.15, to.z.to_f32())
-    if camera.sees(swims, 1.4) { m.leopard_shark(Frame.new(swims, heads.to_f32(), 0.0, 0.0), s.clock) }
+    let .Some(swims) = s.shark(reef) else { return }
+    if camera.sees(swims, 1.4) { m.leopard_shark(Frame.new(swims, rules.shark_at(s.told()).1.to_f32(), 0.0, 0.0), s.clock) }
+}
+
+fn Flats.told(s: Flats) -> rules.Shark { rules.Shark { gone: s.gone.to_f64(), off: s.off.to_f64(), shooed: s.shooed } }
+
+/// Where the shark is drawn, while it is about.
+fn Flats.shark(s: Flats, reef: rules.Reef) -> Option<math.Vec3> {
+    if !s.swims { return .None }
+    let to = rules.shark_at(s.told()).0
+    .Some(v3(to.x.to_f32(), reef.ground.height_at(to.x, to.z).to_f32() + 2.10 + std.f32.sin(s.clock * 0.7) * 0.15, to.z.to_f32()))
 }
 
 /// A point in the body's frame, as high over the ground there as it is over the body's middle.

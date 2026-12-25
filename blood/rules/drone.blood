@@ -419,9 +419,9 @@ fn Dive.shock(mut d: Dive) {
     for i in 0u64..2 {
         let to = d.divers[i].body.at.less(from)
         if !d.divers[i].swimming() || to.length() > SHOCK_REACH { continue }
-        d.divers[i].body.vel = d.divers[i].body.vel.plus(to.unit().times(THROW))
+        d.shove(i, to.unit().times(THROW))
         d.events.push(Event.Bite { who: i })
-        d.divers[i].air -= SHOCK_AIR * d.divers[i].build.felt()
+        d.divers[i].air -= SHOCK_AIR * d.divers[i].felt()
         if d.divers[i].air <= 0.0 { let _ = d.go_down(i) }
     }
 }

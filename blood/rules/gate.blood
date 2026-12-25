@@ -114,7 +114,7 @@ pub fn Dive.on_line(d: Dive, i: u64) -> bool { d.holds(1 - i).is_some() && d.div
 
 /// What the zone adds to the water round diver `i`.
 fn Dive.surge_on(d: Dive, i: u64, clock: f64) -> P3 {
-    let water = d.divers[i].borne(d.stream(d.divers[i].body.at, clock))
+    let water = d.divers[i].borne(d.stream(d.divers[i].body.at, clock)).times(1.0 - d.divers[i].dug)
     if d.on_line(i) { water.times(ON_LINE) } else { water }
 }
 

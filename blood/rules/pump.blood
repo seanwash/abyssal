@@ -345,7 +345,7 @@ fn Dive.pump_hurts(mut d: Dive, i: u64, air: f64, how: Harm) {
     d.pump.last[i] = how
     d.pump.since[i] = 0.0
     d.events.push(Event.Bite { who: i })
-    d.divers[i].air -= air * d.divers[i].build.felt()
+    d.divers[i].air -= air * d.divers[i].felt()
     if d.divers[i].air <= 0.0 { let _ = d.go_down(i) }
 }
 

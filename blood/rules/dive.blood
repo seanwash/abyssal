@@ -48,6 +48,9 @@ pub const WIPE_RESET: f64 = 4.0
     pub build: Build = Build {}
     /// Seconds they still swim faster for having basked at the surface.
     pub bask: f64 = 0.0
+    /// How far they have dug in on the bottom, 0 to 1, and the kelp or eelgrass they could hold on to, with the gear for it.
+    pub dug: f64 = 0.0
+    pub frond: Option<P3> = Option<P3>.None
     /// What a diver new to the log has yet to do in the water. They use no air until they have swum off and
     /// sunk, and cannot run out before they have once come up to breathe.
     unswum: bool = false
@@ -59,7 +62,7 @@ pub fn Diver.swimming(d: Diver) -> bool { d.here && !d.down && !d.aboard }
 pub fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
 
 /// What a diver's action key would do now.
-@derive(Copy) pub enum Target { Nothing, Buddy { who: u64 }, Share { who: u64 }, Calm { beast: u64 }, Drone, Bag { find: u64 }, Climb, Hold { piling: u64 }, Valve, Rung { rung: u64 }, Wheel, Bolt { hammer: u64, bolt: u64, by_hand: bool }, Lever { hammer: u64 }, Pup { beast: u64 }, Rope { rope: u64, by_hand: bool }, Works, Mite { mite: u64 } }
+@derive(Copy) pub enum Target { Nothing, Buddy { who: u64 }, Share { who: u64 }, Calm { beast: u64 }, Drone, Bag { find: u64 }, Climb, Hold { piling: u64 }, Valve, Rung { rung: u64 }, Wheel, Bolt { hammer: u64, bolt: u64, by_hand: bool }, Lever { hammer: u64 }, Pup { beast: u64 }, Rope { rope: u64, by_hand: bool }, Works, Mite { mite: u64 }, Frond }
 
 /// What happened in a step, for sounds, words and effects.
 @derive(Copy) pub enum Event {
@@ -398,7 +401,7 @@ fn Dive.reviving(d: Dive, me: u64) -> bool { d.divers[me].swimming() && d.divers
 /// What the action key would do for diver `me`: a downed buddy in reach first, then one nearly out of
 /// air, then an otter pup adrift, then an octopus in reach that is roused, then the nearest of a sick animal, a machine, a find and
 /// the top of a station's line, then what a gate offers, then a find farther off or behind them, and
-/// last a buddy who could do with some air. A song reaches as far as earshot.
+/// a buddy who could do with some air, and last kelp or eelgrass to hold on to. A song reaches as far as earshot.
 pub fn Dive.target(d: Dive, me: u64) -> Target {
     if d.waits || d.divers[me].aboard { return .Nothing }
     if d.by_downed(me) { return Target.Buddy { who: 1 - me } }
@@ -446,6 +449,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
     if best is .Nothing { best = d.tide.offers(at) }
     if best is .Nothing { if d.find_near(me, false) is .Some((find, _)) { best = Target.Bag { find } } }
     if best is .Nothing && d.can_share(me) { best = Target.Share { who: other } }
+    if best is .Nothing && d.divers[me].frond.is_some() { best = Target.Frond }
     best
 }
 
@@ -454,6 +458,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
 pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f64) {
     d.divers[i].stroke = stroke
     if d.divers[i].aboard { return }
+    d.keep_still(reef, i)
     if d.holds(i) is .Some(piling) {
         hold_on(reef, mut d.divers[i].body, piling, if d.casts(i) { REELS_IN } else { HAUL }, DT)
         return
@@ -469,6 +474,10 @@ pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f
     }
     if d.carries_pup(i) && stroke.act {
         d.swim_laden(reef, i, stroke, clock)
+        return
+    }
+    if d.divers[i].dug_in() {
+        d.sit_tight(reef, i, stroke)
         return
     }
     let from = d.divers[i].body.at
@@ -620,7 +629,7 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
         if along { d.share_air(1 - i, i, dt) }
         if !along && !(target is .Share { .. }) { d.divers[i].giving = false }
         match target {
-            .Nothing | .Drone | .Hold { .. } | .Rung { .. } | .Wheel | .Lever { .. } | .Mite { .. } => {}
+            .Nothing | .Drone | .Hold { .. } | .Rung { .. } | .Wheel | .Lever { .. } | .Mite { .. } | .Frond => {}
             .Rope { rope, by_hand } => if stroke.act && by_hand { d.work_rope(rope, i, dt) }
             .Works => if stroke.act { d.wreck_works(i, dt) }
             .Bolt { hammer, bolt, by_hand } => if stroke.act && by_hand { d.work_bolt(hammer, bolt, i, dt) }

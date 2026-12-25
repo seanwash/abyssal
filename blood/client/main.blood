@@ -17,6 +17,9 @@ struct Game {
     surge: Surge
     shoal: Shoal
     flats: Flats
+    wakes: Wakes
+    /// How far each diver had dug in on the bottom a frame ago.
+    dug: [f64; 2] = [0.0, 0.0]
     cove: Cove
     flesh: Mesh
     hud: Hud
@@ -73,7 +76,7 @@ fn option(query: str, name: str) -> Option<str> {
 /// share of the screen's rows that are drawn, which otherwise follows how fast frames come, and
 /// `at` starts you elsewhere on the chart, such as `at=40,5,-8`, in the zone `zone` names or in Cannery Row.
 /// `tide` sets how many seconds into its turn the tide is then, `calm=1` has every animal there well already, and
-/// `quiet=1` every machine wrecked.
+/// `quiet=1` every machine wrecked. `wears` puts named gear on you, such as `wears=raft,innkeeper`.
 /// `party` is the dive to share. Without it, or starting elsewhere, you dive alone. `chance` is any
 /// number, new each time, so that no two dives alone find the same gear. `dived` says this page was
 /// diving before it was reloaded, and `learned` is what this browser's diver has learned so far.
@@ -99,6 +102,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         dive.tide.began = -(std.num.parse_f64(option(asked, "tide") ?? "") ?? 0.0)
         if option(asked, "calm").is_some() { dive.all_well() }
         if option(asked, "quiet").is_some() { dive.all_wrecked() }
+        if option(asked, "wears") is .Some(names) { for name in names.split(",") { dive.lend(0, name) } }
     }
     let start = dive.divers[0].body
     let drone = dive.drone
@@ -132,6 +136,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         surge: Surge.open()
         shoal: Shoal.new()
         flats: Flats.open()
+        wakes: Wakes.open()
         cove: Cove.open()
         flesh: Mesh { ringed: true, ..Mesh.new() }
         keys: Keys {}
@@ -679,6 +684,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         if g.line.others() is .Some(seen) { bodies = seen }
         bodies[g.me] = mine
     }
+    for i in 0u64..2 { bodies[i].at.y -= LIES_IN * g.dive.divers[i].dug }
     let me = if g.opening.on { rules.Body { at: g.opening.stands(g.stage.reef), vel: rules.P3.ZERO, yaw: 0.0 } } else { bodies[g.me] }
     let at = to_v3(me.at)
     let area = rules.area_at(g.dive.place.areas, me.at.x, me.at.z)
@@ -709,7 +715,9 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         g.flesh.diver(frame, g.poses[i], d, i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
         movers.push(Mover { at: to_v3(bodies[i].at), vel, r: 0.45, girth: 0.30, nose: frame.out(v3(0.0, 0.05, 0.62)), tail: frame.out(v3(0.0, -0.05, -1.45)) })
         g.poses[i].glow *= std.f32.exp(-(if d.stroke.act { 0.6f32 } else { 5.0 }) * dt)
-        if !d.down { g.breathe(i, g.poses[i].mouth(frame), vel, g.poses[i].effort, dt) }
+        let rafts = g.dive.rafts(i)
+        if rafts { g.flesh.wrapped(frame, clock.to_f32(), g.dive.place.zone == rules.Zone.ElkhornSlough) }
+        if !d.down { g.breathe(i, g.poses[i].mouth(frame), vel, g.poses[i].effort, if rafts { dt * 0.25 } else { dt }) }
         lamps[i] = Lamp {
             at: g.poses[i].lamp(frame)
             aim: frame.turn(v3(0.0, -0.30, 1.0)).normalize_or_zero()
@@ -739,6 +747,14 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
             g.stage.scenery.meadow.cove = g.cove.cells(g.dive, o, her)
         }
     }
+    if g.flats.mud.data.len() == 0 { g.flats.mud.step(at, water_at(g.dive, at, clock), dt) }
+    for i in 0u64..2 {
+        let dug = if g.dive.divers[i].swimming() { g.dive.divers[i].dug } else { 0.0 }
+        let floor = to_v3(bodies[i].at).add(v3(0.0, -0.2, 0.0))
+        g.flats.mud.dig(g.dug[i], dug, floor)
+        g.dug[i] = dug
+        if dug > 0.0 { g.flesh.burrow(bodies[i], dug.to_f32(), g.stage.reef.ground, g.dive.place.zone == rules.Zone.ElkhornSlough) }
+    }
     let hull = bodies[2 + g.stage.creatures.len()]
     let drone = to_v3(hull.at)
     if g.dive.drone.here {
@@ -767,6 +783,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         g.flesh.mite(g.engine.mites[n], k, body, clock.to_f32(), reached)
         if k.flies() { movers.push(Mover.ball(to_v3(body.at), to_v3(body.vel), 0.4)) }
     }
+    g.wakes.step(g.dive, g.me, bodies, g.flats.shark(g.stage.reef), camera, clock, dt)
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
     let named: Vec<u64> = []
     g.shafts.begin(at)
@@ -853,7 +870,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         traffic: g.stage.traffic.lights()
         sight: sight(g.dive.divers[g.me])
         whole: g.opening.on && g.opening.scene == .Sealion
-    }, g.stage.reef, mut g.stage.scenery, g.stage.forest, g.plankton, g.bubbles, g.flats.mud, g.shafts, g.stage.creatures, w, h)
+    }, g.stage.reef, mut g.stage.scenery, g.stage.forest, g.plankton, g.bubbles, g.flats.mud, g.shafts, g.wakes, g.stage.creatures, w, h)
     if g.opening.on {
         g.hud.draw_story(g.opening, g.dive.beasts[LION], g.muted, dt, w, h, dot, mut g.view.globals)
         return

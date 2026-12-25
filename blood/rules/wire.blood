@@ -212,7 +212,7 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
     p.num(d.wiped)
     for i in 0u64..2 {
         let v = d.divers[i]
-        p.byte((if v.here { 1u8 } else { 0 }) + (if v.down { 2u8 } else { 0 }) + (if v.stroke.act { 4u8 } else { 0 }) + (if v.aboard { 8u8 } else { 0 }) + (if v.kept { 16u8 } else { 0 }) + (if v.giving { 32u8 } else { 0 }) + (if v.back { 64u8 } else { 0 }))
+        p.byte((if v.here { 1u8 } else { 0 }) + (if v.down { 2u8 } else { 0 }) + (if v.stroke.act { 4u8 } else { 0 }) + (if v.aboard { 8u8 } else { 0 }) + (if v.kept { 16u8 } else { 0 }) + (if v.giving { 32u8 } else { 0 }) + (if v.back { 64u8 } else { 0 }) + (if v.frond.is_some() { 128u8 } else { 0 }))
         p.body(v.body)
         p.p3(P3 { x: v.stroke.x, y: v.stroke.y, z: v.stroke.z })
         p.num(v.air)
@@ -221,6 +221,7 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
         p.num(v.reload)
         v.build.write(mut p)
         p.num(v.bask)
+        p.num(v.dug)
     }
     p.byte(d.beasts.len().to_u8())
     for b in d.beasts { p.beast(b) }
@@ -289,7 +290,9 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             stroke: Stroke { x: s.x, y: s.y, z: s.z, act: flags & 4 != 0 }
             air: read_num(mut r)?, revive: read_num(mut r)?
             kit: Kit.at(r.u8()?.to_u64()), reload: read_num(mut r)?
-            build: read_build(mut r)?, bask: read_num(mut r)?
+            build: read_build(mut r)?, bask: read_num(mut r)?, dug: read_num(mut r)?
+            // Where it is matters only to whoever moves them, who works it out again.
+            frond: if flags & 128 != 0 { .Some(body.at) } else { .None }
             hand: d.divers[i].hand, hand_age: d.divers[i].hand_age, grasp: d.divers[i].grasp, held: d.divers[i].held
         }
     }

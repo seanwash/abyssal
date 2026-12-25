@@ -573,6 +573,7 @@ fn hammer_caption(d: rules.Dive, me: u64) -> Option<Caption> {
         let alarm = low && (m.groaning() || climbs && caught.is_none())
         let left = rules.BOLTS - m.gone()
         let act = if target is .Lever { .. } { lever_act(m, caught == .Some(me)) }
+            else if alarm && v.dug_in() { "You’re dug in: it will cost you air, but not your grip" }
             else if alarm { "It’s about to strike: rise [K] above the mud" }
             else if from_afar && v.reload <= 0.0 { "Press [Space] to knock the bolt loose from here" }
             else if target is .Bolt { .. } && !from_afar { if v.stroke.act { "It’s turning. Keep holding [Space]" } else { "Hold [Space] to work the bolt loose" } }

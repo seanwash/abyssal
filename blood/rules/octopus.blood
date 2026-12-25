@@ -250,7 +250,7 @@ fn Dive.octopus_step(mut d: Dive, mut l: Beast, was: Octopus, reef: Reef, dt: f6
     }
     for i in 0u64..2 {
         if o.arms[i] is .Round { grip, .. } {
-            d.divers[i].air -= HOLD_AIR * d.divers[i].build.felt() * dt
+            d.divers[i].air -= HOLD_AIR * d.divers[i].felt() * dt
             let left = grip - dt / HOLDS_ON
             o.arms[i] = if left <= 0.0 || !d.divers[i].swimming() { .Loose } else { .Round { grip: left, at: d.divers[i].body.at } }
         }
