@@ -1,0 +1,183 @@
+/// That one diver's trouble never ends the dive for both, and that nobody can be put out of it.
+namespace rules
+
+/// Diver 1 out of air at `at` in the slough, with a find in their bag, and diver 0 swimming far from them.
+fn fallen(reef: Reef) -> Dive {
+    let d = evening(reef)
+    let k = d.beside(1, .OlympiaOyster)
+    d.haul[k].lot = .Bagged { by: 1 }
+    d.divers[0].body.at = uv(120.0, 6.0).at_height(-3.0)
+    d.divers[1].body.at = uv(-41.0, 62.0).at_height(-4.0)
+    d.divers[1].air = 0.0
+    d
+}
+
+/// Both divers' keys for `seconds`. The swimmer never runs out.
+fn Dive.keys_for(mut d: Dive, reef: Reef, acts: [bool; 2], seconds: f64) {
+    for _i in 0..(seconds / DT).round().to_u64() {
+        d.divers[0].air = AIR_MAX
+        d.tick(reef, [Stroke { act: acts[0] }, Stroke { act: acts[1] }])
+    }
+}
+
+test "a diver nobody reaches can give up after a while, and starts again at the last line without what was in their bag" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = fallen(reef)
+    d.line = 1
+    let logged = d.log.finds.len()
+    let kit = d.divers[1].kit
+    d.keys_for(reef, [false, false], 1.0)
+    let swims = d.divers[0].body.at
+    d.keys_for(reef, [false, true], GIVES_UP_AFTER - 2.0)
+    assert d.divers[1].down && !d.may_give_up(1)
+    d.keys_for(reef, [false, false], 1.5)
+    assert d.may_give_up(1)
+    d.keys_for(reef, [false, true], GIVES_UP_HOLD - 0.2)
+    assert d.divers[1].down && d.bag(1).len() == 1
+    d.keys_for(reef, [false, true], 0.4)
+    assert d.divers[1].swimming() && d.divers[1].air > 95.0 && d.divers[1].kit == kit
+    assert d.line_away(1, d.divers[1].body.at) < 5.0
+    assert d.bag(1).len() == 0 && d.haul.any({ l => l.lot == Lot.Lying && l.thing is .Find { item: .OlympiaOyster } })
+    assert d.log.finds.len() == logged && d.wiped <= 0.0
+    assert d.divers[0].swimming() && d.divers[0].body.at.dist(swims) < 30.0
+}
+
+test "a key held down since before a diver could give up does not give up, nor does letting go part way" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = fallen(reef)
+    d.keys_for(reef, [false, true], GIVES_UP_AFTER + 10.0)
+    assert d.divers[1].down
+    for _i in 0..4 {
+        d.keys_for(reef, [false, false], 0.1)
+        d.keys_for(reef, [false, true], GIVES_UP_HOLD - 0.2)
+    }
+    assert d.divers[1].down
+    // Steps the server makes up for a slow line are not the diver's.
+    for _i in 0..300 { d.fight(reef, DT) }
+    assert d.divers[1].down
+}
+
+test "a buddy who has hold of a diver revives them, though that diver holds the key to give up" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = fallen(reef)
+    d.keys_for(reef, [false, false], GIVES_UP_AFTER + 1.0)
+    d.divers[0].kit = .Some(.Sonar)
+    d.divers[0].body.at = d.divers[1].body.at.plus(P3 { x: 1.0, y: 0.2, z: 0.0 })
+    d.keys_for(reef, [true, true], REVIVE_TIME + 0.3)
+    assert d.divers[1].swimming() && d.bag(1).len() == 1
+    // Out of air again, they wait as long again.
+    d.divers[0].body.at = uv(120.0, 6.0).at_height(-3.0)
+    d.divers[1].air = 0.0
+    d.keys_for(reef, [false, false], GIVES_UP_AFTER - 1.0)
+    assert d.divers[1].down && !d.may_give_up(1)
+}
+
+test "a diver out of air comes to rest near where they fell, whatever the tide does" {
+    let reef = Zone.ElkhornSlough.reef()
+    for (at, y, most) in [(uv(126.0, 8.0), -5.0f64, 6.0f64), (uv(126.0, 8.0), -1.7, 16.0), (uv(-41.0, 62.0), -4.0, 8.0), (uv(-26.0, 34.0), -4.3, 8.0), (uv(-137.0, 22.0), -3.0, 6.0), (uv(-218.0, 34.0), -4.0, 8.0)] {
+        for since in [15.0f64, 40.0, 105.0] {
+            let d = fallen(reef)
+            d.divers[1].body.at = at.at_height(y)
+            d.tide.began = d.clock - since
+            let from = d.divers[1].body.at
+            d.keys_for(reef, [false, false], TIDE_TURN)
+            assert d.divers[1].down && hyp2(d.divers[1].body.at.x - from.x, d.divers[1].body.at.z - from.z) < most
+        }
+    }
+}
+
+test "a buddy who only just lost the line may be back in time to help, and one gone for good may not" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = fallen(reef)
+    d.leave(0)
+    d.keys_for(reef, [false, false], WIPE_RESET + 10.0)
+    assert d.divers[1].down && d.bag(1).len() == 1
+    d.hold(0, GRACE)
+    d.keys_for(reef, [false, false], WIPE_RESET + 1.0)
+    assert d.divers[1].swimming() && d.bag(1).len() == 0
+}
+
+/// Both at the station but for diver 1, in the water with a find bagged.
+fn one_in_water(reef: Reef) -> Dive {
+    let d = both_ashore(reef)
+    d.divers[1].aboard = false
+    let k = d.beside(1, .SeaLemon)
+    d.haul[k].lot = .Bagged { by: 1 }
+    d
+}
+
+test "nobody goes on without a buddy who is there, at the station, or gone less than a minute" {
+    let reef = Reef.cannery_row()
+    let d = one_in_water(reef)
+    d.choose(reef, 0, .GoOn)
+    assert !d.divers[1].aboard
+    d.leave(1)
+    d.hold(1, GRACE - 0.1)
+    d.choose(reef, 0, .GoOn)
+    assert !d.divers[1].aboard && d.bag(1).len() == 1
+    // One who drops out again and again starts the minute afresh.
+    d.come_back(reef, 1)
+    d.leave(1)
+    d.hold(1, GRACE - 0.1)
+    d.choose(reef, 0, .GoOn)
+    assert !d.divers[1].aboard
+    d.hold(1, 0.2)
+    d.come_back(reef, 1)
+    d.choose(reef, 0, .GoOn)
+    assert d.divers[1].swimming() && d.bag(1).len() == 1
+    // Nor from the water.
+    d.divers[0].aboard = false
+    d.leave(1)
+    d.hold(1, GRACE)
+    d.choose(reef, 0, .GoOn)
+    assert !d.divers[1].aboard
+}
+
+test "a buddy left behind is brought out with their bag logged, and comes back to wherever the party went as they were" {
+    let reef = Reef.cannery_row()
+    let slough = Zone.ElkhornSlough.reef()
+    let d = one_in_water(reef)
+    let kit = d.divers[1].kit
+    d.choose(reef, 0, .Travel { zone: .ElkhornSlough })
+    d.leave(1)
+    d.hold(1, GRACE)
+    assert d.leaves_for().is_none() && d.evening_waits() == .Some(Refusal.InWater)
+    let logged = d.log.finds.len()
+    d.choose(reef, 0, .GoOn)
+    assert d.log.finds.len() == logged + 1 && d.log.finds[logged].by == [B.clone()]
+    assert d.leaves_for() == .Some(Zone.ElkhornSlough) && d.evening_waits() != .Some(Refusal.InWater)
+    d.travel(slough)
+    d.come_back(slough, 1)
+    let v = d.divers[1]
+    assert v.here && v.back && v.aboard && v.kit == kit && v.aside == Aside.Logged
+    assert d.line_away(d.line, v.body.at) < 5.0
+}
+
+test "a buddy left behind out of air is brought out too, and what was in their bag lies where it was found" {
+    let reef = Reef.cannery_row()
+    let d = one_in_water(reef)
+    d.divers[1].down = true
+    d.leave(1)
+    d.hold(1, GRACE)
+    let logged = d.log.finds.len()
+    d.choose(reef, 0, .GoOn)
+    d.come_back(reef, 1)
+    assert d.log.finds.len() == logged && d.bag(1).len() == 0
+    assert d.divers[1].aboard && !d.divers[1].down && d.divers[1].aside == Aside.Lost
+}
+
+test "a browser is told how long a diver has been out of air and a buddy away" {
+    let reef = Reef.cannery_row()
+    let d = one_in_water(reef)
+    d.divers[0].aboard = false
+    d.divers[0].down = true
+    d.divers[0].limp = 21.0
+    d.divers[0].quits = 0.5
+    d.leave(1)
+    d.hold(1, 30.0)
+    let seen = Dive.new(reef, Log.new())
+    assert seen.read(d.write(0, 0, false)).is_some()
+    assert seen.may_give_up(0) && seen.divers[0].quits == 0.5
+    assert seen.awaited(1) && !seen.left_behind(1) && seen.away_for(1) == .Some(30.0)
+    assert Choice.read(Choice.write(.GoOn)) is .Some(c) && c is .GoOn
+}

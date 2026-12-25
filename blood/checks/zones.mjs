@@ -52,7 +52,7 @@ const stop = async () => {
 const zone = (d) => (d.last ? Math.floor(d.last.getUint8(1) / 2) : null);
 const seat = (d) => d.last.getUint8(1) % 2;
 const body = (d) => {
-  const from = 14 + seat(d) * 77;
+  const from = 14 + seat(d) * 90;
   return {
     aboard: (d.last.getUint8(from) & 8) !== 0,
     at: [1, 5, 9].map((k) => d.last.getFloat32(from + k, true)),

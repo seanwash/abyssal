@@ -78,8 +78,9 @@ fn way(code: str) -> Option<(f32, f32)> {
 }
 
 /// A key went down. A page's key opens it, and closes it again to the shelf. Every other key goes to
-/// the open page.
+/// the open page, but going on without a buddy can be done from any.
 pub fn Desk.press(mut k: Desk, d: rules.Dive, me: u64, s: rules.Shelf, code: str) -> Press {
+    if code == GO_ON { return if d.left_behind(1 - me) { .Chose { choice: .GoOn } } else { .Unused } }
     for p in Page.values() {
         if p.tab().code != code { continue }
         // A clue being carried goes back first.
@@ -135,7 +136,7 @@ fn zone_words(d: rules.Dive, me: u64, s: rules.Shelf) -> str {
         return if s.heading[1].is_some() { "[F] Go to $to with your buddy, who wants to" } else { "[F] Go to $to" }
     }
     let buddy = d.divers[1 - me]
-    let waits = if !buddy.here { "your buddy’s place is given up, in up to 15 minutes" } else if !buddy.aboard { "your buddy climbs out" } else { "your buddy agrees" }
+    let waits = if d.left_behind(1 - me) { "your buddy is back, or [B] go without them" } else if !buddy.here { "your buddy is back" } else if !buddy.aboard { "your buddy climbs out" } else { "your buddy agrees" }
     "To ${mine.place().name} once $waits · [F] ${if next == d.place.zone { "Stay here" } else { "Go to $to" }}"
 }
 
@@ -467,7 +468,7 @@ const CARD: Ink = Ink { r: 0.030, g: 0.088, b: 0.094, a: 1.0 }
 fn buddy_words(d: rules.Dive, me: u64, party: bool) -> (str, str) {
     if d.waits { return ("Calling the surface…", "") }
     let other = d.divers[1 - me]
-    if !other.here { return ("Diving alone", if party { "Invite a buddy · [I] copies the address" } else { "" }) }
+    if !other.here { return if party { gone_from(d, me) } else { ("Diving alone", "") } }
     if other.aboard { return ("Your buddy is here too", "Carrying the ${kit_name(other)} kit") }
     let all = d.place.areas
     let place = all[rules.area_at(all, other.body.at.x, other.body.at.z)].name.clone()
@@ -488,7 +489,7 @@ fn Hud.footing(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, keys
         x += 21.0
     }
     h.left(words, x, top + 18.0, Set { size: BODY, ink: if other.here && other.down { ALARM } else { PAPER } })
-    h.left(more, x, top + 40.0, Set { size: SMALL, ink: SOFT })
+    h.left(more, x, top + 40.0, Set { size: SMALL, ink: if d.left_behind(1 - me) { GOLD } else { SOFT } })
     let (does, ready) = k.space_words(d, me, s)
     let wide = std.f32.max(216.0, h.run(does, 0.0, 0.0, Set { size: 28.0 }, false) + 44.0)
     let left = p.side + p.broad - wide
