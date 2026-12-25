@@ -92,7 +92,10 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
     if option(asked, "at") is .Some(place) {
         let n: Vec<f64> = []
         for part in place.split(",") { n.push(std.num.parse_f64(part) ?? 0.0) }
-        if n.len() == 3 { dive.divers[0].body.at = rules.uv(n[0], n[1]).at_height(n[2]) }
+        if n.len() == 3 {
+            dive.divers[0].body.at = rules.uv(n[0], n[1]).at_height(n[2])
+            dive.line = dive.nearest_line(dive.divers[0].body.at)
+        }
         dive.tide.began = -(std.num.parse_f64(option(asked, "tide") ?? "") ?? 0.0)
         if option(asked, "calm").is_some() { dive.all_well() }
         if option(asked, "quiet").is_some() { dive.all_wrecked() }
