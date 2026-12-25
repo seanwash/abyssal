@@ -3,7 +3,7 @@
 namespace rules
 
 /// Raised when messages or rules change, so a page left open reloads instead of playing by the old ones.
-pub const WIRE: u8 = 30
+pub const WIRE: u8 = 31
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.

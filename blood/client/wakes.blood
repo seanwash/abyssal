@@ -75,7 +75,7 @@ pub fn Wakes.step(mut w: Wakes, d: rules.Dive, me: u64, bodies: [rules.Body], sh
     let many = d.beasts.len()
     for i in 0..many {
         let b = d.beasts[i]
-        if b.nature().ashore { continue }
+        if b.ashore() { continue }
         w.follow(i, d, to_v3(bodies[2 + i].at), to_v3(bodies[2 + i].vel), b.nature().hull.r.to_f32(), false, clock)
     }
     let hull = bodies[2 + many]

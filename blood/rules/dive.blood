@@ -211,6 +211,7 @@ pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
     d.log.zone = reef.zone
     d.find_shelters(reef)
     d.lay_out(reef)
+    d.come_home(reef)
     d
 }
 
