@@ -26,7 +26,7 @@ The station offers the zone once it is open, and the server and saves need nothi
 
 Elkhorn Slough's tide runs in any zone whose `Place` is `tidal`. `d.tide.now(d.clock)` says which tide runs and how long is left, and `d.stream(p, d.clock)` how fast the water moves at a point; both are in `rules/tide.blood`. The current follows the slough's own channel, so another tidal zone needs a channel of its own there. Grass is planted in `client/meadow.blood`.
 
-To look at any zone without a party, open the page with `?at=u,v,height&zone=elkhorn_slough`. Add `&tide=40` to start 40 seconds into the tide's turn, `&calm=1` to find the animals well already, and `&quiet=1` to find the machines wrecked. The otter leads through the docks only with both.
+To look at any zone without a party, open the page with `?at=u,v,height&zone=elkhorn_slough`. Add `&tide=40` to start 40 seconds into the tide's turn, `&calm=1` to find the animals well already, and `&quiet=1` to find the machines wrecked. The otter leads through the docks only with both. `&still=1` finds Cannery Row as it is once the ebb pump has stopped, with its animals still sick unless you add `&calm=1`. The octopus's den is at `?at=-96.3,-4.6,-5&calm=1&still=1`.
 
 A zone keeps its own evening while the party is elsewhere: animals, drone, finds, gate, tide and line. If your zone has something else that belongs to an evening, such as another machine, add it to `Evening` in `rules/travel.blood` and to both halves of `Dive.travel`. The compiler does not notice if `Dive.travel` forgets it. What the log holds goes along by itself.
 
@@ -60,6 +60,8 @@ The ebb pump stands at `PUMP`, in any zone whose `Place` is `pumped`. The jetty,
 
 Anything that should change once the pump is wrecked asks one of two things. `Dive.quiet()` says it is stopped this evening, and stills the hammers. `Log.stilled` says the party has stopped it on some evening, and is kept in their save for good, so it can be asked in any zone.
 
+Cannery Row heals once `Log.stilled` is set. `Dive.healed()` in `rules/heal.blood` asks for both that and the zone, and everything that changes there hangs on it: which animals are well, what the octopus sets out, the water in each area and the finds that no longer lie along the Anchovy Line. Her fresh shells and the crackle of the reef are in `client/row.blood`. A diver who joins the party finds the row as the party has it. Nothing on the plate may say why it changed, since the case only says the noise fits the animals' sickness.
+
 A machine's stiff parts go to the graphics card once, through `Rigid` in `client/steel.blood`, and each frame sends only where every part is. Number the parts, build each at `ORIGIN` with its skin `of_part`, and give `Rings.machine` their places. Ropes and other thin things that bend go as rings. Sending every point again each frame makes Chrome stop and wait. A look that draws only steel and bronze starts with `#define MACHINE`, which leaves the animals' hides out of its shader.
 
 Another kind of machine needs a field of its own in `Dive`, in `Evening`, in both halves of `Dive.travel`, and in `Dive.write` and `Dive.read`. If it moves, it also needs a last body in `Dive.bodies`. A list with one entry for each that stands in the zone, as the hammers have, leaves it out of zones without one.
@@ -70,7 +72,7 @@ Healthy animals that live in the background are not in `creatures.blood`. Nothin
 
 Harbor seals come to look at divers, so the server moves them, in `rules/seal.blood`. To put one in another zone, give its `Place` a `Haunt` in `seals`: where it hauls out, and the places in the water it swims between. Keep it away from anything that needs a diver's attention.
 
-Fish, crabs, clams and shorebirds are in `client/wildlife.blood`, and their bodies and shader in `client/critters.blood`. Each browser works them out for itself, so what they do may depend only on the dive's clock and tide and on where divers and their lamps are. Then two divers see nearly the same thing without a message being sent. `Wildlife.settle` lists where each lives, for the slough only.
+Fish, crabs, clams and shorebirds are in `client/wildlife.blood`, and their bodies and shader in `client/critters.blood`. Each browser works them out for itself, so what they do may depend only on the dive's clock and tide and on where divers and their lamps are. Then two divers see nearly the same thing without a message being sent. `Wildlife.settle` lists where each lives in the slough, and `settle_row` the fish that come back to Cannery Row once it has healed.
 
 ## A page of the case
 

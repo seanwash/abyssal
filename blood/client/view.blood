@@ -125,6 +125,8 @@ pub struct Moment {
     pub sight: f32
     /// Whether rock and kelp stay whole, as on a page of the opening where they hide nobody.
     pub whole: bool
+    /// Whether Cannery Row has healed, and is where this is.
+    pub healed: bool
 }
 
 pub fn View.open() -> View needs { Gpu } {
@@ -278,6 +280,7 @@ pub fn View.draw(
     Gpu.use_program(v.flesh_look.cast, v.globals)
     Gpu.draw(v.flesh, 1)
     for c in creatures { c.draw_home() }
+    scenery.draw_shells(m.healed, m.camera)
     Gpu.use_program(v.hammers.look.cast, v.globals)
     v.hammers.draw()
     v.pump.draw()
@@ -299,6 +302,7 @@ pub fn View.draw(
     Gpu.use_program(v.flesh_look.seen, v.globals)
     Gpu.draw(v.flesh, 1)
     for c in creatures { c.draw_home() }
+    scenery.draw_shells(m.healed, m.camera)
     Gpu.use_program(v.hammers.look.seen, v.globals)
     v.hammers.draw()
     v.pump.draw()

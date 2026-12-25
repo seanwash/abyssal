@@ -40,6 +40,7 @@ struct Game {
     machine: Machine
     hammers: Hammers
     engine: Engine
+    row: Row
     dive: rules.Dive
     line: Line
     /// What the party has logged, and the screen that shows it.
@@ -73,7 +74,7 @@ fn option(query: str, name: str) -> Option<str> {
 /// share of the screen's rows that are drawn, which otherwise follows how fast frames come, and
 /// `at` starts you elsewhere on the chart, such as `at=40,5,-8`, in the zone `zone` names or in Cannery Row.
 /// `tide` sets how many seconds into its turn the tide is then, `calm=1` has every animal there well already, and
-/// `quiet=1` every machine wrecked.
+/// `quiet=1` every machine wrecked. `still=1` finds Cannery Row as it is once the ebb pump has stopped.
 /// `party` is the dive to share. Without it, or starting elsewhere, you dive alone. `chance` is any
 /// number, new each time, so that no two dives alone find the same gear. `dived` says this page was
 /// diving before it was reloaded, and `learned` is what this browser's diver has learned so far.
@@ -99,6 +100,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         dive.tide.began = -(std.num.parse_f64(option(asked, "tide") ?? "") ?? 0.0)
         if option(asked, "calm").is_some() { dive.all_well() }
         if option(asked, "quiet").is_some() { dive.all_wrecked() }
+        if option(asked, "still").is_some() { dive.all_healed(stage.reef, option(asked, "calm").is_some()) }
     }
     let start = dive.divers[0].body
     let drone = dive.drone
@@ -110,7 +112,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
     bubbles.burst(to_v3(start.at))
     stage.creatures = each_creature(dive, [])
     let g = Game {
-        mood: Mood.of(dive.place.areas[rules.area_at(dive.place.areas, start.at.x, start.at.z)].water)
+        mood: Mood.of(dive.water_in(rules.area_at(dive.place.areas, start.at.x, start.at.z)))
         was: dive.bodies()
         shelf: dive.shelf(0)
         desk: Desk {}
@@ -119,6 +121,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         opening: Opening.new()
         hammers: Hammers.open(dive)
         engine: Engine.open(PumpVoices.open())
+        row: Row.open()
         stage, dive, view
         stages: []
         line: Line.new(if option(asked, "at").is_some() { "" } else { option(asked, "party") ?? "" }, dived)
@@ -373,6 +376,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Gpu, Speaker, Wire } {
     g.stage.traffic.sound(g.dive, g.me, dt)
     g.stage.marsh.sound(g.dive, g.me, dt)
     g.stage.harbor.sound(g.dive, g.me, dt)
+    g.hear_row(dt)
     g.listen()
     g.pound(dt)
     g.pump_works(dt)
@@ -548,7 +552,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 g.hud.tell("Your buddy is diving again.", PAPER, 3.0)
             }
             .Passed { line } => g.hud.tell("${g.dive.place.lines[line].name}: from here on, you start again at this line.", PAPER, 4.0)
-            .Evening => g.hud.tell("A new evening. The animals are sick again, and the reef has more to find.", PAPER, 5.0)
+            .Evening => g.hud.tell(if g.dive.healed() { "A new evening. Some of the animals are sick again, and the reef has more to find." } else { "A new evening. The animals are sick again, and the reef has more to find." }, PAPER, 5.0)
             .Refused { who, why } => if who == g.me {
                 g.hud.tell(match why {
                     .InWater => "A new evening waits until your buddy is out of the water."
@@ -682,7 +686,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let me = if g.opening.on { rules.Body { at: g.opening.stands(g.stage.reef), vel: rules.P3.ZERO, yaw: 0.0 } } else { bodies[g.me] }
     let at = to_v3(me.at)
     let area = rules.area_at(g.dive.place.areas, me.at.x, me.at.z)
-    g.mood.ease(Mood.of(g.dive.place.areas[area].water).tidal(g.dive.tide, murk_by(g.dive, me.at, clock), g.dive.place.areas[area].water.steady), 1.0 - std.f32.exp(-1.5 * dt))
+    g.mood.ease(Mood.of(g.dive.water_in(area)).tidal(g.dive.tide, murk_by(g.dive, me.at, clock), g.dive.place.areas[area].water.steady), 1.0 - std.f32.exp(-1.5 * dt))
     // The camera leads the way the diver is going, and a bite knocks it.
     g.focus = g.focus.lerp(at.add(to_v3(me.vel).scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
     let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10 + g.dive.shudder(me.at).to_f32() * 0.09 + g.engine.shakes(g.dive.pump, me.at) * 0.10
@@ -725,6 +729,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         let body = bodies[2 + i]
         beasts.push(to_v3(body.at))
         movers.push(Mover.ball(to_v3(body.at), to_v3(body.vel), (b.nature().hull.r * 1.1).to_f32()))
+        if b.mind is .Octopus(o) && o.at_ease { for k in 0u64..2 { g.stage.creatures[i].near[k] = g.hand_near(k, bodies, g.poses[k].palm(frames[k]), beasts[i]) } }
         g.stage.creatures[i].step(b, beasts[i], g.stage.reef, dt)
         // Chrome waits a frame for every 16 MB of shapes it is sent, so only bodies on screen are sent.
         if camera.sees(beasts[i], spread(b)) { g.flesh.creature(g.stage.creatures[i]) }
@@ -846,7 +851,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         diver: at
         // Rock is cut away before a machine as it is before an animal.
         beast: machine ?? (match near { .Some(i) => beasts[i], .None => v3(0.0, 900.0, 0.0) })
-        ashore: match near { .Some(i) => g.dive.beasts[i].nature().ashore, .None => false }
+        ashore: match near { .Some(i) => g.dive.beasts[i].ashore(), .None => false }
         parts: match near { .Some(i) => g.stage.creatures[i].parts_haze(), .None => 0.0 }
         buddy: if g.dive.divers[other].here && !g.dive.divers[other].aboard { .Some(to_v3(bodies[other].at)) } else { .None }
         buddy_lamp: lamps[other]
@@ -859,6 +864,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         traffic: g.stage.traffic.lights()
         sight: sight(g.dive.divers[g.me])
         whole: g.opening.on && g.opening.scene == .Sealion
+        healed: g.dive.healed()
     }, g.stage.reef, mut g.stage.scenery, g.stage.forest, g.plankton, g.bubbles, g.flats.mud, g.shafts, g.stage.creatures, w, h)
     if g.opening.on {
         g.hud.draw_story(g.opening, g.dive.beasts[LION], g.muted, dt, w, h, dot, mut g.view.globals)
@@ -883,7 +889,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         lessons: g.lessons
         me: g.me
         place: g.dive.place.areas[area].name.clone()
-        sub: g.dive.place.areas[area].sub.clone()
+        sub: g.dive.sub_of(area)
         camera
         muted: g.muted
         buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if g.dive.waits { "Calling the surface…" } else if !g.line.open && g.line.party.len() > 0 { "This dive is not kept · Reload to call again" } else { "" }
