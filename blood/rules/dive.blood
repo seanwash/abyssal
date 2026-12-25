@@ -332,7 +332,8 @@ fn Dive.let_go(mut d: Dive, i: u64) {
 }
 
 /// Puts everyone who was in the water back in. Only the areas they ran out of air in are as they were
-/// before anyone came, and a calmed animal stays calm. A hammer's bolts stay as loose as they are.
+/// before anyone came, and a calmed animal stays calm. A hammer's bolts stay as loose as they are, and what is
+/// wrecked of the pump stays wrecked.
 fn Dive.restart(mut d: Dive, reef: Reef) {
     let all = d.place.areas
     let lost: Vec<u64> = []
@@ -347,7 +348,7 @@ fn Dive.restart(mut d: Dive, reef: Reef) {
     }
     if d.pump.here && !d.pump.wrecked() {
         let basin = by_pump(0.0, 8.0, 0.0)
-        if lost.contains(area_at(all, basin.x, basin.z)) { d.pump = d.place.pump_here() }
+        if lost.contains(area_at(all, basin.x, basin.z)) { d.pump = Pump { broken: d.pump.broken, ..d.place.pump_here() } }
     }
     d.wiped = 0.0
     d.events.push(Event.Again)
