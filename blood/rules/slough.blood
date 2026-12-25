@@ -72,6 +72,7 @@ fn slough_place() -> Place {
             Spot { item: .SignThole, at: uv(-185.0, 62.6) },
             Spot { item: .SignVenmarrick, at: uv(-207.6, 53.6) },
             Spot { item: .NitrateFarm, at: uv(-136.2, -3.0) },
+            Spot { item: .NitratePipe, at: uv(PUMP.u - 0.8, PUMP.v + GRILLE - 2.5) },
         ]
         // On the outside of each bend, over the flats, at the foot of the Tide Gate's wall, and one or two by each stop below Seal Bend.
         tide: [
