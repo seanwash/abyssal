@@ -74,6 +74,20 @@ Harbor seals come to look at divers, so the server moves them, in `rules/seal.bl
 
 Fish, crabs, clams and shorebirds are in `client/wildlife.blood`, and their bodies and shader in `client/critters.blood`. Each browser works them out for itself, so what they do may depend only on the dive's clock and tide and on where divers and their lamps are. Then two divers see nearly the same thing without a message being sent. `Wildlife.settle` lists where each lives in the slough, and `settle_row` the fish that come back to Cannery Row once it has healed.
 
+## A rough evening
+
+A party that has worked out page one and brought something back from the slough can choose a rougher evening in Cannery Row, for a prize. The rules are in `rules/rough.blood`, with who is offered what in `Dive.offers`. `client/evenings.blood` is the station's list and `client/night.blood` the lamps and the dark water.
+
+A condition changes a rule. It never gives an animal more health or a song more notes, and any kit must still win every fight in it. To add one, give `Sky` a field and `Sky.bits` a bit of its own. The evening and the shelf send those bits, and `write_tonight` keeps the next two for itself, so a third condition has to move them. The compiler asks for none of this. Then put it in `Dive.offers` and give it its words in `client/evenings.blood`.
+
+A condition holds only where the party chose it. Animals that are already well, as in a healed Cannery Row, stay well, and the last one calmed frees the prize. The story may never wait for a rough evening.
+
+By night only living things glow. Machines take a grey, moonlit edge, so a new one needs `#define MACHINE` as above.
+
+To look at an evening without a party, add `&night=1`, `&restless=1` or both to `?at=u,v,height`.
+
+Re-rigging is in `rules/rerig.blood` and `client/rerig.blood`. A line moves only between pieces for the same slot, so it never goes where it could not have been rolled.
+
 ## A page of the case
 
 All of it is in `rules/case.blood`: a line in `CasePage` and its words, then its questions in `Question`, their page in `Question.page` and their puzzles. Saves hold questions and answers by name. Each question's figure goes in `place_in` and `Hud.figure` in `client/board.blood`; draw it in a file of your own, as `client/page_two.blood` does.

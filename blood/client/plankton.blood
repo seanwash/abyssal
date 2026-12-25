@@ -11,7 +11,7 @@ const BOX: math.Vec3 = math.Vec3 { x: 26.0, y: 12.0, z: 26.0 }
 pub struct Plankton { specks: Vec<Speck>, mesh: u32, data: Vec<f32>, next: u64, owed: f32 }
 
 /// Specks a second that a hand or a fin stirs alight by night.
-const SPARKS: f32 = 9.0
+const SPARKS: f32 = 14.0
 
 pub fn Plankton.new() -> Plankton needs { Gpu } {
     let rng = rules.Rng.new(17)

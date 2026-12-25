@@ -527,7 +527,7 @@ void main() {
   // By night an animal keeps an edge of cold light, unless it is hiding. A diver has a fainter one, and so has
   // a machine, in the grey of moonlight on metal, so that only what lives seems to glow.
   bool metal = stuff > 9.5 && stuff < 10.5 || stuff > 14.5 && stuff < 15.5;
-  if (LIVING > 0.0 && stuff > 0.5) color = alight(color, (stuff > 19.5 ? base * 0.5 + 0.03 : metal ? vec3(0.20, 0.21, 0.23) : vec3(0.05, 0.50, 0.66)) * (0.07 + rim * 1.45) * (1.0 - hid), p);
+  if (LIVING > 0.0 && stuff > 0.5) color = alight(color, (stuff > 19.5 ? base * 0.8 + vec3(0.07, 0.11, 0.15) : metal ? vec3(0.20, 0.21, 0.23) : vec3(0.05, 0.50, 0.66)) * (0.07 + rim * 1.45) * (1.0 - hid), p);
 }"#
 
 pub const SPECK_VS: str = r#"
