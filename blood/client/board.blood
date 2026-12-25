@@ -209,7 +209,10 @@ fn Pinboard.act(mut b: Pinboard, s: rules.Shelf) -> Press {
     match b.at {
         .Loose { item } => {
             b.held = .Some(item)
-            b.go(.Asked { question: b.question })
+            // It goes to a question that still wants a clue, the last one looked at if that does.
+            let to = b.question
+            if s.case.missing(to) == 0 { for q in asked_on(s, b.page(s)) { if s.case.missing(q) > 0 { to = q; break } } }
+            b.go(.Asked { question: to })
         }
         .Asked { question } => if b.held is .Some(item) {
             // The clue stays where you put it until the station has pinned it.
@@ -261,10 +264,10 @@ fn Pinboard.step(mut b: Pinboard, s: rules.Shelf, dt: f32) -> News {
     b.marks = c.marks.len()
     if b.held is .Some(item) {
         if !c.pins.contains(item) { return news }
-        // Pinned. On to its question's answers if that was the last clue it needed, or to the next clue.
+        // Pinned. On to the next clue, or to this question's answers if that was the last.
         b.held = .None
         b.linger = 1.8
-        b.go(b.first_open(s, b.question) ?? (if s.loose().len() > 0 { b.next_thing(s) } else { At.Asked { question: b.question } }))
+        b.go(if s.loose().len() > 0 { b.next_thing(s) } else { b.first_open(s, b.question) ?? At.Asked { question: b.question } })
         return news
     }
     // What you were looking at may be gone: pinned, struck out or answered.
@@ -466,8 +469,9 @@ fn Hud.nitrate(mut h: Hud, f: Fig, g: Drawing) {
     }
     let (cx, cy) = f.out(6.0, 14.0)
     h.left("μmol/L", cx, cy, Set { size: SMALL, face: Face.Italic, ink: SOFT })
-    h.caption_at(f, "Moss", 296.0, 92.0, SOFT)
-    h.caption_at(f, "Landing", 296.0, 115.0, SOFT)
+    // Naming it any sooner would give the answer away.
+    h.caption_at(f, "Moss", 296.0, 92.0, SOFT.fade(g.late))
+    h.caption_at(f, "Landing", 296.0, 115.0, SOFT.fade(g.late))
     h.engrave(f, "M 112 ${tops[1]} L 170 ${tops[2]} L 228 ${tops[3]} L 292 10", 2.0, GOLD, g.inked)
     h.engrave(f, "M 281 9 L 292 10 L 287 20", 2.0, GOLD.fade(g.late), 1.0)
 }
@@ -647,9 +651,10 @@ fn Hud.board_list(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
     } else if s.case.closed(b.page(s)) {
         h.left(page.head, p.x, y, Set { size: CAPS, ink: GOLD, track: 1.8 })
         y = h.wrapped(page.end, p.x, y + 27.0, p.wide - 10.0, 25.0, Set { size: BODY }) + 40.0
+        if b.page(s) == rules.CasePage.One && d.place.zone == rules.Zone.CanneryRow { y = h.wrapped("You can dive at Elkhorn Slough now. Go there from the shelf.", p.x, y - 8.0, p.wide - 10.0, 25.0, Set { size: BODY, ink: GOLD }) + 40.0 }
     } else {
         y = h.head("CLUES TO PIN", p.x, y)
-        y = h.wrapped("Nothing loose. Samples and evidence you log at the station wait here to be pinned.", p.x, y, p.wide - 10.0, 25.0, Set { size: 20.0, ink: SOFT }) + 40.0
+        y = h.wrapped("Nothing to pin. Anything you log that helps a question waits here.", p.x, y, p.wide - 10.0, 25.0, Set { size: 20.0, ink: SOFT }) + 40.0
     }
     h.left(page.title, p.x, y, Set { size: 24.0, face: Face.Italic, ink: GOLD })
     if first_clue(s) {
@@ -788,7 +793,7 @@ fn Hud.board_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
         let size = h.fit(foot, { mut g, size => g.question(d, me, s, b, x, top, width, size) })
         let _ = h.question(d, me, s, b, x, top, width, size)
     }
-    if b.off { let _ = h.fitted("That clue says nothing about this question.", x, p.foot - 62.0, width, Set { size: BODY, ink: ALARM }) }
+    if b.off { let _ = h.fitted("It doesn’t help with: ${b.question.puzzle().ask}", x, p.foot - 62.0, width, Set { size: BODY, ink: ALARM }) }
     let _ = h.offer(match b.at {
         .Loose { .. } => "[F] Pick up this clue"
         .Asked { question } => if b.carrying() { "[F] Pin it here    [Esc] Put it back" } else if b.first_open(s, question).is_some() { "[F] Choose an answer" } else if b.turns_on(s).is_some() { "[F] Turn the page" } else { "" }
