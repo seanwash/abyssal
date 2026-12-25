@@ -712,16 +712,47 @@ fn Hud.begin(mut h: Hud, dt: f32, w: u32, tall: u32, dot: f32) {
     h.balked = std.f32.max(h.balked - dt * 2.5, 0.0)
 }
 
-/// The news in the top rule.
-fn Hud.flash(mut h: Hud) {
+/// The longest line of news that is still read at a glance.
+const NEWS_WIDE: f32 = 640.0
+
+/// `words` in one line, or in two if they would run past `width`: parted between sentences where they can be, and
+/// otherwise about evenly.
+fn Hud.parted(mut h: Hud, words: str, width: f32, set: Set) -> Vec<str> {
+    if h.run(words, 0.0, 0.0, set, false) <= width { return [words.clone()] }
+    let all = words.split(" ")
+    let best: Vec<str> = [words.clone()]
+    let least: f32 = 1.0e9
+    for i in 1..all.len() {
+        let (first, second) = (std.text.join([w.clone() for w in all[0..i]], " "), std.text.join([w.clone() for w in all[i..]], " "))
+        let wide = std.f32.max(h.run(first, 0.0, 0.0, set, false), h.run(second, 0.0, 0.0, set, false))
+        // Any sentence's end that leaves room comes before an even break.
+        let cost = if wide > width { wide + 1.0e6 } else if first.ends_with(".") || first.ends_with("!") { wide } else { wide + 1.0e3 }
+        if cost < least {
+            least = cost
+            best = [first, second]
+        }
+    }
+    best
+}
+
+/// The news in the top rule, clear of `side`, which is how far in from the edge the headings beside it reach.
+fn Hud.flash(mut h: Hud, side: f32) {
     if h.news_left <= 0.0 { return }
     let news = h.news.clone()
     let seen = std.f32.min(1.0, h.news_left * 2.0)
     let set = Set { size: 20.0, ink: h.news_ink.fade(seen) }
-    let half = h.run(news, 0.0, 0.0, set, false) / 2.0
+    let room = h.w - 2.0 * (side + 20.0)
+    let lines = h.parted(news, std.f32.min(room, NEWS_WIDE), set)
+    let half: f32 = 0.0
+    for line in lines { half = std.f32.max(half, h.run(line, 0.0, 0.0, set, false) / 2.0) }
     // Dark behind the words, as behind the caption, so that they read on brown water and on clear.
-    h.shape(h.w / 2.0 - half * 1.5 - 60.0, -14.0, half * 3.0 + 120.0, 98.0, Shape.Shade, Ink { r: 0.012, g: 0.031, b: 0.043, a: 0.85 * seen })
-    h.middle(news, h.w / 2.0, 41.0, set)
+    h.shape(h.w / 2.0 - half * 1.5 - 60.0, -14.0, half * 3.0 + 120.0, 72.0 + 26.0 * lines.len().to_f32(), Shape.Shade, Ink { r: 0.012, g: 0.031, b: 0.043, a: 0.85 * seen })
+    let y: f32 = 41.0
+    for line in lines {
+        h.middle(line, h.w / 2.0, y, set)
+        y += 26.0
+    }
+    if half * 2.0 + 108.0 > room { return }
     h.fill(h.w / 2.0 - half - 54.0, 35.0, 40.0, 1.0, RULE)
     h.fill(h.w / 2.0 + half + 14.0, 35.0, 40.0, 1.0, RULE)
 }
@@ -742,8 +773,8 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     let clock = d.clock.to_f32()
     let me = d.divers[r.me]
     h.plate()
-    h.left(d.place.plate, 30.0, 38.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
-    h.left(r.place, 30.0, 63.0, Set { size: 26.0 })
+    let side = h.left(d.place.plate, 30.0, 38.0, Set { size: 11.0, ink: GOLD, track: 2.6 })
+    side = std.f32.max(side, h.left(r.place, 30.0, 63.0, Set { size: 26.0 }))
     h.left(r.sub, 30.0, 82.0, Set { size: 16.0, face: Face.Italic, ink: SOFT })
     h.right("DEPTH", h.w - 28.0, 38.0, Set { size: 11.0, ink: SOFT, track: 2.6 })
     let deep = (std.f64.max(0.0, -me.body.at.y) * 10.0).to_u32()
@@ -815,6 +846,6 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     let says = if r.waiting { waits } else { caption(d, r.me, r.lessons, r.near, r.sounded) }
     if !r.hush || r.waiting || says.alarm { h.caption(says, me.stroke.act, h.h + 6.0 - row) }
     // Good news keeps until afterwards.
-    if r.hush && h.news_ink.r != ALARM.r { h.news_left += std.f32.min(dt, std.f32.max(h.news_left, 0.0)) } else { h.flash() }
+    if r.hush && h.news_ink.r != ALARM.r { h.news_left += std.f32.min(dt, std.f32.max(h.news_left, 0.0)) } else { h.flash(side) }
     h.finish(mut globals)
 }
