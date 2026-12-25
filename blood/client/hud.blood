@@ -582,12 +582,22 @@ fn Hud.label(mut h: Hud, l: rules.Loot, cam: Camera, aimed: bool, mut placed: Ve
     let _ = h.middle(tag.title, x, y, Set { size: 17.0, face: Face.Italic, ink: tag.ink })
 }
 
-/// Points the way to the nearest line from the edge of the plate, for a diver with something to log.
+/// Points the way to the nearest line from the edge of the plate, for a diver with something to log. By night it
+/// does for everyone, and once that line is behind them, to the next one on as well.
 fn Hud.way_out(mut h: Hud, d: rules.Dive, me: u64, cam: Camera) {
-    if d.bag(me).len() == 0 { return }
+    let dark = d.tonight.night
+    if d.bag(me).len() == 0 && !dark { return }
     let at = d.divers[me].body.at
     let line = d.nearest_line(at)
-    let _ = h.points_to(to_v3(d.place.lines[line].at.at_height(-0.6)), "${d.place.lines[line].name} · ${d.line_away(line, at).to_u32()} m", GOLD, cam)
+    h.way_to(d, line, at, GOLD, cam)
+    if !dark || line + 1 >= d.place.lines.len() { return }
+    let back = d.place.lines[line].at.at_height(at.y).less(at)
+    let on = d.place.lines[line + 1].at.at_height(at.y).less(at)
+    if back.dot(on) < 0.0 { h.way_to(d, line + 1, at, MOON, cam) }
+}
+
+fn Hud.way_to(mut h: Hud, d: rules.Dive, line: u64, at: rules.P3, ink: Ink, cam: Camera) {
+    let _ = h.points_to(to_v3(d.place.lines[line].at.at_height(-0.6)), "${d.place.lines[line].name} · ${d.line_away(line, at).to_u32()} m", ink, cam)
 }
 
 /// Points the way to a buddy who is out of air off the plate, whom murk would otherwise hide. Returns whether it did.
