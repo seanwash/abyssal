@@ -286,8 +286,8 @@ void steel(vec3 q, float dots, float how, vec3 n, inout Matter m) {
   m.gloss = mix(0.75, 0.12, max(rust, coat * 0.6)); m.sheen = 0.10 * (1.0 - rust) * (1.0 - silt); m.rim = 0.35;
 }
 
-/// A look that only ever draws steel and bronze defines `MACHINE`, which leaves the animals out: the graphics card
-/// pays for every hide its shader holds, and a hull that fills the plate took twice as long to draw with them.
+/// A look that only ever draws steel and bronze defines `MACHINE`, which leaves the animals out, so that nothing slow in
+/// an animal's hide can slow a hull that fills the plate. A loop in `vessels` whose length changed from dot to dot once did.
 void hide(float stuff, vec3 q, float dots, float how, float ill, vec3 n, inout Matter m) {
   if (stuff < 1.5) { m.gloss = 0.8; m.sheen = 0.20; m.rim = 0.15; }
 #ifndef MACHINE
