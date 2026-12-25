@@ -348,8 +348,8 @@ fn octopus_act(d: rules.Dive, me: u64, o: rules.Octopus) -> Option<(str, bool)> 
     if d.in_arms(me) { return .Some((if o.unwritten() { "It has hold of you: play the note on its skin to get free" } else { "It has hold of you: play its song to get free" }, true)) }
     if o.pouring() { return .Some((if o.verse == 1 { "It is in the pipe. Follow it" } else { "It is going back through the pipe to its door. Follow it" }, false)) }
     if o.reaching() {
-        if d.target(me) is rules.Target.Calm { if kit_act(d, me) is .Some(act) { return .Some((act, true)) } }
-        return .Some((if o.arms[me] is .Sent { .. } { "An arm is coming: turn and swim aside" } else { "It is reaching for your buddy" }, true))
+        let busy = if o.arms[me] is .Sent { .. } { "An arm is coming: turn and swim aside" } else { "It is reaching for your buddy" }
+        return .Some((if d.target(me) is rules.Target.Calm { kit_act(d, me, busy) } else { busy }, true))
     }
     if o.awake() && o.unwritten() && d.target(me) is rules.Target.Calm { return .Some(("Watch its skin: tap [Space] for a pale spot, hold for a red band", false)) }
     .None

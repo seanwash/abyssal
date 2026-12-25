@@ -239,7 +239,7 @@ fn calm_act(d: rules.Dive, me: u64, near: Near) -> (str, bool) {
     let b = d.beasts[near.beast]
     if own_act(d, me, b) is .Some(act) { return act }
     if d.target(me) is rules.Target.Calm {
-        if b.busy() { return (kit_act(d, me) ?? near.words.busy.clone(), true) }
+        if b.busy() { return (kit_act(d, me, near.words.busy), true) }
         if b.song.replying() { return ("Listen: it is singing back to you", false) }
         if near.dazzled { return ("Hold still: your lamp dazzles it", true) }
         if b.changed() == .Some(b.song.answered) { return ("This note has changed: a short flash is a tap, a long one a hold", false) }

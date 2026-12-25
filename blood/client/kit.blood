@@ -36,10 +36,11 @@ fn kit_name(v: rules.Diver) -> str { match v.kit { .Some(kit) => pitch(kit).name
 /// What the plate tells a diver about their kit as they go in.
 fn Hud.brief(mut h: Hud, v: rules.Diver) { if v.kit is .Some(kit) { h.tell(pitch(kit).brief, PAPER, 7.0) } }
 
-/// What a press does while an animal is too worked up to hear a note, when the diver's kit is ready.
-fn kit_act(d: rules.Dive, me: u64) -> Option<str> {
-    if !d.kit_answers(me) { return .None }
-    .Some(if d.divers[me].carries(.Harpoon) { "Press [Space] now to turn it aside" } else { "Press [Space] to ping it" })
+/// What to do while an animal is too worked up to hear a note. A harpoon stops the strike that `busy` warns
+/// of, but a ping does not, so the warning stays in front of it.
+fn kit_act(d: rules.Dive, me: u64, busy: str) -> str {
+    if !d.kit_answers(me) { return busy.clone() }
+    if d.divers[me].carries(.Harpoon) { "Press [Space] now to turn it aside" } else { "${busy}. [Space] pings" }
 }
 
 /// What a medic can do for a buddy short of air.
