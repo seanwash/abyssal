@@ -548,6 +548,8 @@ fn Dive.mark(mut d: Dive, who: u64, q: Question, answer: u64) -> Option<Refusal>
     }
     d.log.board.marks.retain { m => m.question != q }
     let opened = d.log.board.worked_out(.One)
+    for who in d.log.hands() { d.log.lets_in(who) }
+    for i in 0u64..2 { if d.stays(i) { d.log.lets_in(d.who[i].clone()) } }
     d.log.board.verdicts.push(Verdict { question: q, answer, by })
     if !opened && d.log.board.worked_out(.One) { d.lay_retakes() }
     .None

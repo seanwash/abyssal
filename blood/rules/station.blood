@@ -86,6 +86,7 @@ fn Dive.bring_up(mut d: Dive, i: u64) -> u64 {
     let all = finds.len() + gear
     // An empty bag leaves what the trip before brought still marked new.
     if all > 0 { d.log.locker.fresh = gear }
+    d.log.lets_in(d.who[i].clone())
     d.log.take(move finds, i, gear)
     all
 }

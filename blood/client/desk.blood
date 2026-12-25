@@ -567,7 +567,7 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
         .Kit => "[W] [S] Look over the kits"
         .Locker => if k.gear.rig.is_some() { "[W] [S] Look over the lines" } else if s.gear.hung.len() > 0 { "[A] [D] Slot   [W] [S] Piece" } else { "" }
         .Board => if k.board.carrying() { "[W] [S] Choose a question" } else { "[W A S D] Look over the board" }
-    }, lessons.station_hint(s, k), if k.page == Page.Shelf && k.offered(d, s).is_none() { "[T] See the opening again" } else if k.page == Page.Board && s.case.closed(.Two) { "[T] See the end of page two again" } else { "" }, muted, p)
+    }, lessons.station_hint(s, k), if k.page == Page.Shelf && k.offered(d, s).is_none() { "[T] See the opening again" } else if k.page == Page.Board && s.case.closed(.Two) { "[T] See the end of page two" } else { "" }, muted, p)
     h.finish(mut globals)
     if drawing is .Some((item, y, room)) { if room > 40.0 { h.portrait.show(item, x, y, width, room, h.w, h.h, h.dot) } }
 }
