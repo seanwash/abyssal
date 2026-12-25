@@ -105,10 +105,12 @@ pub fn Desk.space(k: Desk, d: rules.Dive, s: rules.Shelf) -> Plunge {
 
 /// The big button's words, and whether pressing it does anything.
 fn Desk.space_words(k: Desk, d: rules.Dive, me: u64, s: rules.Shelf) -> (str, bool) {
+    if s.ending { return ("[Space] Turn the page", true) }
     if s.outlook.offers.len() == 0 { return ("[Space] Dive", true) }
     // While it settles it reads as it will in a moment.
     let does = Desk { settles: 0.0, ..k }.space(d, s)
-    let alone = !d.divers[1 - me].here
+    // One who dropped out in the water still holds the evening up.
+    let alone = !d.divers[1 - me].here && !d.awaited(1 - me) && !d.left_behind(1 - me)
     match does {
         .Dive => ("[Space] Dive · ${sky_name(d.tonight)}", true)
         .Show { sky } => ("[Space] You asked for ${asked(sky)}", true)
@@ -156,7 +158,7 @@ fn Hud.evening_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, now: Cho
     let _ = h.evening_words(s, now, x, p.top + 36.0, width, size)
     let other = d.divers[1 - me]
     let rough = now.sky.rough()
-    let act = if s.outlook.asks[0] == .Some(now.sky) { if other.here && !other.aboard { "Waits for your buddy to climb out · [F] Never mind" } else { "Waits for your buddy to agree · [F] Never mind" } }
+    let act = if s.outlook.asks[0] == .Some(now.sky) { if d.left_behind(1 - me) { "[B] Go on without your buddy · [F] Never mind" } else if d.awaited(1 - me) { "Waits for your buddy to come back · [F] Never mind" } else if other.here && !other.aboard { "Waits for your buddy to climb out · [F] Never mind" } else { "Waits for your buddy to agree · [F] Never mind" } }
         else if rough && d.prize_waits() { "Tonight’s prize is still in the water. Bring it up first." }
         else if d.tonight == now.sky && !over(d, now.sky) { "This is the evening you are having." }
         else if !rough { "Tonight’s prize would be lost. The animals stay as they are." }
@@ -185,7 +187,7 @@ fn Hud.evening_words(mut h: Hud, s: rules.Shelf, now: Choosing, x: f32, top: f32
         for g in s.gear.hung { if g.by == by && g.piece.slot == o.slot { worn = .Some(g.piece) } }
         if by == rules.Holder.Buddy && worn.is_none() { continue }
         let after = h.left("$who ", x, y, Set { size: 20.0 * size, ink: SOFT })
-        match worn { .Some(w) => { let _ = h.fitted(w.name(), after, y, x + width - after, Set { size: 20.0 * size, ink: tier_ink(w.tier()) }) }, .None => { let _ = h.left("plain issue there", after, y, Set { size: 20.0 * size, ink: SOFT }) } }
+        match worn { .Some(w) => { let _ = h.fitted(w.name(), after, y, x + width - after, Set { size: 20.0 * size, ink: tier_ink(w.tier()) }) }, .None => { let _ = h.left("standard issue there", after, y, Set { size: 20.0 * size, ink: SOFT }) } }
         y += line
     }
     y - line

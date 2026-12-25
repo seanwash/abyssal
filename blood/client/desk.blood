@@ -23,11 +23,11 @@ pub fn Page.tab(p: Page) -> Tab {
 /// The key that does what the open page offers. Space always dives.
 pub const USE: str = "KeyF"
 
-/// The key that tells the opening again, from the shelf.
+/// The key that tells the opening again from the shelf, and the end of page two from the board.
 pub const STORY: str = "KeyT"
 
 /// What became of a key pressed at the station.
-@derive(Copy) pub enum Press { Unused, Taken, Story, Chose { choice: rules.Choice } }
+@derive(Copy) pub enum Press { Unused, Taken, Story { tale: Tale }, Chose { choice: rules.Choice } }
 
 /// How long the screen has been open, and what it has shown so far.
 @derive(Copy) pub struct Desk {
@@ -78,8 +78,9 @@ fn way(code: str) -> Option<(f32, f32)> {
 }
 
 /// A key went down. A page's key opens it, and closes it again to the shelf. Every other key goes to
-/// the open page.
+/// the open page, but going on without a buddy can be done from any.
 pub fn Desk.press(mut k: Desk, d: rules.Dive, me: u64, s: rules.Shelf, code: str) -> Press {
+    if code == GO_ON { return if d.left_behind(1 - me) { .Chose { choice: .GoOn } } else { .Unused } }
     for p in Page.values() {
         if p.tab().code != code { continue }
         // A clue being carried goes back first.
@@ -135,7 +136,7 @@ fn zone_words(d: rules.Dive, me: u64, s: rules.Shelf) -> str {
         return if s.heading[1].is_some() { "[F] Go to $to with your buddy, who wants to" } else { "[F] Go to $to" }
     }
     let buddy = d.divers[1 - me]
-    let waits = if !buddy.here { "your buddy’s place is given up, in up to 15 minutes" } else if !buddy.aboard { "your buddy climbs out" } else { "your buddy agrees" }
+    let waits = if d.left_behind(1 - me) { "your buddy is back, or [B] go without them" } else if !buddy.here { "your buddy is back" } else if !buddy.aboard { "your buddy climbs out" } else { "your buddy agrees" }
     "To ${mine.place().name} once $waits · [F] ${if next == d.place.zone { "Stay here" } else { "Go to $to" }}"
 }
 
@@ -144,7 +145,7 @@ fn zone_words(d: rules.Dive, me: u64, s: rules.Shelf) -> str {
 fn Desk.press_shelf(mut k: Desk, d: rules.Dive, s: rules.Shelf, code: str) -> Press {
     if k.evening.is_some() || code == EVENINGS { return k.press_evenings(d, s, code) }
     if code == "KeyR" { return .Chose { choice: .Evening } }
-    if code == STORY { return .Story }
+    if code == STORY { return .Story { tale: .Opening } }
     if code == USE { if next_zone(d, s) is .Some(zone) { return .Chose { choice: .Travel { zone } } } }
     let .Some((right, down)) = way(code) else { return .Unused }
     let .Some(from) = k.picked(s) else { return .Taken }
@@ -467,7 +468,7 @@ const CARD: Ink = Ink { r: 0.030, g: 0.088, b: 0.094, a: 1.0 }
 fn buddy_words(d: rules.Dive, me: u64, party: bool) -> (str, str) {
     if d.waits { return ("Calling the surface…", "") }
     let other = d.divers[1 - me]
-    if !other.here { return ("Diving alone", if party { "Invite a buddy · [I] copies the address" } else { "" }) }
+    if !other.here { return if party { gone_from(d, me) } else { ("Diving alone", "") } }
     if other.aboard { return ("Your buddy is here too", "Carrying the ${kit_name(other)} kit") }
     let all = d.place.areas
     let place = all[rules.area_at(all, other.body.at.x, other.body.at.z)].name.clone()
@@ -477,7 +478,7 @@ fn buddy_words(d: rules.Dive, me: u64, party: bool) -> (str, str) {
 }
 
 /// Under every page: your buddy, what the swim keys do here or what a newcomer has to learn, whether the
-/// sound is off, how to see the opening `again`, and the big button, which says what it does.
+/// sound is off, how to see a story `again`, and the big button, which says what it does.
 fn Hud.footing(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, keys: str, hint: Option<(Lesson, str)>, again: str, muted: bool, p: Spread) {
     let other = d.divers[1 - me]
     let (words, more) = buddy_words(d, me, s.kept != rules.Kept.Nowhere)
@@ -488,7 +489,7 @@ fn Hud.footing(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, keys
         x += 21.0
     }
     h.left(words, x, top + 18.0, Set { size: BODY, ink: if other.here && other.down { ALARM } else { PAPER } })
-    h.left(more, x, top + 40.0, Set { size: SMALL, ink: SOFT })
+    h.left(more, x, top + 40.0, Set { size: SMALL, ink: if d.left_behind(1 - me) { GOLD } else { SOFT } })
     let (does, ready) = k.space_words(d, me, s)
     let wide = std.f32.max(216.0, h.run(does, 0.0, 0.0, Set { size: 28.0 }, false) + 44.0)
     let left = p.side + p.broad - wide
@@ -540,8 +541,8 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
             let _ = h.kit_card(d, me, k, x, p.top, width, size)
         }
         .Locker => if !h.rig(s, k.gear, p) {
-            h.locker(s, k.gear, p)
-            h.locker_card(s, k.gear, p)
+            h.locker(d.having(me), s, k.gear, p)
+            h.locker_card(d.having(me), s, k.gear, p)
         }
         .Board => {
             h.board_list(d, me, s, k.board, p)
@@ -553,7 +554,7 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
         .Kit => "[W] [S] Look over the kits"
         .Locker => if k.gear.rig.is_some() { "[W] [S] Look over the lines" } else if s.gear.hung.len() > 0 { "[A] [D] Slot   [W] [S] Piece" } else { "" }
         .Board => if k.board.carrying() { "[W] [S] Choose a question" } else { "[W A S D] Look over the board" }
-    }, lessons.station_hint(s, k), if k.page == Page.Shelf && k.offered(d, s).is_none() { "[T] See the opening again" } else { "" }, muted, p)
+    }, lessons.station_hint(s, k), if k.page == Page.Shelf && k.offered(d, s).is_none() { "[T] See the opening again" } else if k.page == Page.Board && s.case.closed(.Two) { "[T] See the end of page two again" } else { "" }, muted, p)
     h.finish(mut globals)
     if drawing is .Some((item, y, room)) { if room > 40.0 { h.portrait.show(item, x, y, width, room, h.w, h.h, h.dot) } }
 }

@@ -9,7 +9,7 @@ namespace client
 fn worth_of(t: rules.Thing) -> Worth {
     match t {
         .Find { item } => match item.facts().rank { .Specimen | .Sample => .Plain, .Fossil | .Evidence => if item.facts().pry { .Grand } else { .Fine } }
-        .Gear { piece } => match piece.tier() { .Tuned => .Plain, .Rare => .Fine, .Named => .Grand }
+        .Gear { piece } => match piece.tier() { .Plain | .Tuned => .Plain, .Rare => .Fine, .Named => .Grand }
     }
 }
 

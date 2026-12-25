@@ -387,7 +387,7 @@ fn Dive.leave_wreck(mut d: Dive, reef: Reef, h: u64, by: u64) {
         if l.thing is .Find { item } { if d.log.done_with(item) { continue } }
         let at = foot.plus(P3 { x: std.f64.sin(turn) * 2.7, y: 1.0, z: std.f64.cos(turn) * 2.7 })
         turn += 0.8
-        let thing: Thing = if l.thing is .Gear { .. } { .Gear { piece: d.roll_piece(d.luck(), true, .None) } } else { l.thing }
+        let thing: Thing = if l.thing is .Gear { .. } { .Gear { piece: d.roll_piece(d.bounty(), true, .None) } } else { l.thing }
         d.haul[k] = Loot { thing, lot: .Lying, at, home: at, fall: -0.2, fresh: SEEN, held_off: .Some(by), ..l }
         d.events.push(Event.Left { find: k })
     }

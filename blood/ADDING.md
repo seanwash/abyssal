@@ -86,7 +86,25 @@ By night only living things glow. Machines take a grey, moonlit edge, so a new o
 
 To look at an evening without a party, add `&night=1`, `&restless=1` or both to `?at=u,v,height`.
 
-Re-rigging is in `rules/rerig.blood` and `client/rerig.blood`. A line moves only between pieces for the same slot, so it never goes where it could not have been rolled.
+Re-rigging is in `rules/rerig.blood` and `client/rerig.blood`. A line moves only between pieces for the same slot, so it never goes where it could not have been rolled. It opens with a party's first rare or named piece.
+
+## Gear
+
+Every number is in `rules/gear.blood`. `Stat.facts` holds how much a line rolls and the most that counts, however much gear adds up to. Make a step big enough to notice in the water. After raising a `most`, or adding a power, check that no fight becomes trivial with four pieces at their best.
+
+A named piece needs its power's `gain` and `lost` in a few words, since the gear page puts those first in every comparison. If a power or a line does nothing without a certain kit or a buddy, say so in `needs`. The page then greys it out and leaves it out of the "better" and "worse" counts.
+
+A party finds only plain and tuned pieces until its first rare or named one, which the first drone, a hammer or a boss gives. After `LONG_ENOUGH` trips rare ones turn up anyway.
+
+Gear in a save may never get worse. `Piece.brought_up` raises old lines when a log is read, so if a line's `low` goes up, check that it still raises them.
+
+## A diver in trouble
+
+One diver's trouble must never end the dive for both. The rules are in `rules/stranded.blood`, and their words in `client/stranded.blood`.
+
+A diver out of air for `GIVES_UP_AFTER` may hold the key to start again at the last line. What they had not logged goes back where it was found, and the plate says so first. A rescue stays better: it is quicker and keeps the bag, and giving up does nothing while a buddy has hold of them. The tide carries a diver out of air only as they sink, so they lie near where they fell. If you put in a gate or anything else that can part two divers, check that a buddy can get past it, or that the last line is on the right side of it.
+
+A diver who drops out in the water keeps their place for `GRACE`. After that their buddy, at the station, can go on without them. That brings them out of the water and logs their bag, or puts it back if they were out of air. It never frees their seat, so nobody can be put out of the dive. They come back to wherever the party is, with their kit and gear, for as long as `HOLD`. Anything new that waits for everyone to be out of the water should ask `Dive.stays` and `aboard`, as `Dive.leaves_for` does, and then going on frees it too.
 
 ## A page of the case
 
@@ -102,9 +120,13 @@ A clue can be added to a question at any time. A party that has already answered
 
 All of it is in `client/lessons.blood`: a line in `Lesson` at the end, where doing the thing teaches it, and what the plate or the station says until then. Each browser keeps what its diver has learned, and one that dived before there were hints knows them all. Open the page with `?new` to be a newcomer again; it changes no save.
 
-## The opening
+## The stories
 
-`client/opening.blood` holds the story a new diver sees first: `story` has its lines and when each is up, `CUTS` when each scene begins, and `Opening.eye` and `Game.set_scene` where the plate looks and where the divers are. The plate is the game itself, so new looks for divers, animals and kelp show there at once. It must give away nothing the case board asks. `?new` shows it again, and so does T at the station.
+Two stories are told on a page of the atlas, and `client/story.blood` plays both. Its `Story.eye` says where the plate looks in each `Scene`, and `Game.set_scene` where the divers are. The plate is the game itself, so new looks for divers, animals and kelp show there at once.
+
+`client/opening.blood` has the words and times of the one a new diver sees first. It must give away nothing the case board asks. `?new` shows it again, and so does T at the station.
+
+`client/ending.blood` has those of the end of page two. It is written from the party's log: who brought up what, who worked it out, and any animal they never met. Each diver sees it once at the station, `ended` in the party's save says who has, and T on the case board shows it again. A page three will have to change its last line, which says the story rests there.
 
 ## Messages
 

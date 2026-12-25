@@ -29,6 +29,12 @@ const ROOTED: f64 = 0.4
 const COOLS: f64 = 2.4
 const STUNNED: f64 = 1.3
 const RESTS: f64 = 1.0
+/// How much longer it charges the first time at a diver who has yet to break one, and how much of that goes
+/// with each charge. Twice as much goes with one whose shock everyone slips.
+const DALLIES: f64 = 1.2
+const SHORTENS: f64 = 0.12
+/// The least of it left for a second shock, which comes while they are still getting clear of the first.
+const SECOND_LEAST: f64 = 0.9
 /// Seconds it stays shut and keeps off once a section of its hull gives way.
 const REELS: f64 = 2.6
 
@@ -86,6 +92,8 @@ pub const OPENED: f64 = 8.0
     /// Seconds before each diver can hit it by hand again, and before it may charge.
     swings: [f64; 2] = [0.0, 0.0]
     cooldown: f64 = 0.0
+    /// How often it has charged, plus how often its shock then caught nobody.
+    charges: u64 = 0
     /// Where it last saw its prey, and which corner of its patrol comes next.
     seen: P3 = P3.ZERO
     corner: u64 = 1
@@ -137,10 +145,10 @@ fn Drone.faces(m: Drone, p: P3) -> bool {
 pub fn Drone.open_to(m: Drone, p: P3) -> bool { m.gapes() || !m.faces(p) && !(m.doing is .Reel { .. }) && !m.wrecked() }
 
 /// Whether a blow from diver `me` would get through where they are: Oystercatcher's Chisel lets a bolt through
-/// shut plating.
+/// shut plating, though not while it keeps shut tight after losing a section.
 pub fn Dive.gets_through(d: Dive, me: u64) -> bool {
     let v = d.divers[me]
-    d.drone.open_to(v.body.at) || !d.drone.wrecked() && v.carries(.Harpoon) && v.build.has(.Oystercatcher)
+    d.drone.open_to(v.body.at) || !d.drone.wrecked() && !(d.drone.doing is .Reel { .. }) && v.carries(.Harpoon) && v.build.has(.Oystercatcher)
 }
 
 /// Whether nothing solid stands between two points.
@@ -265,8 +273,8 @@ fn Dive.leave_salvage(mut d: Dive, reef: Reef, by: u64) {
             }
             .Gear { piece: old } => {
                 let at = reef.thrown(from, ahead.plus(side))
-                let piece = d.roll_piece(d.luck(), d.drone.earlier == 0, .None)
-                if l.lot == Lot.Lying && (old.tier() == Tier.Named || piece.tier() == Tier.Tuned) { piece = old }
+                let piece = d.roll_piece(d.bounty(), d.drone.earlier == 0, .None)
+                if l.lot == Lot.Lying && (old.tier() == Tier.Named || !piece.fine()) { piece = old }
                 d.haul[k] = Loot { thing: .Gear { piece }, lot: .Lying, at, home: at, fall: -0.2, fresh: SEEN, held_off: .Some(by), ..l }
             }
         }
@@ -286,7 +294,8 @@ fn Drone.back_off(mut m: Drone, seconds: f64) {
     if m.doing is .Charge { .. } { m.doing = .Cool { left: COOLS } }
 }
 
-/// The diver it goes for: the nearest it can see. It keeps its prey unless another comes three metres nearer.
+/// The diver it goes for: the nearest it can see, out of the gate's surge, where nobody could swim clear of a
+/// shock. It keeps its prey unless another comes three metres nearer.
 fn Dive.drone_prey(d: Dive) -> Option<u64> {
     let m = d.drone
     let best = Option<u64>.None
@@ -294,7 +303,7 @@ fn Dive.drone_prey(d: Dive) -> Option<u64> {
     for i in 0u64..2 {
         if !d.divers[i].swimming() || !m.sees[i] || d.divers[i].body.at.dist(d.place.corner(0)) > d.place.leash { continue }
         let far = d.divers[i].body.at.dist(m.body.at)
-        if far > SIGHT { continue }
+        if far > SIGHT || d.gate.share_at(d.divers[i].body.at) > 0.0 { continue }
         if m.prey == .Some(i) {
             if m.grudge > 0.0 { return .Some(i) }
             far -= 3.0
@@ -323,10 +332,17 @@ fn Drone.turn(mut m: Drone, to: P3, most: f64, dt: f64) {
     m.pitch += (std.f64.atan2(-to.y, std.f64.max(0.6, level)) * 0.7 - m.pitch) * ease(5.0, dt)
 }
 
-/// Starts a charge, shorter the more of its hull is gone. On its last section a second shock follows the first.
-fn Drone.wind_up(m: Drone) -> Drive {
+/// Whether diver `i` has yet to break a drone. The housing in the log speaks for everyone who dived with the party before.
+fn Dive.new_to_drones(d: Dive, i: u64) -> bool { d.drone.earlier == 0 && !(d.log.done_with(.DroneHousing) && d.log.names(d.who[i])) }
+
+/// Starts a charge, shorter the more of its hull is gone, and longer at one who is `new` to it. On its last
+/// section a second shock follows the first.
+fn Drone.wind_up(mut m: Drone, new: bool, second: bool) {
     let left = m.hull.ceil()
-    .Charge { ready: 0.0, rate: 1.0 / (if left >= 3.0 { 1.3 } else { 1.15 }), again: left <= 1.0 }
+    let whole = if second { 1.0 } else if left >= 3.0 { 1.3 } else { 1.15 }
+    if new { whole += std.f64.max(if second { SECOND_LEAST } else { 0.0 }, DALLIES - SHORTENS * m.charges.to_f64()) }
+    if !second { m.charges += 1 }
+    m.doing = .Charge { ready: 0.0, rate: 1.0 / whole, again: left <= 1.0 && !second }
 }
 
 /// One step of the drone's mind, then the water moves its body.
@@ -347,6 +363,7 @@ fn Dive.live_drone(mut d: Dive, reef: Reef, dt: f64) {
     m.opened = std.f64.max(0.0, m.opened - dt)
     let goes_for = if m.wrecked() || m.doing is .Reel { .. } { Option<u64>.None } else { d.drone_prey() }
     m.prey = goes_for
+    let new = match goes_for { .Some(i) => d.new_to_drones(i), .None => false }
     let prey: Option<P3> = match goes_for { .Some(i) => .Some(d.divers[i].body.at), .None => .None }
     if prey is .Some(at) { m.seen = at }
     let to = m.seen.less(m.body.at)
@@ -368,7 +385,7 @@ fn Dive.live_drone(mut d: Dive, reef: Reef, dt: f64) {
             m.glide(reef, m.seen.plus(P3 { x: off.x, y: 0.5, z: off.z }).under(top), quick, 2.5, dt)
             m.turn(to, COMES_ROUND, dt)
             if prey.is_none() { m.doing = if lost + dt > SEARCH { .Patrol } else { .Hunt { lost: lost + dt } } }
-            else if to.length() < NEAR && m.cooldown <= 0.0 { m.doing = m.wind_up() }
+            else if to.length() < NEAR && m.cooldown <= 0.0 { m.wind_up(new, false) }
             else { m.doing = .Hunt { lost: 0.0 } }
         }
         .Charge { ready, rate, again } => {
@@ -378,7 +395,7 @@ fn Dive.live_drone(mut d: Dive, reef: Reef, dt: f64) {
             m.turn(to, COMES_ROUND, dt)
             let wound = ready + dt * rate
             if wound < 1.0 { m.doing = .Charge { ready: wound, rate, again } } else {
-                m.doing = if again { .Charge { ready: 0.0, rate: 1.0, again: false } } else { .Cool { left: COOLS } }
+                if again { m.wind_up(new, true) } else { m.doing = .Cool { left: COOLS } }
                 d.drone = m
                 d.shock()
                 // A shock that puts a diver down makes it back off.
@@ -416,14 +433,17 @@ fn Dive.shock(mut d: Dive) {
     d.events.push(Event.Shocked)
     d.jar_bolts(d.drone.prey ?? (if d.divers[0].swimming() { 0u64 } else { 1 }))
     let from = d.drone.body.at
+    let slipped = true
     for i in 0u64..2 {
         let to = d.divers[i].body.at.less(from)
         if !d.divers[i].swimming() || to.length() > SHOCK_REACH { continue }
+        slipped = false
         d.shove(i, to.unit().times(THROW))
         d.events.push(Event.Bite { who: i })
         d.divers[i].air -= SHOCK_AIR * d.divers[i].felt()
         if d.divers[i].air <= 0.0 { let _ = d.go_down(i) }
     }
+    if slipped { d.drone.charges += 1 }
 }
 
 fn Drone.write(m: Drone, mut p: Pen) {

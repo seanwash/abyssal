@@ -350,14 +350,12 @@ fn way_to(to: rules.P3) -> str {
 fn caption(d: rules.Dive, me: u64, lessons: Lessons, near: Option<Near>, sounded: bool) -> Caption {
     let diver = d.divers[me]
     let other = d.divers[1 - me]
-    if diver.down {
-        let act = if other.here && !other.down { "Out of air. Your buddy can hold [Space] beside you to buddy-breathe." } else { "Out of air. You start again in a moment." }
-        return Caption { act: act.clone(), alarm: true }
-    }
+    if diver.down { return fallen_caption(d, me) }
     if other.here && other.down {
         let beside = d.target(me) is rules.Target.Buddy { .. }
         return Caption {
             kick: "OUT OF AIR", title: "Your buddy", alarm: true
+            sub: if other.limp >= rules.GIVES_UP_AFTER { "If you can’t reach them, they can start again on their own" } else { "" }
             act: if beside { "Hold [Space] to buddy-breathe" } else { "Swim to your buddy and hold [Space] to buddy-breathe" }
         }
     }
@@ -366,10 +364,14 @@ fn caption(d: rules.Dive, me: u64, lessons: Lessons, near: Option<Near>, sounded
     if d.target(me) is rules.Target.Bag { find } { return bag_caption(d, me, find) }
     let hint = lessons.hint(d, me)
     if d.target(me) is rules.Target.Climb && hint.is_none() { return line_caption(d, me, lessons) ?? Caption {} }
-    if gate_caption(d, me, sounded) is .Some(c) { return c }
-    if flap_caption(d, me) is .Some(c) { return c }
-    // Where both machines are near, the one about to hurt them comes first.
+    // A drone about to hurt them comes before the surge and the other machine.
     let shocks = drone_caption(d, me) is .Some(c) && c.alarm
+    if gate_caption(d, me, sounded) is .Some(c) {
+        if !shocks { return c }
+        // Both at once: the surge's word goes over the drone's.
+        if drone_caption(d, me) is .Some(m) { return Caption { sub: c.act.clone(), ..m } }
+    }
+    if flap_caption(d, me) is .Some(c) { return c }
     if !shocks { if hammer_caption(d, me) is .Some(c) { if c.alarm { return c } } }
     if drone_caption(d, me) is .Some(c) { return c }
     if hammer_caption(d, me) is .Some(c) { return c }
@@ -826,6 +828,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     for i in 0u64..2 {
         if d.divers[i].here && d.divers[i].down { h.meter(r.divers[i].add(v3(0.0, 0.9, 0.0)), r.camera, d.divers[i].revive.to_f32(), AIR) }
     }
+    if me.quits > 0.0 { h.meter(r.divers[r.me].add(v3(0.0, 0.9, 0.0)), r.camera, me.quits.to_f32(), GOLD) }
     let turned = d.gate.open.to_f32()
     let valve = to_v3(rules.VALVE.at_height(-7.6))
     if d.gate.here && turned > 0.0 && turned < 1.0 && r.camera.sees(valve, 0.0) { h.meter(valve, r.camera, turned, GOLD) }

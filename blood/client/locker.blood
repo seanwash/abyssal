@@ -2,15 +2,16 @@
 /// the station's page for wearing it.
 namespace client
 
-/// Each tier's colour, on its light, its label and its page: blue, yellow and orange.
+/// Each tier's colour, on its light, its label and its page: white, blue, yellow and orange.
 fn tier_ink(t: rules.Tier) -> Ink {
     match t {
+        .Plain => Ink { r: 0.80, g: 0.85, b: 0.85, a: 1.0 }
         .Tuned => Ink { r: 0.50, g: 0.70, b: 1.0, a: 1.0 }
         .Rare => Ink { r: 0.94, g: 0.86, b: 0.35, a: 1.0 }
         .Named => Ink { r: 1.0, g: 0.60, b: 0.24, a: 1.0 }
     }
 }
-fn tier_name(t: rules.Tier) -> str { match t { .Tuned => "TUNED", .Rare => "RARE", .Named => "NAMED" } }
+fn tier_name(t: rules.Tier) -> str { match t { .Plain => "PLAIN", .Tuned => "TUNED", .Rare => "RARE", .Named => "NAMED" } }
 fn slot_name(s: rules.Slot) -> str { match s { .Tank => "TANK", .Fins => "FINS", .Lamp => "LAMP", .Rig => "RIG" } }
 
 /// How the plate names what can be bagged: a word over it, its name, a line under it, and its colour.
@@ -24,7 +25,7 @@ pub fn tag_of(t: rules.Thing) -> Tag {
         }
         .Gear { piece } => Tag {
             kick: "${tier_name(piece.tier())} ${slot_name(piece.slot)}", title: piece.name(), ink: tier_ink(piece.tier())
-            sub: match piece.title { .Tuned => piece.lines()[1].words(), .Rare { .. } => piece.kind(), .Named { power } => power.facts().power.clone() }
+            sub: match piece.title { .Plain => piece.lines()[0].words(), .Tuned => piece.lines()[1].words(), .Rare { .. } => piece.kind(), .Named { power } => power.facts().power.clone() }
         }
     }
 }
@@ -101,8 +102,8 @@ pub fn Shafts.begin(mut s: Shafts, here: math.Vec3) {
 }
 /// The finer a piece, the taller and brighter its light.
 pub fn Shafts.add(mut s: Shafts, at: math.Vec3, tier: rules.Tier) {
-    let (tall, strength): (f32, f32) = match tier { .Tuned => (2.0, 0.7), .Rare => (2.7, 0.95), .Named => (3.7, 1.4) }
-    let tint = match tier { .Tuned => rgb(0x4f90ff), .Rare => rgb(0xf0d040), .Named => rgb(0xff7a20) }
+    let (tall, strength): (f32, f32) = match tier { .Plain => (1.3, 0.45), .Tuned => (2.0, 0.7), .Rare => (2.7, 0.95), .Named => (3.7, 1.4) }
+    let tint = match tier { .Plain => rgb(0xb4c8c8), .Tuned => rgb(0x4f90ff), .Rare => rgb(0xf0d040), .Named => rgb(0xff7a20) }
     s.push(at, tall, tint, strength)
 }
 pub fn Shafts.draw(s: Shafts) needs { Gpu } {
@@ -119,7 +120,7 @@ fn parting_time(t: rules.Tier) -> f32 { if t == rules.Tier.Named { 2.0 } else { 
 /// The party's pieces for one slot in the order the page shows them: finest first, newest first.
 fn in_order(r: rules.Rack, slot: rules.Slot) -> Vec<rules.Hung> {
     let out: Vec<rules.Hung> = []
-    for tier in [rules.Tier.Named, rules.Tier.Rare, rules.Tier.Tuned] {
+    for tier in [rules.Tier.Named, rules.Tier.Rare, rules.Tier.Tuned, rules.Tier.Plain] {
         for i in 0..r.hung.len() {
             let h = r.hung[r.hung.len() - 1 - i]
             if h.piece.slot == slot && h.piece.tier() == tier { out.push(h) }
@@ -151,7 +152,7 @@ fn Browse.chosen(b: Browse) -> bool { b.id != 0 }
 
 /// Puts the page on the finest piece the last trip brought, if it brought any.
 pub fn Browse.show_new(mut b: Browse, s: rules.Shelf) {
-    for tier in [rules.Tier.Tuned, rules.Tier.Rare, rules.Tier.Named] { for p in new_gear(s) { if p.tier() == tier { b = Browse { id: p.id, slot: p.slot } } } }
+    for tier in [rules.Tier.Plain, rules.Tier.Tuned, rules.Tier.Rare, rules.Tier.Named] { for p in new_gear(s) { if p.tier() == tier { b = Browse { id: p.id, slot: p.slot } } } }
 }
 
 /// The locker's keys: A and D go from slot to slot and W and S along its pieces, F wears one or takes
@@ -217,29 +218,35 @@ fn Hud.slot(mut h: Hud, s: rules.Shelf, slot: rules.Slot, x: f32, y: f32, wide: 
         let words = "$fresh NEW"
         h.mark(words, x + wide - 7.0 - h.mark_width(words), y + 21.0, 1.0)
     }
-    let (name, ink) = match worn_in(s.gear, slot) { .Some(p) => (p.name(), tier_ink(p.tier())), .None => ("Plain issue", SOFT) }
+    let (name, ink) = match worn_in(s.gear, slot) { .Some(p) => (p.name(), tier_ink(p.tier())), .None => ("Standard issue", SOFT) }
     let size: f32 = 19.0
     for word in name.split(" ") { size = std.f32.min(size, size * (wide - 18.0) / h.run(word, 0.0, 0.0, Set { size }, false)) }
     let two = h.run(name, 0.0, 0.0, Set { size }, false) > wide - 18.0
     let _ = h.wrapped(name, x + 10.0, y + (if two { 41.0f32 } else { 49.0 }), wide - 18.0, 19.0, Set { size, ink })
 }
 
-/// How many things a change of gear makes worse.
-fn costs(from: rules.Build, to: rules.Build) -> u64 {
-    let n: u64 = 0
-    for swing in to.swings(from) { if !swing.good { n += 1 } }
-    n
+/// All that putting a piece on would change for you, or taking it off if you wear it.
+fn changes(s: rules.Shelf, it: rules.Hung, h: rules.Having) -> Vec<rules.Swing> {
+    let slot = it.piece.slot
+    let now = s.build_with(slot, worn_in(s.gear, slot))
+    s.build_with(slot, if it.by == rules.Holder.You { .None } else { .Some(it.piece) }).swings(now, h)
 }
 
-/// How a piece compares with what you wear in its slot: how many things it does better, and worse. What
-/// it does better is all that changing back would cost, which counts a named piece's power too.
-fn weighed(piece: rules.Piece, worn: Option<rules.Piece>) -> (u64, u64) {
-    let now = match worn { .Some(w) => w.build(), .None => rules.Build {} }
-    (costs(piece.build(), now), costs(now, piece.build()))
+/// The changes for the better, or for the worse, in a few words: a power by name, then how many others. What does
+/// nothing with the kit you carry, or with nobody beside you, is not among them.
+fn summed(all: [rules.Swing], good: bool) -> str {
+    let n: u64 = 0
+    let power = false
+    for w in all { if w.good == good && !w.idle { if w.power { power = true } else { n += 1 } } }
+    let rest = if n == 0 { "" } else { "$n ${if good { "better" } else { "worse" }}" }
+    if !power { rest } else if n == 0 { if good { "a power" } else { "lose a power" } } else { "${if good { "a power" } else { "lose a power" }}, $rest" }
 }
+
+/// What a change that does nothing now waits for.
+fn needs_words(n: rules.Needs) -> str { match n { .Nothing => "", .Harpoon => ", with the harpoon", .Sonar => ", with the sonar", .Either => ", with the harpoon or sonar", .Buddy => ", with a buddy" } }
 
 /// The locker's list: the four slots with what you wear, then every piece the party has for the open one.
-fn Hud.locker(mut h: Hud, s: rules.Shelf, b: Browse, p: Spread) {
+fn Hud.locker(mut h: Hud, has: rules.Having, s: rules.Shelf, b: Browse, p: Spread) {
     let y = h.head("YOU WEAR", p.x, p.top + 13.0) - 14.0
     let wide = (p.wide - 24.0) / 4.0
     for slot in rules.Slot.values() { h.slot(s, slot, p.x + slot.tag().to_f32() * (wide + 8.0), y, wide, slot == b.slot) }
@@ -253,7 +260,6 @@ fn Hud.locker(mut h: Hud, s: rules.Shelf, b: Browse, p: Spread) {
         return
     }
     let at = b.at(all)
-    let worn = worn_in(s.gear, b.slot)
     let right = p.x + p.wide
     y += 10.0
     // As many as fit, scrolled so the chosen piece is among them.
@@ -275,44 +281,50 @@ fn Hud.locker(mut h: Hud, s: rules.Shelf, b: Browse, p: Spread) {
             .You => h.right("you wear this", right - 10.0, base, Set { size: 19.0 })
             .Buddy => h.right("your buddy wears this", right - 10.0, base, Set { size: 19.0, ink: SOFT })
             .Nobody | .Gone => {
-                let (better, worse) = weighed(it.piece, worn)
-                if better > 0 { h.right("$better better", right - 96.0, base, Set { size: 19.0, ink: GAIN }) }
-                if worse > 0 { h.right("$worse worse", right - 10.0, base, Set { size: 19.0, ink: ALARM }) }
+                let all = changes(s, it, has)
+                let worse = summed(all, false)
+                if worse.len() > 0 { h.right(worse, right - 10.0, base, Set { size: 19.0, ink: ALARM }) }
+                let better = summed(all, true)
+                let ink = GAIN
+                for w in all { if w.power && w.good && w.idle && better.len() == 0 {
+                    better = "a power${needs_words(w.needs)}"
+                    ink = SOFT
+                } }
+                h.right(better, right - 26.0 - std.f32.max(70.0, h.run(worse, 0.0, 0.0, Set { size: 19.0 }, false)), base, Set { size: 19.0, ink })
             }
         }
         y += high
     }
 }
 
-fn tier_word(t: rules.Tier) -> str { match t { .Tuned => "Tuned", .Rare => "Rare", .Named => "Named" } }
+fn tier_word(t: rules.Tier) -> str { match t { .Plain => "Plain", .Tuned => "Tuned", .Rare => "Rare", .Named => "Named" } }
 fn slot_word(s: rules.Slot) -> str { match s { .Tank => "tank", .Fins => "fins", .Lamp => "lamp", .Rig => "rig" } }
 
-/// The chosen piece: what it is, what putting it on or taking it off would change, and last its note
+/// The chosen piece: what it is, its power first, what putting it on or taking it off would change, and last its note
 /// when there is room above `foot`. Returns where it ends.
-fn Hud.piece_card(mut h: Hud, it: rules.Hung, worn: Option<rules.Piece>, x: f32, top: f32, width: f32, foot: f32, size: f32) -> f32 {
+fn Hud.piece_card(mut h: Hud, it: rules.Hung, all: [rules.Swing], worn: Option<rules.Piece>, x: f32, top: f32, width: f32, foot: f32, size: f32) -> f32 {
     let piece = it.piece
     let ink = tier_ink(piece.tier())
     let line = 24.0 * size
     let y = h.fitted_line(piece.name(), x, top, width, Set { size: 30.0 * size, ink }) + line
-    h.left("${tier_word(piece.tier())} ${slot_word(piece.slot)} · ${piece.kind()}${if piece.rerigged() { " · re-rigged" } else { "" }}", x, y, Set { size: 20.0 * size, ink: SOFT })
+    h.left("${tier_word(piece.tier())} ${slot_word(piece.slot)}${if piece.tier() == rules.Tier.Plain { "" } else { " · ${piece.kind()}" }}${if piece.rerigged() { " · re-rigged" } else { "" }}", x, y, Set { size: 20.0 * size, ink: SOFT })
     y += line * 1.35
+    if piece.title is .Named { power } { y = h.wrapped(power.facts().power, x, y, width, line, Set { size: BODY * size, ink }) + line + 3.0 }
     for perk in piece.lines() { y = h.fitted_line(perk.words(), x, y, width, Set { size: BODY * size }) + line }
-    if piece.title is .Named { power } { y = h.wrapped(power.facts().power, x, y + 3.0, width, line, Set { size: BODY * size, ink }) + line }
     let mine = it.by == rules.Holder.You
     y = h.head(if mine { "TAKING IT OFF" } else { "IF YOU WEAR IT" }, x, y + 14.0 * size)
     if !mine && worn.is_some() {
         if worn is .Some(w) { let _ = h.fitted("In place of ${w.name()}", x, y, width, Set { size: 19.0 * size, ink: SOFT }) }
         y += line
     }
-    let before = match worn { .Some(w) => w.build(), .None => rules.Build {} }
-    let after = if mine { rules.Build {} } else { piece.build() }
-    // Gains first.
-    for good in [true, false] {
-        for swing in after.swings(before) {
-            if swing.good != good { continue }
-            let tint = if good { GAIN } else { ALARM }
+    // Gains first, then losses, and last what does nothing for now.
+    for (good, idle) in [(true, false), (false, false), (true, true), (false, true)] {
+        for swing in all {
+            if swing.good != good || swing.idle != idle { continue }
+            let tint = if idle { SOFT } else if good { GAIN } else { ALARM }
+            let words = swing.words.replace("+", "")
             h.left(if good { "+" } else { "–" }, x, y, Set { size: BODY * size, ink: tint })
-            y = h.wrapped(swing.words.replace("+", ""), x + 19.0, y, width - 19.0, line, Set { size: BODY * size, ink: tint }) + line
+            y = h.wrapped(if idle { "$words${needs_words(swing.needs)}" } else { words }, x + 19.0, y, width - 19.0, line, Set { size: BODY * size, ink: tint }) + line
         }
     }
     if piece.title is .Named { power } {
@@ -329,19 +341,20 @@ fn Hud.piece_card(mut h: Hud, it: rules.Hung, worn: Option<rules.Piece>, x: f32,
 const GAIN: Ink = Ink { r: 0.56, g: 0.86, b: 0.67, a: 1.0 }
 
 /// The card beside the list, with what F and X do to the piece.
-fn Hud.locker_card(mut h: Hud, s: rules.Shelf, b: Browse, p: Spread) {
+fn Hud.locker_card(mut h: Hud, has: rules.Having, s: rules.Shelf, b: Browse, p: Spread) {
     let (x, width) = (p.side + 20.0, p.broad - 40.0)
     let all = in_order(s.gear, b.slot)
     if all.len() == 0 {
-        h.left("Plain issue", x, p.top + 34.0, Set { size: 30.0, ink: SOFT })
+        h.left("Standard issue", x, p.top + 34.0, Set { size: 30.0, ink: SOFT })
         h.wrapped("What every diver starts with. It adds nothing and costs nothing.", x, p.top + 66.0, width, 26.0, Set { size: BODY, ink: SOFT })
         return
     }
     let it = all[b.at(all)]
     let worn = worn_in(s.gear, b.slot)
+    let turns = changes(s, it, has)
     let foot = p.foot - 56.0
-    let size = h.fit(foot, { mut g, size => g.piece_card(it, worn, x, p.top + 34.0, width, foot, size) })
-    let _ = h.piece_card(it, worn, x, p.top + 34.0, width, foot, size)
+    let size = h.fit(foot, { mut g, size => g.piece_card(it, turns, worn, x, p.top + 34.0, width, foot, size) })
+    let _ = h.piece_card(it, turns, worn, x, p.top + 34.0, width, foot, size)
     let act = match it.by { .You => "[F] Take off", .Buddy => "Your buddy is wearing that.", .Nobody | .Gone => "[F] Wear" }
     if movable(s, it).len() > 0 { act = "$act   [R] Re-rig" }
     let _ = h.offer(act, p)

@@ -26,6 +26,13 @@ pub const WIPE_RESET: f64 = 4.0
     pub down: bool = false
     /// How far along buddy breathing is, 0 to 1.
     pub revive: f64 = 0.0
+    /// Seconds they have been out of air, how far along giving up is, 0 to 1, and whether the key has been up
+    /// since they could.
+    pub limp: f64 = 0.0
+    pub quits: f64 = 0.0
+    let_up: bool = false
+    /// What became of them while they were last away.
+    pub aside: Aside = Aside.No
     /// Out of the water, at the station.
     pub aboard: bool = false
     /// What they carry, and whether they keep it until their dive ends at the exit.
@@ -75,6 +82,10 @@ pub fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
     Revived { who: u64, by: u64 },
     Wiped,
     Again,
+    /// Diver `who` gave up out of air, and `finds` of theirs went back where they were found.
+    GaveUp { who: u64, finds: u64 },
+    /// The party goes on without diver `who`, who dropped out, and logged `finds` of theirs.
+    WentOn { who: u64, finds: u64 },
     /// Find `find` was bagged, or left by its animal.
     Bagged { by: u64, find: u64 },
     Left { find: u64 },
@@ -286,7 +297,7 @@ pub const HOLD: f64 = 900.0
 /// Diver `i` drops out of the dive. Where they were, their air, kit and bag are kept for `HOLD`.
 pub fn Dive.leave(mut d: Dive, i: u64) {
     if !d.divers[i].here { return }
-    d.divers[i] = Diver { here: false, stroke: Stroke {}, held: false, spent: false, giving: false, ..d.divers[i] }
+    d.divers[i] = Diver { here: false, stroke: Stroke {}, held: false, spent: false, giving: false, quits: 0.0, let_up: false, aside: .No, ..d.divers[i] }
     d.holds[i] = HOLD
     d.want(i, .None)
     d.asking(i, .None)
@@ -480,6 +491,7 @@ pub fn Dive.target(d: Dive, me: u64) -> Target {
 pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f64) {
     d.divers[i].stroke = stroke
     if d.divers[i].aboard { return }
+    if d.divers[i].down { d.lean_on(i, stroke.act) }
     d.keep_still(reef, i)
     if d.holds(i) is .Some(piling) {
         hold_on(reef, mut d.divers[i].body, piling, if d.casts(i) { REELS_IN } else { HAUL }, DT)
@@ -510,7 +522,7 @@ pub fn Dive.move_diver(mut d: Dive, reef: Reef, i: u64, stroke: Stroke, clock: f
         d.tide.wall_off(mut d.divers[i].body, from, clock)
         return
     }
-    let surge = d.surge_on(i, clock)
+    let surge = d.surge_on(i, clock).times(d.carried(reef, i))
     // A diver out of air hangs limp in the swell, sinking slowly.
     let felt = if d.divers[i].down { Stroke { y: -0.12 } } else { stroke }
     if d.grip(i, felt) is .Some(find) {
@@ -560,6 +572,7 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
     for i in 0u64..2 { d.glares[i] = d.glare(i, d.glares[i], dt) }
     d.even_out(dt)
     let on = d.act(reef, dt)
+    d.tend_fallen(reef, dt)
     d.gather(reef, on, dt)
     d.work_flap(dt)
     for i in 0..d.beasts.len() { d.live(i, reef, dt) }
@@ -570,9 +583,11 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
     d.pass_lines()
     d.take_up(reef)
     let out = d.divers[0].here && d.divers[0].down || d.divers[1].here && d.divers[1].down
-    if out && !d.divers[0].swimming() && !d.divers[1].swimming() {
+    // A buddy who has only just lost the line may still be back in time.
+    let help = d.divers[0].swimming() || d.divers[1].swimming() || d.awaited(0) && !d.divers[0].down || d.awaited(1) && !d.divers[1].down
+    if out && !help {
         d.wiped = WIPE_RESET
-        for i in 0u64..2 { if d.divers[i].here { d.give_back(i) } }
+        for i in 0u64..2 { if d.divers[i].here && d.spills(i) { d.give_back(i) } }
         d.events.push(Event.Wiped)
     }
 }
@@ -601,6 +616,7 @@ fn Dive.go_down(mut d: Dive, i: u64) -> bool {
     d.divers[i].air = 0.0
     d.divers[i].down = true
     d.divers[i].revive = 0.0
+    d.divers[i].limp = 0.0
     d.fell[i] = area_at(d.place.areas, d.divers[i].body.at.x, d.divers[i].body.at.z)
     d.events.push(Event.Down { who: i })
     for b in mut d.beasts { b.back_off(RESCUE_WINDOW) }
