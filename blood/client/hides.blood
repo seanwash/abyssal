@@ -283,8 +283,11 @@ void steel(vec3 q, float dots, float how, vec3 n, inout Matter m) {
   m.gloss = mix(0.75, 0.12, max(rust, coat * 0.6)); m.sheen = 0.10 * (1.0 - rust) * (1.0 - silt); m.rim = 0.35;
 }
 
+/// A look that only ever draws steel and bronze defines `MACHINE`, which leaves the animals out: the graphics card
+/// pays for every hide its shader holds, and a hull that fills the plate took twice as long to draw with them.
 void hide(float stuff, vec3 q, float dots, float how, float ill, vec3 n, inout Matter m) {
   if (stuff < 1.5) { m.gloss = 0.8; m.sheen = 0.20; m.rim = 0.15; }
+#ifndef MACHINE
   else if (stuff < 2.5) ray(q, dots, ill, n, m);
   else if (stuff < 3.5) flounder(q, dots, how, m);
   else if (stuff < 4.5) shark(q, dots, how, m);
@@ -292,10 +295,13 @@ void hide(float stuff, vec3 q, float dots, float how, float ill, vec3 n, inout M
   else if (stuff < 6.5) pelt(q, dots, how, clamp((stuff - 6.0) / 0.4, 0.0, 1.0), ill, n, m);
   else if (stuff < 7.5) cabezon(q, dots, ill, m);
   else if (stuff < 9.5) sculpin_fin(q, dots, stuff - 8.0, ill, m);
+#endif
   else if (stuff < 10.5) steel(q, dots, how, n, m);
+#ifndef MACHINE
   else if (stuff < 12.5) octopus(q, dots, how, ill, stuff - 11.0, m);
   else if (stuff < 13.5) fur(q, dots, ill, m);
   else if (stuff < 14.5) leather(q, dots, ill, m);
+#endif
   else if (stuff < 15.5) bronze(q, dots, how, m);
 }
 "#

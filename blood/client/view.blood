@@ -137,7 +137,7 @@ pub fn View.open() -> View needs { Gpu } {
         weed: look(BLADE_VS, BLADE_FS)
         flesh_look: look(FLESH_VS, "${MATTER}${PELT}${HIDES}${CLOTHES}${FLESH_FS}")
         built: look(BUILT_VS, BUILT_FS)
-        hull: look(FLESH_VS, "${MATTER}${PELT}${HIDES}${CLOTHES}${FLESH_FS.replace("void main() {", "void main() {\n  cutaway(p);")}")
+        hull: look(FLESH_VS, "#define MACHINE\n${MATTER}${PELT}${HIDES}${CLOTHES}${FLESH_FS.replace("void main() {", "void main() {\n  cutaway(p);")}")
         speck: Gpu.program("${HEAD}${NOISE}${TORCH}${SPECK_VS}", "${HEAD}${SPECK_FS}")
         bubble: Gpu.program("${HEAD}${BUBBLE_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${BUBBLE_FS}")
         haze: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${HAZE_FS}")

@@ -473,8 +473,10 @@ void main() {
   Matter m = Matter(base, 0.0, 0.18, 0.0, 1.0, vec3(0.0));
   // How much of the body one dot covers: finer paint than that would only shimmer.
   float dots = length(fwidth(on));
-  if (stuff > 19.5) suit(stuff, on, dots, min(spots, 1.0), k, m);
-  else if (stuff > 0.5) hide(stuff, on, dots, min(spots, 1.0), ill, k, m);
+#ifndef MACHINE
+  if (stuff > 19.5) suit(stuff, on, dots, min(spots, 1.0), k, m); else
+#endif
+  if (stuff > 0.5) hide(stuff, on, dots, min(spots, 1.0), ill, k, m);
   else m.paint = mix(base, base * mix(0.35, 1.7, smoothstep(0.35, 0.65, noise(p * 11.0))), min(spots, 1.0));
   float hid = max(spots - 1.0, 0.0);
   if (hid > 0.0) {
