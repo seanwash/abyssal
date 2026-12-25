@@ -127,6 +127,9 @@ pub struct Moment {
     pub whole: bool
     /// Whether Cannery Row has healed, and is where this is.
     pub healed: bool
+    /// How strongly living things show their own light, and how strong each diver's ember is, all 0 by day.
+    pub living: f32
+    pub embers: [f32; 2]
 }
 
 pub fn View.open() -> View needs { Gpu } {
@@ -233,8 +236,8 @@ fn View.set_globals(mut v: View, m: Moment, bed: f32) {
     v.row(c.at, m.mood.settled)
     v.row(math.Vec3.ZERO, 0.0)
     v.row(m.beast, if m.ashore { 1.0 } else { -m.parts })
-    v.row(v3(m.shade.0, m.shade.1, 0.0), if m.whole { 1.0 } else { 0.0 })
-    v.row(v3(m.decks.0, m.decks.1, 0.0), 0.0)
+    v.row(v3(m.shade.0, m.shade.1, m.living), if m.whole { 1.0 } else { 0.0 })
+    v.row(v3(m.decks.0, m.decks.1, m.embers[0]), m.embers[1])
     for x in m.traffic { v.globals.push(x) }
 }
 

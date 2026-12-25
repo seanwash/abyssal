@@ -29,6 +29,8 @@ pub struct Log {
     zone: Zone
     /// Whether the party has ever stopped the ebb pump. Whatever the bay does once it is quiet hangs on this.
     pub stilled: bool = false
+    /// How many prizes of rough evenings the party has logged.
+    prizes: u32 = 0
     /// Whether this server lets parties into the trial reef. Not saved.
     pub trial: bool
 }
@@ -83,6 +85,7 @@ pub fn Log.write(l: Log) -> str {
     l.board.write(mut out)
     if l.zone != Zone.CanneryRow { out.push("zone ${l.zone.name()}\n") }
     if l.stilled { out.push("stilled pump\n") }
+    if l.prizes > 0 { out.push("prizes ${l.prizes}\n") }
     for line in l.strange { out.push("$line\n") }
     out
 }
@@ -120,6 +123,8 @@ fn Log.read_line(mut l: Log, words: [str]) -> Option<bool> {
         l.zone = zone
     } else if words[0] == "stilled" && words.len() == 2 && words[1] == "pump" {
         l.stilled = true
+    } else if words[0] == "prizes" && words.len() == 2 {
+        l.prizes = count_of(words[1])?
     } else if !l.board.read_line(words) && !l.locker.read_line(words) {
         return .Some(false)
     }
@@ -142,6 +147,7 @@ pub struct Shelf {
     /// The zones the party may dive in, and where you and then your buddy want to go, if anywhere else.
     pub zones: Vec<Zone>
     pub heading: [Option<Zone>; 2]
+    pub outlook: Outlook
 }
 
 /// Whether the shelf has a place for this find yet.
@@ -149,7 +155,7 @@ pub fn Shelf.expects(s: Shelf, item: Item) -> bool { s.zones.contains(item.zone(
 
 pub fn Dive.shelf(d: Dive, seat: u64) -> Shelf {
     let l = d.log
-    let s = Shelf { entries: [], trips: l.trips, fresh: [], yours: l.climber == seat, kept: l.kept, gear: d.rack(seat), case: d.case(seat), zones: l.open_zones(), heading: [d.heading[seat], d.heading[1 - seat]] }
+    let s = Shelf { entries: [], trips: l.trips, fresh: [], yours: l.climber == seat, kept: l.kept, gear: d.rack(seat), case: d.case(seat), zones: l.open_zones(), heading: [d.heading[seat], d.heading[1 - seat]], outlook: d.outlook(seat) }
     for item in Item.values() {
         let e = Entry { item, count: 0, trip: 0, yours: false, theirs: false }
         for f in l.finds {

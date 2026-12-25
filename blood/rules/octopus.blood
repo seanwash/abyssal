@@ -264,7 +264,7 @@ fn Dive.octopus_step(mut d: Dive, mut l: Beast, was: Octopus, reef: Reef, dt: f6
     }
     o.alone = if near > LEFT_BE { o.alone + dt } else { 0.0 }
     if o.alone > LETS_BE {
-        l = Beast { known: l.known, green: l.green, ..octopus(l.home, false) }
+        l = Beast { known: l.known, green: l.green, turned: l.turned, ..octopus(l.home, false) }
         return
     }
     if sung {
