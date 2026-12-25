@@ -263,9 +263,13 @@ test "Oystercatcher's Chisel puts a bolt through shut plating, weaker than throu
     d.divers[0].reload = 0.0
     assert d.blow(reef, 0) is .Struck { .. }
     assert 3.0 - d.drone.hull > through * 1.5
+    // Shut tight after losing a section, it turns even that bolt.
+    d.drone.doing = .Reel { left: 2.0 }
+    d.divers[0].reload = 0.0
+    assert d.blow(reef, 0) is .Glanced { .. }
     // It is the bolt that goes through, not a hand.
     d.divers[0].kit = .Some(.Medic)
-    d.drone.doing = .Reel { left: 2.0 }
+    d.drone.doing = .Hunt { lost: 0.0 }
     d.drone.body = Body { at: d.divers[0].body.at.plus(P3 { x: 0.0, y: 0.0, z: -1.5 }), vel: P3.ZERO, yaw: 0.0 }
     assert d.blow(reef, 0) is .Glanced { .. }
 }
