@@ -597,7 +597,8 @@ fn Hud.points_to(mut h: Hud, to: math.Vec3, words: str, ink: Ink, cam: Camera) -
     let (x, y) = h.over(to, cam)
     let dx = x - h.w / 2.0
     let dy = y - h.h / 2.0
-    let over = std.f32.max(dx.abs() / (h.w / 2.0 - 90.0), dy.abs() / (h.h / 2.0 - 130.0))
+    // Below, it stops short of the caption.
+    let over = std.f32.max(dx.abs() / (h.w / 2.0 - 90.0), dy.abs() / (h.h / 2.0 - (if dy > 0.0 { 172.0f32 } else { 130.0 })))
     if over <= 1.0 { return false }
     let px = h.w / 2.0 + dx / over
     let py = h.h / 2.0 + dy / over
