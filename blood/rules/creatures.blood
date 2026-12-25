@@ -97,6 +97,9 @@ fn Beast.reward(b: Beast) -> Option<Power> {
 /// Whether a new evening waits for it to be calm. The octopus is the hardest, and holds nobody up.
 fn Beast.awaited(b: Beast) -> bool { !(b.mind is .Octopus(_)) }
 
+/// Whether it lies out of the water now.
+pub fn Beast.ashore(b: Beast) -> bool { b.nature().ashore && !(b.mind is .Sealion(.Swims { .. })) }
+
 /// How calm it is once the song it is on is finished, for one whose every song counts the same
 /// whoever plays it and however well.
 fn Beast.verse_ends(b: Beast) -> Option<f64> { if b.mind is .Octopus(o) { .Some((o.verse + 1).to_f64() / 3.0) } else { .None } }
@@ -205,7 +208,7 @@ fn Dive.think(mut d: Dive, mut b: Beast, reef: Reef, prey: Option<P3>, dt: f64) 
     match b.mind {
         .Lingcod(doing) => d.lingcod_step(mut b, doing, reef, prey, dt)
         .Cabezon(c) => d.cabezon_step(mut b, c, reef, prey, dt)
-        .Sealion(doing) => d.sealion_step(mut b, doing, dt)
+        .Sealion(doing) => d.sealion_step(mut b, doing, reef, dt)
         .Octopus(o) => d.octopus_step(mut b, o, reef, dt)
         .Ray(r) => d.ray_step(mut b, r, reef, dt)
         .Otter(o) => d.otter_step(mut b, o, dt)
@@ -247,7 +250,7 @@ fn read_mind(mut r: std.bytes.Reader, at: P3) -> Option<Mind> {
     match r.u8()? {
         0 => .Some(.Lingcod(read_lingcod(mut r, at)?))
         1 => .Some(.Cabezon(read_cabezon(mut r, at)?))
-        2 => .Some(.Sealion(read_sealion(mut r)?))
+        2 => .Some(.Sealion(read_sealion(mut r, at)?))
         3 => .Some(.Octopus(read_octopus(mut r)?))
         4 => .Some(.Ray(read_batray(mut r)?))
         5 => .Some(.Otter(read_otter(mut r)?))
