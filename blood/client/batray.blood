@@ -406,10 +406,7 @@ const MUD_FS: str = r#"
 in vec2 q; in vec3 p; flat in vec3 h;
 void main() {
   float r = length(q); if (r > 1.0) discard;
-  float torn = noise(vec3(q * 1.7 + h.y, TIME * 0.18 + h.y)) * 0.65 + noise(vec3(q * 4.3 - h.y, TIME * 0.25)) * 0.35;
-  float a = h.x * smoothstep(1.0, 0.15, r + (torn - 0.5) * 0.9) * (1.0 - r * r);
-  vec3 to, c = mix(vec3(0.075, 0.058, 0.034), vec3(0.20, 0.160, 0.100), smoothstep(0.25, 0.75, torn));
-  c *= daylight(p.y) * (0.62 + 0.5 * (q.y * 0.5 + 0.5)) + 0.03 + landed(beam(p, G[8], G[9], to)) * 0.22 + landed(beam(p, G[14], G[15], to)) * 0.22;
+  float a; vec3 to, c;
   if (h.z > 0.5) {
     // Rolling silt is one soft bank. Its folds lie in the water, not in each cloud, so no cloud shows its own
     // edge, and only daylight and lamps light it, so it takes the colour of the water it rolls through.
@@ -425,6 +422,11 @@ void main() {
       float by = min(length(mine - BACK * dot(mine, BACK)), G[11].w > 0.0 ? length(theirs - BACK * dot(theirs, BACK)) : 1e4);
       a *= mix(0.15, 1.0, smoothstep(0.7, 1.9, by));
     }
+  } else {
+    float torn = noise(vec3(q * 1.7 + h.y, TIME * 0.18 + h.y)) * 0.65 + noise(vec3(q * 4.3 - h.y, TIME * 0.25)) * 0.35;
+    a = h.x * smoothstep(1.0, 0.15, r + (torn - 0.5) * 0.9) * (1.0 - r * r);
+    c = mix(vec3(0.075, 0.058, 0.034), vec3(0.20, 0.160, 0.100), smoothstep(0.25, 0.75, torn));
+    c *= daylight(p.y) * (0.62 + 0.5 * (q.y * 0.5 + 0.5)) + 0.03 + landed(beam(p, G[8], G[9], to)) * 0.22 + landed(beam(p, G[14], G[15], to)) * 0.22;
   }
   color = vec4(murk(c, p) * a, a);
 }"#

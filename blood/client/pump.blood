@@ -280,11 +280,11 @@ fn Mesh.lane(mut m: Mesh, i: u64, wide: f64, inward: bool, light: math.Vec3, clo
     }
 }
 
-/// Adds the pump, its nets, its lanes and the silt in them to the frame's flesh.
-fn Mesh.pump(mut m: Mesh, e: Engine, d: rules.Dive, me: u64, cam: Camera) {
+/// Adds the pump, its nets, its lanes and the silt in them to the frame's flesh. Returns its first cell.
+fn Mesh.pump(mut m: Mesh, e: Engine, d: rules.Dive, me: u64, cam: Camera) -> f32 {
     let k = d.pump
     let held = d.target(me)
-    m.pump_moves(e, k, held)
+    let first = m.pump_moves(e, k, held)
     let long = rules.LANE_LONG.to_f32()
     match k.breath {
         .Fills | .Draws => m.lane(k.live, rules.PULL_WIDE, true, INTAKE.scale(if k.breath == rules.Breath.Draws { 0.8 } else { 0.45 }), e.clock, long)
@@ -308,19 +308,19 @@ fn Mesh.pump(mut m: Mesh, e: Engine, d: rules.Dive, me: u64, cam: Camera) {
             m.strand([at.sub(f.ahead.scale(fast * 0.10)), at.add(f.ahead.scale(fast * 0.10))], 0.011, cam, skin)
         }
     }
+    first
 }
 
-/// A ribbon through `points`, turned to face the camera: rope, twine and streaks, for less than a tube costs.
+/// A flat line through `points`, turned to face the camera: rope, twine and streaks. Only its points are sent.
 fn Mesh.strand(mut m: Mesh, points: [math.Vec3], thick: f32, cam: Camera, skin: Skin) {
-    let first = m.count
+    m.rings.start(skin, 4, 2.0, points.len(), true)
     for i in 0..points.len() {
         let a = points[if i > 0 { i - 1 } else { 0 }]
         let b = points[std.num.min(i + 1, points.len() - 1)]
-        let across = b.sub(a).cross(cam.back).normalize_or_zero().scale(thick)
-        m.dot(points[i].sub(across), cam.back, skin)
-        m.dot(points[i].add(across), cam.back, skin)
+        let along = b.sub(a).normalize_or_zero()
+        let side = cam.back.cross(along).normalize_or_zero()
+        m.rings.add(ring(points[i], thick, thick * 0.3, thick * 0.3), side, along.cross(side), 0.0)
     }
-    m.grid(first, points.len().to_u32(), 2)
 }
 
 /// The waste it blasts out: brown clouds that burst from each mouth that blows and roll down its lane.

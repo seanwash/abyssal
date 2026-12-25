@@ -60,6 +60,8 @@ The ebb pump stands at `PUMP`, in any zone whose `Place` is `pumped`. The jetty,
 
 Anything that should change once the pump is wrecked asks one of two things. `Dive.quiet()` says it is stopped this evening, and stills the hammers. `Log.stilled` says the party has stopped it on some evening, and is kept in their save for good, so it can be asked in any zone.
 
+A machine's stiff parts go to the graphics card once, through `Rigid` in `client/steel.blood`, and each frame sends only where every part is. Number the parts, build each at `ORIGIN` with its skin `of_part`, and give `Rings.machine` their places. Ropes and other thin things that bend go as rings. Sending every point again each frame makes Chrome stop and wait. A look that draws only steel and bronze starts with `#define MACHINE`, which leaves the animals' hides out of its shader.
+
 Another kind of machine needs a field of its own in `Dive`, in `Evening`, in both halves of `Dive.travel`, and in `Dive.write` and `Dive.read`. If it moves, it also needs a last body in `Dive.bodies`. A list with one entry for each that stands in the zone, as the hammers have, leaves it out of zones without one.
 
 ## Wildlife

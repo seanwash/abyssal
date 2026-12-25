@@ -1,7 +1,7 @@
 /// The ebb pump's body: a wall of riveted plate from bank to bank, its ochre paint nearly gone. Three bell
 /// mouths of cast bronze open along its foot, with a lung between each two, and its works lie behind two
-/// bronze plates over the middle one. What never moves stays on the card, and the rest is drawn afresh each
-/// frame. What it does is in pump.blood, and its rules are in `rules/pump.blood`.
+/// bronze plates over the middle one. What never moves stays on the card, and so does every stiff part that
+/// does: each frame sends only where those are. What it does is in pump.blood, and its rules are in `rules/pump.blood`.
 namespace client
 
 /// How wide a mouth is inside, how wide its bell is, and how high the wall behind it stands.
@@ -74,7 +74,7 @@ fn pump_shell() -> Mesh {
         }
         if i != 1 {
             m.turned(bell, [(0.035, MOUTH), (0.035, 0.0)], 32, Skin.plain(0x020303))
-            m.mouth_bars(Frame { at: f.out(v3(mouth_x(i), 0.0, 0.0)), ..f })
+            m.mouth_bars(Frame { at: f.out(v3(mouth_x(i), 0.0, 0.0)), ..f }, scale)
         }
     }
 
@@ -111,8 +111,7 @@ fn pump_shell() -> Mesh {
 }
 
 /// The bars over a mouth whose foot is at `f`.
-fn Mesh.mouth_bars(mut m: Mesh, f: Frame) {
-    let bare = mill_scale()
+fn Mesh.mouth_bars(mut m: Mesh, f: Frame, bare: Skin) {
     for n in 0..7 {
         let x = (n.to_f32() - 3.0) * 0.42
         let tall = std.f32.sqrt(MOUTH * MOUTH - x * x)
@@ -173,13 +172,52 @@ fn Mesh.pump_casing_seat(mut m: Mesh, f: Frame, scale: Skin, bronze: Skin) {
     for i in 0..rules.PUMP_PARTS { m.turned(f.outward(v3((i.to_f32() - 1.0) * 0.55, 5.42, 0.42)), [(0.0, 0.15), (0.06, 0.15), (0.08, 0.11)], 14, scale) }
 }
 
-/// What moves of it, as `e` has it now. `held` is the part your key reaches.
-fn Mesh.pump_moves(mut m: Mesh, e: Engine, k: rules.Pump, held: rules.Target) {
+/// Its stiff parts that move, by the numbers `pump_parts` builds them under: a boss for each mouth, the black back
+/// and the bars of the middle one, two rams with the glow in their grooves, the bed its gears lie in, and each
+/// gear twice, whole and wrecked.
+const BOSSES: u64 = 0
+const BACK_WALL: u64 = 3
+const FALLING_BARS: u64 = 4
+const RAMS: u64 = 5
+const GROOVES: u64 = 7
+const GEAR_BED: u64 = 9
+const GEARS: u64 = 10
+const DEAD_GEARS: u64 = 13
+
+fn pump_parts() -> Mesh {
+    let m = Mesh.new()
+    let (scale, bronze) = (mill_scale(), cast_bronze())
+    for i in 0..rules.MOUTHS { m.turned(ORIGIN, [(-0.04, 0.30), (0.05, 0.26), (0.10, 0.12), (0.11, 0.0)], 14, bronze.of_part(BOSSES + i)) }
+    m.turned(ORIGIN, [(0.035, MOUTH), (0.035, 0.0)], 32, Skin.plain(0x020303).of_part(BACK_WALL))
+    m.mouth_bars(ORIGIN, scale.of_part(FALLING_BARS))
+    for i in 0u64..2 {
+        m.turned(ORIGIN, [(-1.7, 0.58), (-0.02, 0.58), (0.0, 0.74), (0.14, 0.74), (0.16, 0.66), (0.24, 0.50), (0.24, 0.0)], 32, scale.of_part(RAMS + i))
+        m.slab(ORIGIN.over(v3(0.0, 0.07, 0.10)), v3(0.88, 0.055, 0.12), scale.of_part(RAMS + i))
+        for y in [-0.35f32, -0.75, -1.15] { m.turned(ORIGIN, [(y - 0.03, 0.588), (y + 0.03, 0.588)], 28, Skin.plain(0x120806).of_part(GROOVES + i)) }
+    }
+    m.turned(ORIGIN, [(0.0, 0.90), (0.02, 0.0)], 28, Skin.plain(0x2a1008).of_part(GEAR_BED))
+    for i in 0..rules.PUMP_PARTS {
+        m.cogwheel(bronze.of_part(GEARS + i))
+        m.cogwheel(scale.of_part(DEAD_GEARS + i))
+    }
+    m
+}
+
+fn Mesh.cogwheel(mut m: Mesh, skin: Skin) {
+    m.turned(ORIGIN, [(0.0, 0.34), (0.10, 0.34), (0.11, 0.24), (0.07, 0.22), (0.07, 0.09), (0.18, 0.08), (0.18, 0.0)], 20, skin)
+    for t in 0..9 {
+        let (s, c) = std.f32.sin_cos(t.to_f32() * 0.6981317)
+        m.block(Frame { at: v3(s * 0.375, 0.05, c * 0.375), side: v3(c, 0.0, -s), up: ORIGIN.up, ahead: v3(s, 0.0, c) }, v3(0.055, 0.048, 0.045), skin)
+    }
+}
+
+/// What moves of it, as `e` has it now. `held` is the part your key reaches. Returns its first cell.
+fn Mesh.pump_moves(mut m: Mesh, e: Engine, k: rules.Pump, held: rules.Target) -> f32 {
     let f = pump_frame()
     let live = 1.0 - e.dead
     let shake = (e.jar * 0.05 + e.strain * 0.018) * live
     let bronze = cast_bronze()
-    let scale = mill_scale()
+    let parts = [NOWHERE; 16]
     let hub = Frame { at: f.at.add(v3(std.f32.sin(e.clock * 71.0) * shake, std.f32.sin(e.clock * 83.0) * shake, 0.0)), ..f }
     for i in 0..rules.MOUTHS {
         // The middle mouth's bars and blades fall out as it runs down, which leaves the way through.
@@ -188,11 +226,11 @@ fn Mesh.pump_moves(mut m: Mesh, e: Engine, k: rules.Pump, held: rules.Target) {
             Frame { at: f.out(v3(0.0, 0.10, 0.10 + 0.5 * e.fallen)), side: f.side, up: f.up.scale(c).add(f.ahead.scale(s)), ahead: f.ahead.scale(c).sub(f.up.scale(s)) }
         } else { Frame { at: hub.out(v3(mouth_x(i), 0.0, 0.0)), ..f } }
         if i == 1 {
-            if e.fallen < 0.04 { m.turned(base.outward(v3(0.0, MID, 0.0)), [(0.035, MOUTH), (0.035, 0.0)], 32, Skin.plain(0x020303)) }
-            m.mouth_bars(base)
+            if e.fallen < 0.04 { parts[BACK_WALL].f = base.outward(v3(0.0, MID, 0.0)) }
+            parts[FALLING_BARS].f = base
         }
         let deep = base.outward(v3(0.0, MID, 0.10))
-        m.turned(deep, [(-0.04, 0.30), (0.05, 0.26), (0.10, 0.12), (0.11, 0.0)], 14, bronze)
+        parts[BOSSES + i].f = deep
         let lit = e.glow[i].scale(0.10)
         for b in 0..5 {
             let (s, c) = std.f32.sin_cos(e.spin[i] + b.to_f32() * 1.2566371)
@@ -208,28 +246,25 @@ fn Mesh.pump_moves(mut m: Mesh, e: Engine, k: rules.Pump, held: rules.Target) {
         }
     }
 
-    for s in [-1.0f32, 1.0] {
+    for i in 0u64..2 {
         // The ram climbs as it draws breath, and is driven down as it blasts.
-        let ram = Frame { at: hub.out(v3(s * LUNG_ASIDE, 2.30 + e.lung * 1.65, LUNG_BACK)), ..f }
-        m.near = true
-        m.turned(ram, [(-1.7, 0.58), (-0.02, 0.58), (0.0, 0.74), (0.14, 0.74), (0.16, 0.66), (0.24, 0.50), (0.24, 0.0)], 32, scale)
-        m.near = false
-        m.slab(Frame { at: ram.out(v3(0.0, 0.07, 0.10)), ..f }, v3(0.88, 0.055, 0.12), scale)
-        for y in [-0.35f32, -0.75, -1.15] { m.turned(ram, [(y - 0.03, 0.588), (y + 0.03, 0.588)], 28, Skin { color: rgb(0x120806), glow: EMBER.scale((0.05 + e.strain * 0.9) * live) }) }
+        let ram = Frame { at: hub.out(v3((if i == 0 { -LUNG_ASIDE } else { LUNG_ASIDE }), 2.30 + e.lung * 1.65, LUNG_BACK)), ..f }
+        parts[RAMS + i].f = ram
+        parts[GROOVES + i] = Part { f: ram, glow: EMBER.scale((0.05 + e.strain * 0.9) * live) }
     }
     // Its open works would hide a diver who has gone through.
-    if e.shown { m.pump_works(hub, e, k, held is .Works) }
+    if e.shown { m.pump_works(hub, e, k, held is .Works, mut parts) }
+    m.rings.machine(parts)
 }
 
 /// Its works and the two plates over them, which fall wide open while it chokes.
-fn Mesh.pump_works(mut m: Mesh, f: Frame, e: Engine, k: rules.Pump, reached: bool) {
+fn Mesh.pump_works(mut m: Mesh, f: Frame, e: Engine, k: rules.Pump, reached: bool, mut parts: [Part; 16]) {
     let live = 1.0 - e.dead
     let mid = v3(0.0, rules.WORKS_HIGH.to_f32(), 0.0)
-    let bronze = cast_bronze()
     let scale = mill_scale()
     let beat = 0.8 + std.f32.sin(e.clock * 11.0) * 0.2
     let hot = EMBER.scale((e.gape * (if reached { 1.9f32 } else { 1.3 }) * beat + 0.05) * live)
-    m.turned(f.outward(v3(mid.x, mid.y, 0.07)), [(0.0, 0.90), (0.02, 0.0)], 28, Skin { color: rgb(0x2a1008), glow: hot.scale(0.10) })
+    parts[GEAR_BED] = Part { f: f.outward(v3(mid.x, mid.y, 0.07)), glow: hot.scale(0.10) }
     // Three gears, one for each part of it. A wrecked one hangs dark and crooked.
     for i in 0..rules.PUMP_PARTS {
         let (s, c) = std.f32.sin_cos(i.to_f32() * 2.0943951 + 0.5)
@@ -240,12 +275,7 @@ fn Mesh.pump_works(mut m: Mesh, f: Frame, e: Engine, k: rules.Pump, reached: boo
         let turn = e.spin[1] * (if gone { 0.0f32 } else { 0.5 }) * (if i % 2 == 0 { 1.0f32 } else { -1.0 })
         let (ts, tc) = std.f32.sin_cos(turn)
         let gear = Frame { at: axle.at, up: if gone { axle.up.add(axle.side.scale(0.35)).normalize_or_zero() } else { axle.up }, side: axle.side.scale(tc).add(axle.ahead.scale(ts)), ahead: axle.ahead.scale(tc).sub(axle.side.scale(ts)) }
-        let skin = if gone { scale } else { Skin { glow: hot.scale(0.22), ..bronze } }
-        m.turned(gear, [(0.0, 0.34), (0.10, 0.34), (0.11, 0.24), (0.07, 0.22), (0.07, 0.09), (0.18, 0.08), (0.18, 0.0)], 20, skin)
-        for t in 0..9 {
-            let (gs, gc) = std.f32.sin_cos(t.to_f32() * 0.6981317)
-            m.block(Frame { at: gear.out(v3(gs * 0.375, 0.05, gc * 0.375)), side: gear.turn(v3(gc, 0.0, -gs)), up: gear.up, ahead: gear.turn(v3(gs, 0.0, gc)) }, v3(0.055, 0.048, 0.045), skin)
-        }
+        parts[(if gone { DEAD_GEARS } else { GEARS }) + i] = Part { f: gear, glow: if gone { math.Vec3.ZERO } else { hot.scale(0.22) } }
         if !gone { m.lump(f, v3(s * 0.45 + rattle, mid.y + c * 0.45, 0.32), v3(0.075, 0.075, 0.05), Skin { color: rgb(0xffb050), glow: hot.scale(1.3) }) }
         let lamp = f.out(v3((i.to_f32() - 1.0) * 0.55, 5.42, 0.51))
         m.lump(Frame { at: lamp, ..f }, math.Vec3.ZERO, v3(0.105, 0.105, 0.07), if gone { Skin { color: rgb(0x15110c), glow: math.Vec3.ZERO, stuff: WET } } else { Skin { color: rgb(0xffc860), glow: v3(1.5, 0.85, 0.25).scale(live) } })

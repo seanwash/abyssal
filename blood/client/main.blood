@@ -754,17 +754,20 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let hammers = g.flesh.hammers(g.hammers, g.dive, g.stage.reef.ground, g.dive.target(g.me), camera)
     g.flats.mud.wall(g.hammers, g.dive, g.stage.reef.ground, camera)
     g.flats.mud.roll(g.hammers, g.dive, g.stage.reef.ground, camera)
+    let pumps: Vec<f32> = []
     if g.dive.pump.here && camera.sees(to_v3(rules.by_pump(0.0, 5.0, 3.0)), 16.0) {
-        g.flesh.pump(g.engine, g.dive, g.me, camera)
+        pumps.push(g.flesh.pump(g.engine, g.dive, g.me, camera))
         g.flats.mud.blast(g.engine, g.dive.pump, camera)
     }
+    let mites: Vec<f32> = []
     for n in 0u64..2 {
         let i = 3 + g.stage.creatures.len() + g.dive.seals.len() + n
         let k = g.dive.pump.mites[n]
+        if k.doing is .Home { continue }
         // One that has just come out was at home a step ago, which is nowhere.
         let body = if bodies[i].at.dist(k.body.at) > 3.0 { k.body } else { bodies[i] }
         let reached = match g.dive.target(g.me) { .Mite { mite } => mite == n, _ => false }
-        g.flesh.mite(g.engine.mites[n], k, body, clock.to_f32(), reached)
+        mites.push(g.flesh.mite(g.engine.mites[n], k, body, clock.to_f32(), reached))
         if k.flies() { movers.push(Mover.ball(to_v3(body.at), to_v3(body.vel), 0.4)) }
     }
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
@@ -829,6 +832,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.bubbles.step(g.dive, clock, dt)
     Gpu.fill(g.view.flesh, g.flesh.verts, g.flesh.index)
     g.view.hammers.load(hammers)
+    g.view.pump.load(pumps)
+    g.view.mites.load(mites)
     g.view.swept.load(mut g.flesh.rings)
 
     let other = 1 - g.me
