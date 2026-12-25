@@ -40,7 +40,7 @@ fn Game.hear_row(mut g: Game, dt: f32) needs { Speaker } {
         let b = g.dive.beasts[i]
         let (which, comes): (u64, bool) = match b.mind {
             .Octopus(o) => (0, o.at_ease && g.stage.creatures[i].near[g.me].is_some())
-            .Sealion(.Swims { like }) => (1, like.doing is .Looks { who, .. } && who == g.me)
+            .Sealion(.Swims { like, .. }) => (1, like.doing is .Looks { who, .. } && who == g.me)
             _ => continue
         }
         if comes && !g.row.met[which] {
@@ -94,10 +94,10 @@ fn Built.lay_shells(mut b: Built, g: rules.Ground) needs { Gpu } {
         if k < 0.34 { m.crab_shell(f, size * 1.5, i % 3 == 0) }
         else if k < 0.74 {
             // Clams, both halves still hinged on some.
-            m.valve(f, size, 0.80, 0xcdbfa4, 0xf6f0e4, 0xfff4e4, 0.10)
-            if i % 2 == 0 { m.valve(Frame.new(f.out(v3(0.0, size * 0.45, -size * 0.95)), yaw, -1.0, lean), size, 0.80, 0xcdbfa4, 0xf6f0e4, 0xfff4e4, 0.10) }
+            m.valve(f, size, 0.80, 0xcdbfa4, 0xd8cfbc, 0xe8dcc4, 0.045)
+            if i % 2 == 0 { m.valve(Frame.new(f.out(v3(0.0, size * 0.45, -size * 0.95)), yaw, -1.0, lean), size, 0.80, 0xcdbfa4, 0xd8cfbc, 0xe8dcc4, 0.045) }
         } else {
-            m.valve(f, size * 1.7, 0.78, 0x8a4a3a, 0x9fd4cc, if i % 2 == 0 { 0x7fe0d0 } else { 0xd8a0d8 }, 0.16)
+            m.valve(f, size * 1.5, 0.78, 0x7a4438, 0x71867f, if i % 2 == 0 { 0x6f9c94 } else { 0x9c8494 }, 0.030)
         }
     }
     let mid = to_v3(rules.uv(seat.u, seat.v - 1.0).at_height(0.0))
