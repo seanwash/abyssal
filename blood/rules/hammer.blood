@@ -333,7 +333,8 @@ fn Dive.shake_drone(mut d: Dive, h: u64, r: f64) {
     let to = d.drone.body.at.less(m.foot)
     if m.shook || !d.drone.here || hyp2(to.x, to.z) > r { return }
     d.hammers[h].shook = true
-    if to.y > SHAKES_HIGH || d.drone.wrecked() || d.drone.doing is .Reel { .. } { return }
+    // One still hanging open gets to move off, or blows that come as fast as it shuts would pin it there.
+    if to.y > SHAKES_HIGH || d.drone.wrecked() || d.drone.doing is .Reel { .. } || d.drone.doing is .Cool { .. } { return }
     d.drone.doing = .Cool { left: SHAKEN }
     d.events.push(Event.Shaken { hammer: h })
 }

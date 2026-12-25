@@ -211,7 +211,7 @@ pub fn sealion_words(doing: rules.Sealion) -> Words {
     Words {
         latin: "Zalophus californianus", name: "California sea lion"
         found: ""
-        closer: "Swim closer to calm"
+        closer: "Swim closer to calm it"
         calm: if doing is .Swims { like, .. } { if like.doing is .Leads { .. } { "It swims ahead, and waits for you." } else { "It rolls over to look at you, and is off again." } } else { "It sleeps on the warm rock, breathing slowly." }
         busy: "It’s seizing: ease back and wait. It keeps your place in the song"
         sung: "Its song, whole. Its breathing slows."

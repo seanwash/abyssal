@@ -490,7 +490,10 @@ fn pump_act(d: rules.Dive, me: u64, target: rules.Target) -> (str, bool) {
     let acting = v.stroke.act
     let bare = !v.carries(.Harpoon)
     if target is .Works { return (if acting { "It’s giving. Keep holding [Space]" } else { "Hold [Space] to wreck its works" }, false) }
-    if k.breath == rules.Breath.Chokes { return ("Its works are bare: get up [K] to them, over the middle mouth", true) }
+    if k.breath == rules.Breath.Chokes {
+        let up = rules.works_at().y - v.body.at.y
+        return (if up > 1.0 { "Its works are bare: get up [K] to them, over the middle mouth" } else if up < -1.0 { "Its works are bare: sink [J] to them, over the middle mouth" } else { "Its works are bare: swim in to them, over the middle mouth" }, true)
+    }
     if target is .Mite { .. } { return (if bare { "Tap [Space] to hit the mite" } else { "Press [Space] to shoot the mite" }, !bare && v.reload > 0.0) }
     if target is .Rope { rope, by_hand } {
         let net = rope / 2
