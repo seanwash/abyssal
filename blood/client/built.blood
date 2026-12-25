@@ -4,6 +4,8 @@ namespace client
 
 /// A piece's `Skin.mottle` says what it is made of.
 const IRON: f32 = 0.0
+/// Iron that stays whole before a diver and before whatever they face, since it never comes between.
+const WHOLE_IRON: f32 = -1.0
 const TIMBER: f32 = 1.0
 const BRICK: f32 = 2.0
 /// Anemones and glass, which light shines through.
@@ -26,7 +28,7 @@ void main() {
 pub const BUILT_FS: str = r#"
 in vec3 p, n, base, glow; in float kind;
 void main() {
-  cutaway(p);
+  if (kind > -0.5) cutaway(p);
   // Where a tube's end closes to a point it has no normal.
   vec3 g = normalize(n + vec3(0.0, 1e-4, 0.0)), c = base;
   float crag = fbm(p * 1.8), grit = noise(p * 11.0), h = 0.0, soft = step(2.5, kind) * step(kind, 3.5);
