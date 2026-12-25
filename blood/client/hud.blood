@@ -585,11 +585,11 @@ fn Hud.way_out(mut h: Hud, d: rules.Dive, me: u64, cam: Camera) {
     let _ = h.points_to(to_v3(d.place.lines[line].at.at_height(-0.6)), "${d.place.lines[line].name} · ${d.line_away(line, at).to_u32()} m", GOLD, cam)
 }
 
-/// Points the way to a buddy who is out of air off the plate, whom murk would otherwise hide.
-fn Hud.fallen(mut h: Hud, d: rules.Dive, r: Reading) {
+/// Points the way to a buddy who is out of air off the plate, whom murk would otherwise hide. Returns whether it did.
+fn Hud.fallen(mut h: Hud, d: rules.Dive, r: Reading) -> bool {
     let other = d.divers[1 - r.me]
-    if !other.here || !other.down || !d.divers[r.me].swimming() { return }
-    let _ = h.points_to(r.divers[1 - r.me], "Your buddy · ${other.body.at.dist(d.divers[r.me].body.at).to_u32()} m", ALARM, r.camera)
+    if !other.here || !other.down || !d.divers[r.me].swimming() { return false }
+    h.points_to(r.divers[1 - r.me], "Your buddy · ${other.body.at.dist(d.divers[r.me].body.at).to_u32()} m", ALARM, r.camera)
 }
 
 /// Marks the way to `to` with `words` at the edge of the plate. Returns whether it is off the plate, and so was marked.
@@ -724,10 +724,12 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
         if !b.hidden() { placed.push(h.bounds(r.beasts[i], b.body.yaw, b.nature().hull.r.to_f32() + 0.10, 0.58, r.camera)) }
     }
     for i in r.named { h.label(d.haul[i], r.camera, r.aimed == .Some(i), mut placed) }
-    h.lead(d, r, mut placed)
-    h.way_out(d, r.me, r.camera)
+    // The other ways wait until the buddy breathes again, or two could be written over each other.
+    if !h.fallen(d, r) {
+        h.lead(d, r, mut placed)
+        h.way_out(d, r.me, r.camera)
+    }
     h.wanted(d, r)
-    h.fallen(d, r)
 
     if d.drone.here && r.camera.sees(r.drone, 1.0) { h.hull(d.drone, r.drone, r.camera) }
     h.bolts(d, r.me, r.camera)
