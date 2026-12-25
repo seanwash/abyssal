@@ -352,3 +352,15 @@ test "gear that carries a ping farther opens the plating from farther off, and f
     d.open_drone(0)
     assert d.drone.opened > OPENED * 1.2
 }
+
+test "it lets a diver in the gate's surge go, until the valve has stilled the surge" {
+    let reef = Reef.cannery_row()
+    for open in [0.0f64, 1.0] {
+        let d = alone_by_the_drone(reef, .Medic)
+        d.gate.open = open
+        d.drone.body.at = uv(-55.0, 16.5).at_height(-3.0)
+        d.divers[0].body.at = uv(-58.0, 16.5).at_height(-3.0)
+        d.fight(reef, DT)
+        assert (d.drone.prey == .Some(0u64)) == (open == 1.0)
+    }
+}

@@ -364,10 +364,10 @@ fn caption(d: rules.Dive, me: u64, lessons: Lessons, near: Option<Near>, sounded
     if d.target(me) is rules.Target.Bag { find } { return bag_caption(d, me, find) }
     let hint = lessons.hint(d, me)
     if d.target(me) is rules.Target.Climb && hint.is_none() { return line_caption(d, me, lessons) ?? Caption {} }
-    if gate_caption(d, me, sounded) is .Some(c) { return c }
-    if flap_caption(d, me) is .Some(c) { return c }
-    // Where both machines are near, the one about to hurt them comes first.
+    // A drone about to hurt them comes before the surge and the other machine.
     let shocks = drone_caption(d, me) is .Some(c) && c.alarm
+    if !shocks { if gate_caption(d, me, sounded) is .Some(c) { return c } }
+    if flap_caption(d, me) is .Some(c) { return c }
     if !shocks { if hammer_caption(d, me) is .Some(c) { if c.alarm { return c } } }
     if drone_caption(d, me) is .Some(c) { return c }
     if hammer_caption(d, me) is .Some(c) { return c }
