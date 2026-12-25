@@ -102,6 +102,8 @@ Every rare piece has a knack: a stat that counts only at certain moments. `When.
 
 A party finds only plain and tuned pieces until its first rare or named one, which the first drone, a hammer or a boss gives. After `LONG_ENOUGH` trips rare ones turn up anyway.
 
+The prize of a rough evening is rolled to suit the diver who frees it. `Suits` passes over lines, knacks and named pieces that would do nothing with their kit and what they wear in the other slots, while there is anything else to give. Every other find is left to chance.
+
 Gear in a save may never get worse. `Piece.brought_up` raises old lines when a log is read, so if a line's `low` goes up, check that it still raises them.
 
 ## A diver in trouble

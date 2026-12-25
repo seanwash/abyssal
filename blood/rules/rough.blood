@@ -177,17 +177,22 @@ fn Dive.free_prize(mut d: Dive, i: u64, by: u64) {
         let turn = std.f64.atan2(to.x, to.z) + ASIDE
         let off = (if d.beasts[i].nature().ashore { ROCK_EDGE } else { FREED }) + 0.4
         let at = P3 { x: from.x + std.f64.sin(turn) * off, y: from.y, z: from.z + std.f64.cos(turn) * off }
-        let piece = d.roll_prize(d.tonight, d.prize)
+        let piece = d.roll_prize(d.tonight, d.prize, by)
         d.haul[k] = Loot { thing: .Gear { piece }, lot: .Lying, at, home: at, fall: -0.2, fresh: SEEN, held_off: .Some(by), ..l }
         d.events.push(Event.Left { find: k })
         d.events.push(Event.Won { find: k })
     }
 }
 
-fn Dive.roll_prize(mut d: Dive, sky: Sky, slot: Slot) -> Piece {
-    let pool = d.prize_pool(slot)
+/// A prize for diver `i`, who chose a harder evening for it, so none of it is wasted on them if that can be helped.
+/// What they wear in its slot now doesn't count, as the prize would replace it.
+fn Dive.roll_prize(mut d: Dive, sky: Sky, slot: Slot, i: u64) -> Piece {
+    let suits = Suits { rest: d.build_of(i, .Some(slot)), has: d.having(i) }
     let named = d.chance.next() < d.named_chance(sky, slot)
-    let piece = if named { pool[d.chance.below(pool.len())].piece(d.chance.below(3)) } else { d.chance.fill(slot, .Rare, Odds { luck: d.bounty() + PRIZED, buddy: d.paired() }) }
+    let all = d.prize_pool(slot)
+    let useful = [p for p in all if suits.uses(p)]
+    let pool = if useful.len() > 0 { useful } else { all }
+    let piece = if named { pool[d.chance.below(pool.len())].piece(d.chance.below(3)) } else { d.chance.fill(slot, .Rare, Odds { luck: d.bounty() + PRIZED, buddy: d.paired(), to_suit: .Some(suits) }) }
     Piece { id: d.new_id(), ..piece }
 }
 

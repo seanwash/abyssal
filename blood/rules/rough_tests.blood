@@ -27,14 +27,14 @@ fn having(reef: Reef, sky: Sky) -> Dive {
     d
 }
 
-/// Diver 0 sings animal `i` right through, note by note.
-fn Dive.soothe(mut d: Dive, i: u64) {
+/// Diver `by` sings animal `i` right through, note by note.
+fn Dive.soothe(mut d: Dive, i: u64, by: u64 = 0) {
     for _n in 0..60 {
         if d.beasts[i].calm { return }
         d.beasts[i].song.listening = 0.0
         d.beasts[i].back_off(1.0)
         let b = d.beasts[i]
-        d.answer(i, 0, b.notes()[b.song.answered].beat)
+        d.answer(i, by, b.notes()[b.song.answered].beat)
     }
 }
 
@@ -110,6 +110,30 @@ test "the last animal calmed frees one prize for the slot its card showed, which
         assert d.log.prizes == before + 1
         assert (Log.read(d.log.write()) ?? Log.new()).prizes == before + 1
     }
+}
+
+test "a prize has only what does something for the diver who frees it, with their kit and what they wear in the other slots" {
+    let reef = Reef.cannery_row()
+    for (by, slot) in [(0u64, Slot.Rig), (1, .Rig), (1, .Tank)] { for seed in 0u32..40 {
+        let d = having(reef, RESTLESS)
+        d.chance = Rng.new(seed * 7919 + 11)
+        d.prize = slot
+        // Diver 0 calms as fast as gear can make them. Diver 1 has room for a little more guard on a rig, and for one line on a tank.
+        d.dress(0, a_piece(1, .Fins, .Tuned, [Perk { stat: .Swim, amount: 10 }, Perk { stat: .Calm, amount: 40 }]))
+        d.dress(0, a_piece(2, .Lamp, .Tuned, [Perk { stat: .Light, amount: 25 }, Perk { stat: .Calm, amount: 40 }]))
+        d.dress(0, a_piece(3, .Rig, .Tuned, [Perk { stat: .Guard, amount: 60 }, Perk { stat: .Luck, amount: 80 }]))
+        d.dress(1, a_piece(4, .Tank, .Tuned, [Perk { stat: .Air, amount: 15 }, Perk { stat: .Guard, amount: 45 }]))
+        d.dress(1, a_piece(5, .Rig, .Tuned, [Perk { stat: .Guard, amount: 35 }, Perk { stat: .Bag, amount: 2 }]))
+        d.divers[0].kit = .Some(Kit.Harpoon)
+        d.divers[1].kit = .Some(Kit.Sonar)
+        for i in 0u64..2 { d.divers[i].aboard = false }
+        for i in 0u64..3 { d.soothe(i, by) }
+        let .Gear { piece } = d.prize().thing else { continue }
+        assert piece.slot == slot && piece.lines()[0].stat == slot.facts().main
+        let s = d.shelf(by)
+        let gives = s.build_with(slot, .Some(piece)).swings(s.build_with(slot, .None), d.having(by))
+        assert gives.len() > 1 && !gives.any({ g => g.good && g.idle })
+    } }
 }
 
 test "calling a rough evening off keeps every animal as it is and forgoes the prize" {

@@ -320,8 +320,35 @@ fn Rng.perk(mut r: Rng, stat: Stat, luck: f64) -> Perk {
 }
 
 /// What a roll depends on. `luck` raises the odds of the finer tiers and lines, as a share of the usual ones.
-/// Nothing a machine leaves, or anything else `fine`, is plain or tuned.
-@derive(Copy) struct Odds { luck: f64 = 0.0, fine: bool = false, new: bool = false, buddy: bool = true }
+/// Nothing a machine leaves, or anything else `fine`, is plain or tuned. A piece rolled `to_suit` a diver has lines and
+/// a knack that do something for them, as far as there are any.
+@derive(Copy) struct Odds { luck: f64 = 0.0, fine: bool = false, new: bool = false, buddy: bool = true, to_suit: Option<Suits> = Option<Suits>.None }
+
+/// The diver a piece is rolled for: what they wear in the other slots, and what they have to use it with.
+@derive(Copy) struct Suits { rest: Build, has: Having }
+
+/// How much more of a stat would count for them, always or at moment `w`.
+fn Suits.room(s: Suits, stat: Stat, w: Option<When>) -> i32 {
+    if stat == Stat.Depth && s.rest.has(.ElephantSeal) { return 0 }
+    let held = if w is .Some(when) { s.rest.held(when, stat) } else { 0 }
+    std.num.max(stat.facts().most - s.rest.sums[stat.tag()] - held, 0)
+}
+/// How well more of a stat suits them: best if a whole line of it counts, then if some does, then if some would with
+/// another kit, which is quicker to change than gear.
+fn Suits.score(s: Suits, stat: Stat, w: Option<When>) -> u64 {
+    let room = s.room(stat, w)
+    if room == 0 { 0 } else if !s.has.meets(stat.needs()) { 1 } else if room < stat.facts().low { 2 } else { 3 }
+}
+/// Whether they could use this named piece's power and some of each of its lines.
+fn Suits.uses(s: Suits, p: Power) -> bool { s.has.meets(p.needs()) && p.facts().perks.all({ k => s.score(k.stat, .None) > 1 }) }
+
+/// Those of `all` that suit the diver best, or every one if the piece is for nobody in particular.
+fn Odds.best(o: Odds, all: [Stat], w: Option<When>) -> Vec<Stat> {
+    let .Some(suits) = o.to_suit else { return [s for s in all] }
+    let top: u64 = 0
+    for s in all { top = std.num.max(top, suits.score(s, w)) }
+    [s for s in all if suits.score(s, w) == top]
+}
 
 /// A new piece for `slot`, without its id. A named one is one of `pool`, for whatever slot. A party `new` to gear
 /// finds plain and tuned pieces, and only rare ones where they are `fine`. After that nothing is plain.
@@ -336,28 +363,51 @@ fn Rng.roll(mut rng: Rng, o: Odds, slot: Slot, pool: [Power]) -> Piece {
 }
 
 /// A new piece of this tier for `slot`, without its id. A plain one has its slot's main line, a tuned one another
-/// besides, and a rare one two. A diver alone gets no line that needs a buddy.
+/// besides, and a rare one two. A diver alone gets no line that needs a buddy. One rolled to suit a diver has another
+/// line in place of the main one if none of that would count.
 fn Rng.fill(mut rng: Rng, slot: Slot, tier: Tier, o: Odds) -> Piece {
     let facts = slot.facts()
     let title: Title = match tier { .Plain => .Plain, .Tuned => .Tuned, .Rare | .Named => .Rare { first: rng.below(12), second: rng.below(12) } }
     let p = Piece { slot, make: rng.below(3), title }
-    p.with(rng.perk(facts.main, o.luck))
     let left = [s for s in facts.extra if o.buddy || s.needs() != Needs.Buddy]
-    for _i in 0..(match tier { .Plain => 0u64, .Tuned => 1, .Rare | .Named => 2 }) {
-        let stat = left[rng.below(left.len())]
+    let lines: u64 = match tier { .Plain => 1, .Tuned => 2, .Rare | .Named => 3 }
+    if !(o.to_suit is .Some(s) && s.room(facts.main, .None) == 0) { p.with(rng.perk(facts.main, o.luck)) }
+    while p.count < lines {
+        let best = o.best(left, .None)
+        let stat = best[rng.below(best.len())]
         p.with(rng.perk(stat, o.luck))
         left.retain { s => s != stat }
     }
-    if p.tier() == Tier.Rare { p.knack = .Some(rng.knack(facts.main, o)) }
+    if p.tier() == Tier.Rare {
+        // Its own lines come out of what a knack has room for.
+        let with = o
+        if o.to_suit is .Some(s) {
+            let whole = s
+            whole.rest.put_on(p)
+            with.to_suit = .Some(whole)
+        }
+        p.knack = .Some(rng.knack(facts.main, with))
+    }
     p
 }
 
 /// A knack a step larger than a line would roll. It is never for `main`, the stat its slot always gives, which would leave
 /// little of it to count.
 fn Rng.knack(mut rng: Rng, main: Stat, o: Odds) -> Knack {
-    let whens = [w for w in When.values() if o.buddy || w != When.Near]
-    let when = whens[rng.below(whens.len())]
-    let stats = [s for s in when.facts().stats if s != main && (o.buddy || s.needs() != Needs.Buddy)]
+    let ways: Vec<(When, Vec<Stat>)> = []
+    let top: u64 = 0
+    for w in When.values() {
+        if !o.buddy && w == When.Near { continue }
+        let all = [s for s in w.facts().stats if s != main && (o.buddy || s.needs() != Needs.Buddy)]
+        let stats = o.best(all, .Some(w))
+        let score = if o.to_suit is .Some(suits) { suits.score(stats[0], .Some(w)) } else { 0 }
+        if score > top {
+            top = score
+            ways.clear()
+        }
+        if score == top { ways.push((w, move stats)) }
+    }
+    let (when, stats) = ways[rng.below(ways.len())]
     let perk = rng.perk(stats[rng.below(stats.len())], o.luck)
     let facts = perk.stat.facts()
     Knack { when, perk: Perk { amount: perk.amount + facts.step, ..perk } }
@@ -786,10 +836,10 @@ fn Dive.give_away(mut d: Dive, id: u16) -> Option<Refusal> {
     .None
 }
 
-/// What diver `i` wears and the party's boons add up to.
-fn Dive.build_of(d: Dive, i: u64) -> Build {
+/// What diver `i` wears and the party's boons add up to, leaving out what they wear in slot `but`.
+fn Dive.build_of(d: Dive, i: u64, but: Option<Slot> = Option<Slot>.None) -> Build {
     let b = Build {}
-    for w in d.log.locker.worn { if w.who == d.who[i] { if d.log.locker.find(w.id) is .Some(p) { b.put_on(p) } } }
+    for w in d.log.locker.worn { if w.who == d.who[i] { if d.log.locker.find(w.id) is .Some(p) { if but != .Some(p.slot) { b.put_on(p) } } } }
     let logged = [f.item for f in d.log.finds]
     b.add_boons(logged)
     b
