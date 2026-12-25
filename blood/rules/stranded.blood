@@ -43,8 +43,8 @@ fn Dive.tend_fallen(mut d: Dive, reef: Reef, dt: f64) {
         if !d.divers[i].here || !d.divers[i].down { continue }
         d.divers[i].limp += dt
         if d.divers[i].quits < 1.0 - 1.0e-6 || !d.may_give_up(i) { continue }
-        let finds = d.bag(i).len()
-        d.give_back(i)
+        let finds = if d.spills(i) { d.bag(i).len() } else { 0 }
+        if finds > 0 { d.give_back(i) }
         d.join(reef, i)
         d.events.push(Event.GaveUp { who: i, finds })
     }
@@ -68,18 +68,18 @@ pub fn Dive.awaited(d: Dive, i: u64) -> bool { d.away_for(i) is .Some(gone) && g
 pub fn Dive.left_behind(d: Dive, i: u64) -> bool { d.away_for(i) is .Some(gone) && gone >= GRACE && !d.divers[i].aboard }
 
 /// Diver `who` goes on without their buddy, who comes out of the water as if they had climbed out here. Only
-/// their place in the water goes. One out of air loses what was in their bag, as if they had given up.
+/// their place in the water goes. One out of air loses what was in their bag if giving up would have cost them it.
 fn Dive.go_on(mut d: Dive, reef: Reef, who: u64) -> Option<Refusal> {
     let other = 1 - who
     if !d.left_behind(other) { return .Some(.BuddyKept) }
-    let down = d.divers[other].down
+    let spills = d.divers[other].down && d.spills(other)
     let had = d.bag(other).len()
-    if down { d.give_back(other) } else if had > 0 { let _ = d.bring_up(other) }
+    if spills { d.give_back(other) } else if had > 0 { let _ = d.bring_up(other) }
     d.divers[other] = Diver {
         aboard: true, down: false, revive: 0.0, limp: 0.0, body: entry(reef, d.place.lines[d.line].at, other)
-        aside: if had == 0 { .Went } else if down { .Lost } else { .Logged }
+        aside: if had == 0 { .Went } else if spills { .Lost } else { .Logged }
         ..d.divers[other]
     }
-    d.events.push(Event.WentOn { who: other, finds: if down { 0 } else { had } })
+    d.events.push(Event.WentOn { who: other, finds: if spills { 0 } else { had } })
     .None
 }

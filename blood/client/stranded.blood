@@ -20,7 +20,7 @@ fn fallen_caption(d: rules.Dive, me: u64) -> Caption {
     if !d.may_give_up(me) { return c }
     let n = d.bag(me).len()
     Caption {
-        sub: if n == 0 { "A rescue is quicker. Your bag is empty, so giving up costs only the swim back." } else { "A rescue keeps your bag. Giving up puts its ${counted(n, "find")} back where you found them." }
+        sub: if n > 0 && !d.spills(me) { "A rescue is quicker. Your bag stays with you, so giving up costs only the swim back." } else if n == 0 { "A rescue is quicker. Your bag is empty, so giving up costs only the swim back." } else { "A rescue keeps your bag. Giving up puts its ${counted(n, "find")} back where you found them." }
         act: "Hold [Space] to give up and start again at ${d.place.lines[d.line].name}"
         ..c
     }

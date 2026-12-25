@@ -587,7 +587,7 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
     let help = d.divers[0].swimming() || d.divers[1].swimming() || d.awaited(0) && !d.divers[0].down || d.awaited(1) && !d.divers[1].down
     if out && !help {
         d.wiped = WIPE_RESET
-        for i in 0u64..2 { if d.divers[i].here && !d.divers[i].build.has(.Otter) { d.give_back(i) } }
+        for i in 0u64..2 { if d.divers[i].here && d.spills(i) { d.give_back(i) } }
         d.events.push(Event.Wiped)
     }
 }

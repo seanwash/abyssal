@@ -328,6 +328,9 @@ fn Dive.work_loose(mut d: Dive, i: u64, on: [bool; 2], dt: f64) {
     d.haul[i] = l
 }
 
+/// Whether running out of air for good would cost diver `i` what is in their bag. Otter's Pocket keeps it.
+pub fn Dive.spills(d: Dive, i: u64) -> bool { d.bag(i).len() > 0 && !d.divers[i].build.has(.Otter) }
+
 /// Sends what is in diver `i`'s bag back where it was found.
 fn Dive.give_back(mut d: Dive, i: u64) {
     let any = false

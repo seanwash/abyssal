@@ -42,6 +42,25 @@ test "a diver nobody reaches can give up after a while, and starts again at the 
     assert d.divers[0].swimming() && d.divers[0].body.at.dist(swims) < 30.0
 }
 
+test "Otter's Pocket keeps the bag of a diver who gives up, or whose buddy goes on without them" {
+    let reef = Zone.ElkhornSlough.reef()
+    for goes in [false, true] {
+        let d = fallen(reef)
+        d.dress(1, named(7, .Otter))
+        d.keys_for(reef, [false, false], GIVES_UP_AFTER + 0.5)
+        if goes {
+            d.divers[0].aboard = true
+            d.leave(1)
+            d.hold(1, GRACE)
+            d.choose(reef, 0, .GoOn)
+            assert d.divers[1].aside == Aside.Logged && d.log.finds.any({ f => f.item == Item.OlympiaOyster })
+        } else {
+            d.keys_for(reef, [false, true], GIVES_UP_HOLD + 0.2)
+            assert d.divers[1].swimming() && d.bag(1).len() == 1
+        }
+    }
+}
+
 test "a key held down since before a diver could give up does not give up, nor does letting go part way" {
     let reef = Zone.ElkhornSlough.reef()
     let d = fallen(reef)
