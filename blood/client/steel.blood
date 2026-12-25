@@ -37,20 +37,24 @@ fn Mesh.slab(mut m: Mesh, f: Frame, half: math.Vec3, skin: Skin) {
     }
 }
 
-/// An I-beam from `a` to `b`, `wide` across its flanges and `deep` between them, which face along `up`.
-fn Mesh.girder(mut m: Mesh, a: math.Vec3, b: math.Vec3, up: math.Vec3, wide: f32, deep: f32, skin: Skin) {
+/// Where a girder lies between `a` and `b` with its flanges facing along `up`, drawn out from the half
+/// length `long` that it was built with.
+fn girder_at(a: math.Vec3, b: math.Vec3, up: math.Vec3, long: f32) -> Frame {
     let ahead = b.sub(a).normalize_or_zero()
     let side = up.cross(ahead).normalize_or_zero()
-    let f = Frame { at: a.lerp(b, 0.5), side, up: ahead.cross(side), ahead }
-    let long = b.sub(a).length() * 0.5
+    Frame { at: a.lerp(b, 0.5), side, up: ahead.cross(side), ahead: ahead.scale(b.sub(a).length() * 0.5 / long) }
+}
+
+/// An I-beam lying ahead in `f`, `long` each way, `wide` across its flanges and `deep` between them.
+fn Mesh.girder(mut m: Mesh, f: Frame, long: f32, wide: f32, deep: f32, skin: Skin) {
     let thick = deep * 0.11
-    for s in [-1.0f32, 1.0] { m.slab(Frame { at: f.out(v3(0.0, s * (deep * 0.5 - thick), 0.0)), ..f }, v3(wide * 0.5, thick, long), skin) }
+    for s in [-1.0f32, 1.0] { m.slab(f.over(v3(0.0, s * (deep * 0.5 - thick), 0.0)), v3(wide * 0.5, thick, long), skin) }
     m.slab(f, v3(wide * 0.11, deep * 0.5 - thick, long), skin)
     // Stiffeners across the web.
     let n = std.num.max((long / 0.22).to_u32(), 1)
     for i in 0..n {
         let z = ((i.to_f32() + 0.5) / n.to_f32() * 2.0 - 1.0) * long
-        m.slab(Frame { at: f.out(v3(0.0, 0.0, z)), ..f }, v3(wide * 0.42, deep * 0.5 - thick, 0.012), skin)
+        m.slab(f.over(v3(0.0, 0.0, z)), v3(wide * 0.42, deep * 0.5 - thick, 0.012), skin)
     }
 }
 
@@ -87,3 +91,66 @@ fn Mesh.slung(mut m: Mesh, a: math.Vec3, b: math.Vec3, slack: f32, r: f32, skin:
     }
     m.tube(ribs, v3(0.31, 0.2, 0.93), skin)
 }
+
+/// Where a part is built, before the frame it is drawn in puts it in its place.
+const ORIGIN: Frame = Frame { at: math.Vec3.ZERO, side: math.Vec3 { x: 1.0, y: 0.0, z: 0.0 }, up: math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, ahead: math.Vec3 { x: 0.0, y: 0.0, z: 1.0 } }
+
+/// The same frame moved to `p` in itself.
+fn Frame.over(f: Frame, p: math.Vec3) -> Frame { Frame { at: f.out(p), ..f } }
+
+/// One stiff part of a machine as it is this frame: where it lies, and light added to what it was built with.
+/// An axis longer than 1 draws it out that way, and a part with none is not seen.
+@derive(Copy) struct Part { f: Frame, glow: math.Vec3 = math.Vec3.ZERO }
+
+const NOWHERE: Part = Part { f: Frame { at: math.Vec3.ZERO, side: math.Vec3.ZERO, up: math.Vec3.ZERO, ahead: math.Vec3.ZERO } }
+
+/// The skin of part `n`. Steel does not sicken, so the number for that tells its parts apart.
+fn Skin.of_part(s: Skin, n: u64) -> Skin { Skin { ill: n.to_f32(), ..s } }
+
+/// Puts a machine's parts among this frame's rings, a cell for each. Returns the first, for `Rigid.load`.
+fn Rings.machine(mut r: Rings, parts: [Part]) -> f32 {
+    let first = (r.cells.len() / CELL).to_f32()
+    for p in parts { for (v, w) in [(p.f.at, p.glow.x), (p.f.side, p.glow.y), (p.f.up, p.glow.z), (p.f.ahead, 0.0)] { for x in [v.x, v.y, v.z, w] { r.cells.push(x) } } }
+    first
+}
+
+/// The plates and forgings of one kind of machine. They keep their shape, so the graphics card is sent them once, and
+/// each frame only where every part is. Sending each point again every frame made Chrome stop to wait.
+@derive(Copy) pub struct Rigid { look: Look, mesh: u32, count: u32, drawn: bool }
+
+/// `parts` holds every part of the machine, each built in a frame of its own under its number.
+pub fn Rigid.open(parts: Mesh) -> Rigid needs { Gpu } {
+    let mesh = Gpu.mesh(FLESH)
+    Gpu.fill(mesh, parts.verts, parts.index)
+    Rigid { look: look("${READS_CELLS}${RIGID_VS}", "${MATTER}${PELT}${HIDES}${CLOTHES}${FLESH_FS}"), mesh, count: 0, drawn: false }
+}
+
+/// Takes up this frame's machines by the first cell of each, before `Swept.load` sends those cells.
+pub fn Rigid.load(mut l: Rigid, firsts: [f32]) needs { Gpu } {
+    l.count = firsts.len().to_u32()
+    if l.count > 0 { Gpu.instances(l.mesh, [1u8], firsts) } else if !l.drawn {
+        // A shader is only finished when it first draws, so in the first frame it draws one of the empty cells
+        // at the table's end, where nothing is seen.
+        let empty = [(TABLE.0 * TABLE.1 / 4 - 64).to_f32()]
+        Gpu.instances(l.mesh, [1u8], empty)
+        l.count = 1
+    }
+    l.drawn = true
+}
+fn Rigid.draw(l: Rigid) needs { Gpu } { if l.count > 0 { Gpu.draw(l.mesh, l.count) } }
+
+const RIGID_VS: str = r#"
+layout(location = 0) in vec3 at; layout(location = 1) in vec3 normal; layout(location = 2) in vec3 paint;
+layout(location = 3) in vec3 shine; layout(location = 4) in float mottle; layout(location = 5) in vec3 lies; layout(location = 6) in vec2 made;
+layout(location = 8) in float first;
+out vec3 p, n, base, glow, on; out float spots, ill; flat out float stuff;
+void main() {
+  int i = int(first) + int(made.y);
+  vec4 mid = cell(i, 0), side = cell(i, 1), top = cell(i, 2), ahead = cell(i, 3);
+  p = mid.xyz + side.xyz * at.x + top.xyz * at.y + ahead.xyz * at.z;
+  // A part that is drawn out one way faces less that way.
+  vec3 face = normal / max(vec3(dot(side.xyz, side.xyz), dot(top.xyz, top.xyz), dot(ahead.xyz, ahead.xyz)), 1e-6);
+  n = unit(side.xyz * face.x + top.xyz * face.y + ahead.xyz * face.z);
+  base = paint; glow = shine + vec3(mid.w, side.w, top.w); spots = mottle; on = lies; stuff = made.x; ill = 0.0;
+  gl_Position = project(p);
+}"#

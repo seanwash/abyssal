@@ -250,20 +250,87 @@ fn Game.hammer_by(g: Game, at: rules.P3) -> Option<math.Vec3> {
     .None
 }
 
-/// Adds every hammer on screen to the frame's flesh. `held` is the part your key reaches.
-fn Mesh.hammers(mut m: Mesh, h: Hammers, d: rules.Dive, ground: rules.Ground, held: rules.Target, cam: Camera) {
+/// Adds every hammer on screen to the frame's flesh. `held` is the part your key reaches. Returns the first
+/// cell of each, for `Rigid.load`.
+fn Mesh.hammers(mut m: Mesh, h: Hammers, d: rules.Dive, ground: rules.Ground, held: rules.Target, cam: Camera) -> Vec<f32> {
+    let firsts: Vec<f32> = []
     for i in 0..h.all.len() {
         if !cam.sees(to_v3(d.hammers[i].foot), 7.0) { continue }
         let bolt = Option<u64>.None
         let lever = false
         if held is .Bolt { hammer, bolt: b, .. } { if hammer == i { bolt = .Some(b) } }
         if held is .Lever { hammer } { lever = hammer == i }
-        m.hammer(h.all[i], d.hammers[i], h.clock, bolt, lever, d.lever_held(i).is_some())
+        firsts.push(m.hammer(h.all[i], d.hammers[i], h.clock, bolt, lever, d.lever_held(i).is_some()))
         m.blow(h.all[i], d.hammers[i], ground)
     }
+    firsts
 }
 
-fn Mesh.hammer(mut m: Mesh, k: Pounder, h: rules.Hammer, clock: f32, bolt: Option<u64>, lever: bool, held: bool) {
+/// Its stiff parts, by the numbers `hammer_parts` builds them under. Each leg, with its foot and its bolt,
+/// has the `PER_LEG` numbers from `LEGS` on.
+const ANVIL: u64 = 0
+const CROWNED: u64 = 1
+const RAIL_FEET: u64 = 2
+const REEL: u64 = 3
+const RAM: u64 = 4
+const EMBERS: u64 = 5
+const LEGS: u64 = 6
+const PER_LEG: u64 = 9
+const SHOE: u64 = 0
+const LOWER: u64 = 1
+const UPPER: u64 = 2
+const SPLICE: u64 = 3
+const BAND: u64 = 4
+const BRACE: u64 = 5
+const SHANK: u64 = 6
+const NUT: u64 = 7
+const PULLED: u64 = 8
+
+/// Half the length of each half of a leg, and of the braces between its feet, while it stands.
+const HALF_LEG: f32 = 0.5955
+const HALF_BRACE: f32 = 1.2021
+/// How far a bolt climbs out of its foot before it is free.
+const UNSCREWS: f32 = 0.32
+
+/// Builds every stiff part of a hammer, each in a frame of its own.
+fn hammer_parts() -> Mesh {
+    let m = Mesh.new()
+    let painted = steel(OCHRE, 0.58)
+    let scale = steel(OCHRE, 0.0)
+    // The anvil its weight lands on, beaten bright.
+    m.turned(ORIGIN, [(0.0, 0.86), (0.05, 0.86), (0.05, 0.78), (0.10, 0.74), (0.11, 0.66), (0.09, 0.0)], 32, scale.of_part(ANVIL))
+    for x in [-0.74f32, 0.74] { m.turned(ORIGIN.over(v3(x, 0.18 - CROWN, 0.0)), [(-0.06, 0.0), (-0.06, 0.105), (0.03, 0.105), (0.05, 0.075), (0.05, 0.0)], 6, scale.of_part(RAIL_FEET)) }
+    m.hammer_weight(scale.of_part(RAM))
+    m.hammer_crown(painted.of_part(CROWNED), scale.of_part(CROWNED))
+    m.hammer_reel(painted.of_part(REEL), scale.of_part(REEL))
+    for i in 0..rules.BOLTS {
+        let leg = LEGS + i * PER_LEG
+        // A mud plate, and a thicker shoe on it with a rib up each side to the leg.
+        m.slab(ORIGIN.over(v3(0.0, -0.050, -0.02)), v3(0.40, 0.022, 0.50), scale.of_part(leg + SHOE))
+        m.slab(ORIGIN, v3(0.27, 0.060, 0.40), painted.of_part(leg + SHOE))
+        for x in [-0.15f32, 0.15] { m.slab(ORIGIN.over(v3(x, 0.14, -0.24)), v3(0.016, 0.10, 0.15), painted.of_part(leg + SHOE)) }
+        m.girder(ORIGIN, HALF_LEG, 0.23, 0.27, painted.of_part(leg + LOWER))
+        m.girder(ORIGIN, HALF_LEG, 0.21, 0.25, painted.of_part(leg + UPPER))
+        m.slab(ORIGIN, v3(0.075, 0.155, 0.115), scale.of_part(leg + SPLICE))
+        m.slab(ORIGIN, v3(0.135, 0.155, 0.075), steel(0xe8e0cc, 0.80).of_part(leg + BAND))
+        m.girder(ORIGIN, HALF_BRACE, 0.12, 0.16, scale.of_part(leg + BRACE))
+        m.hammer_bolt(leg)
+    }
+    m
+}
+
+/// Bolt and nut of the leg whose parts start at `leg`, screwed right in, and the same bolt once it is out.
+fn Mesh.hammer_bolt(mut m: Mesh, leg: u64) {
+    let iron = Skin { glow: v3(0.020, 0.018, 0.014), ..steel(OCHRE, 0.0) }
+    // As it climbs, more of its shank comes up out of the foot, with a washer on it.
+    m.turned(ORIGIN, [(-UNSCREWS, 0.10), (0.02, 0.10)], 14, iron.of_part(leg + SHANK))
+    m.turned(ORIGIN, [(0.0, 0.0), (0.0, 0.255), (0.030, 0.255), (0.035, 0.225)], 20, iron.of_part(leg + SHANK))
+    m.turned(ORIGIN, [(0.030, 0.215), (0.170, 0.215), (0.200, 0.180), (0.200, 0.0)], 6, iron.of_part(leg + NUT))
+    m.turned(ORIGIN, [(-0.16, 0.0), (-0.16, 0.19), (0.0, 0.20), (0.0, 0.09)], 6, iron.of_part(leg + PULLED))
+    m.turned(ORIGIN, [(0.0, 0.085), (0.42, 0.085), (0.45, 0.065), (0.45, 0.0)], 14, iron.of_part(leg + PULLED))
+}
+
+fn Mesh.hammer(mut m: Mesh, k: Pounder, h: rules.Hammer, clock: f32, bolt: Option<u64>, lever: bool, held: bool) -> f32 {
     m.near = true
     defer { m.near = false }
     let live = 1.0 - std.f32.min(k.fallen * 2.0, 1.0)
@@ -276,105 +343,131 @@ fn Mesh.hammer(mut m: Mesh, k: Pounder, h: rules.Hammer, clock: f32, bolt: Optio
     let drop = k.fallen * k.fallen
     let top = Frame.new(f.out(v3(0.15 * drop, CROWN - 1.45 * drop, -0.85 * drop)), yaw, k.pitch - 0.80 * drop, k.roll + 0.22 * drop)
 
-    let painted = steel(OCHRE, 0.58)
-    let scale = steel(OCHRE, 0.0)
-    // The bands still catch the light of the lamps as those come up.
-    let pale = Skin { glow: rgb(0xf0e6cc).scale((0.10 + hot * 0.75) * live), ..steel(0xe8e0cc, 0.80) }
+    let parts = [NOWHERE; 42]
+    parts[ANVIL].f = still
+    parts[CROWNED].f = top
+    parts[RAIL_FEET].f = top.over(v3(0.0, 0.6 * drop, 0.0))
+    // The drum lies across the crown, and turns as it hauls.
+    let (ts, tc) = std.f32.sin_cos(k.up * 9.0)
+    parts[REEL].f = Frame { at: top.out(v3(-0.29, 0.31, 0.0)), up: top.side, side: top.up.scale(tc).add(top.ahead.scale(ts)), ahead: top.ahead.scale(tc).sub(top.up.scale(ts)) }
 
     let feet = [math.Vec3.ZERO; 4]
     for i in 0..rules.BOLTS {
+        let leg = LEGS + i * PER_LEG
         let (s, c) = foot_way(i)
         // A foot without its bolt lifts, and slides out as the frame goes over.
         let out = 1.7 + 0.25 * drop
         let foot = f.out(v3(s * out, 0.10, c * out))
         feet[i] = foot
         let pad = Frame { at: foot, side: f.side.scale(c).sub(f.ahead.scale(s)), ahead: f.side.scale(s).add(f.ahead.scale(c)), ..f }
-        // A mud plate, and a thicker shoe on it with a rib up each side to the leg.
-        m.slab(Frame { at: pad.out(v3(0.0, -0.050, -0.02)), ..pad }, v3(0.40, 0.022, 0.50), scale)
-        m.slab(pad, v3(0.27, 0.060, 0.40), painted)
+        parts[leg + SHOE].f = pad
         let heel = pad.out(v3(0.0, 0.05, -0.34))
-        for x in [-0.15f32, 0.15] { m.slab(Frame { at: pad.out(v3(x, 0.14, -0.24)), ..pad }, v3(0.016, 0.10, 0.15), painted) }
         let crown = top.out(v3(s * 0.74, -0.05, c * 0.74))
         // A leg that is not stretched out has buckled.
         let long = crown.sub(heel).length()
         let bulge = std.f32.sqrt(std.f32.max(LEG * LEG - long * long, 0.0)) * 0.42 * drop
         let knee = heel.lerp(crown, 0.5).add(still.turn(v3(s, 0.45, c)).scale(bulge))
         let away = still.turn(v3(s, 0.0, c))
-        m.girder(heel, knee, away, 0.23, 0.27, painted)
-        m.girder(knee, crown, away, 0.21, 0.25, painted)
+        parts[leg + LOWER].f = girder_at(heel, knee, away, HALF_LEG)
+        parts[leg + UPPER].f = girder_at(knee, crown, away, HALF_LEG)
         // The splice where its two lengths are bolted together.
         let joint = along(knee, crown)
-        m.slab(Frame { at: knee, side: joint.side, up: joint.up, ahead: joint.ahead }, v3(0.075, 0.155, 0.115), scale)
-        // As high as the ring reaches.
+        parts[leg + SPLICE].f = Frame { at: knee, side: joint.side, up: joint.up, ahead: joint.ahead }
+        // The pale band is as high as the ring reaches. It still catches the light of the lamps as those come up.
         let mark = (rules.RING_HIGH.to_f32() - 0.12) / (CROWN - 0.22)
-        if k.fallen < 0.05 { m.slab(Frame { at: heel.lerp(crown, mark), side: joint.side, up: joint.up, ahead: joint.ahead }, v3(0.135, 0.155, 0.075), pale) }
-        m.hammer_bolt(k, h, i, foot, f, still, clock, bolt == .Some(i))
+        if k.fallen < 0.05 { parts[leg + BAND] = Part { f: Frame { at: heel.lerp(crown, mark), side: joint.side, up: joint.up, ahead: joint.ahead }, glow: rgb(0xf0e6cc).scale((0.10 + hot * 0.75) * live) } }
+        // Its bolt rises out of its foot as it loosens, rattling in its hole. Once out it lies on the mud.
+        if h.out(i) {
+            m.lump(Frame { at: foot, ..f }, v3(0.0, 0.07, 0.0), v3(0.13, 0.012, 0.13), Skin.plain(0x040404))
+            // On its side, head toward the hammer.
+            parts[leg + PULLED].f = Frame { at: still.out(v3(s * 2.35 + c * 0.3, 0.15, c * 2.35 - s * 0.3)), side: still.up, up: still.turn(v3(c, 0.0, -s)), ahead: still.turn(v3(s, 0.0, c)) }
+            continue
+        }
+        let loose = k.bolts[i]
+        let rattle = (0.004 + loose * 0.03) * (k.jar + k.up * 0.6)
+        let found = if loose >= 0.5 { k.found } else { 0.0 }
+        let lit = v3(1.3, 0.85, 0.28).scale(if bolt == .Some(i) { 0.55 + std.f32.sin(clock * 6.0) * 0.2 } else { 0.0 }).add(v3(0.35, 1.9, 1.6).scale(found))
+        let (ts, tc) = std.f32.sin_cos(loose * 18.0 + i.to_f32())
+        let hole = foot.add(v3(std.f32.sin(clock * 57.0 + i.to_f32()) * rattle, 0.06, std.f32.sin(clock * 49.0 + i.to_f32()) * rattle))
+        let b = Frame { at: hole.add(f.up.scale(loose * UNSCREWS)), side: f.side.scale(tc).sub(f.ahead.scale(ts)), up: f.up, ahead: f.ahead.scale(tc).add(f.side.scale(ts)) }
+        parts[leg + SHANK].f = b
+        parts[leg + NUT] = Part { f: b, glow: lit }
+        // A bar through its head, so that its turning shows.
+        let iron = steel(OCHRE, 0.0)
+        m.bar(b.out(v3(0.0, 0.12, -0.36)), b.out(v3(0.0, 0.12, 0.36)), 0.042, Skin { glow: v3(0.020, 0.018, 0.014).add(lit), ..iron })
     }
-    for i in 0u64..4 { m.girder(feet[i].add(v3(0.0, 0.10, 0.0)), feet[(i + 1) % 4].add(v3(0.0, 0.10, 0.0)), f.up, 0.12, 0.16, scale) }
-    // The anvil its weight lands on, beaten bright.
-    m.turned(still, [(0.0, 0.86), (0.05, 0.86), (0.05, 0.78), (0.10, 0.74), (0.11, 0.66), (0.09, 0.0)], 32, scale)
+    let lift = v3(0.0, 0.10, 0.0)
+    for i in 0u64..4 { parts[LEGS + i * PER_LEG + BRACE].f = girder_at(feet[i].add(lift), feet[(i + 1) % 4].add(lift), f.up, HALF_BRACE) }
 
-    // Two rails, greased black, and the hoses that feed the winch.
-    for x in [-0.74f32, 0.74] {
-        let foot = top.out(v3(x, 0.18 - CROWN + 0.6 * drop, 0.0))
-        m.bar(top.out(v3(x, 0.0, 0.0)), foot, 0.050, Skin { color: rgb(0x23282b), glow: rgb(0xc8d8dc).scale(0.035 * live), stuff: WET })
-        m.turned(Frame { at: foot, ..top }, [(-0.06, 0.0), (-0.06, 0.105), (0.03, 0.105), (0.05, 0.075), (0.05, 0.0)], 6, scale)
-    }
     // The weight rides with the crown until the frame goes, then rolls off in front.
-    let ride = Frame { at: top.out(v3(0.0, 0.12 - CROWN + k.up * TRAVEL, 0.0)), ..top }
+    let ride = top.over(v3(0.0, 0.12 - CROWN + k.up * TRAVEL, 0.0))
     let loose = Frame.new(still.out(v3(0.35, 0.42, 1.15)), yaw + 0.5, 1.25, 0.2)
     let weight = if k.fallen > 0.0 { Frame { at: ride.at.lerp(loose.at, drop), ..(if drop > 0.4 { loose } else { ride }) } } else { ride }
-    m.hammer_weight(weight, hot, scale)
-    m.hammer_crown(top, k, h, clock, painted, scale)
+    parts[RAM].f = weight
+    parts[EMBERS] = Part { f: weight, glow: EMBER.scale(hot * hot * 1.5) }
+    let first = m.rings.machine(parts)
+
+    // Two rails, greased black, and the hoses that feed the winch.
+    for x in [-0.74f32, 0.74] { m.bar(top.out(v3(x, 0.0, 0.0)), top.out(v3(x, 0.18 - CROWN + 0.6 * drop, 0.0)), 0.050, Skin { color: rgb(0x23282b), glow: rgb(0xc8d8dc).scale(0.035 * live), stuff: WET }) }
+    for x in [-0.70f32, 0.70] { m.slung(top.out(v3(x * 0.40, 0.18, -0.24)), top.out(v3(x, -0.55, -0.62)), 0.30, 0.030, Skin { color: rgb(0x0c0e0f), glow: math.Vec3.ZERO, stuff: WET }) }
+    m.hammer_lamps(top, k, h, clock, steel(OCHRE, 0.0))
 
     // Its lever, which goes down under a hand.
     let grip = top.out(v3(0.0, 0.25 - (if held { 0.16f32 } else { 0.0 }), 1.1))
-    m.slab(Frame { at: top.out(v3(0.0, 0.07, 0.86)), ..top }, v3(0.09, 0.06, 0.10), scale)
-    m.bar(top.out(v3(0.0, 0.06, 0.55)), grip, 0.038, scale)
+    m.bar(top.out(v3(0.0, 0.06, 0.55)), grip, 0.038, steel(OCHRE, 0.0))
     let shine: f32 = if lever { 0.9 + std.f32.sin(clock * 6.0) * 0.3 } else { 0.10 }
     let red = Skin { glow: v3(1.0, 0.24, 0.10).scale(shine * live), ..steel(0xc03a20, 0.85) }
     m.bar(grip.add(top.side.scale(-0.24)), grip.add(top.side.scale(0.24)), 0.048, red)
+    first
 }
 
 /// The ram: one forging, ringed with cracks and collars, that glows in its grooves as it is dragged up.
-fn Mesh.hammer_weight(mut m: Mesh, f: Frame, hot: f32, iron: Skin) {
-    let ember = Skin { color: rgb(0x120806), glow: EMBER.scale(0.02 + hot * hot * 1.5) }
-    m.turned(f, [
+fn Mesh.hammer_weight(mut m: Mesh, iron: Skin) {
+    let ember = Skin { color: rgb(0x120806), glow: EMBER.scale(0.02) }.of_part(EMBERS)
+    m.turned(ORIGIN, [
         (0.0, 0.0), (0.0, 0.46), (0.07, 0.545), (0.20, 0.560), (0.21, 0.610), (0.33, 0.610), (0.34, 0.560),
     ], 32, iron)
-    m.turned(f, [(0.34, 0.560), (0.345, 0.530), (0.385, 0.530), (0.39, 0.560)], 32, ember)
-    m.turned(f, [(0.39, 0.560), (0.70, 0.560)], 32, iron)
-    m.turned(f, [(0.70, 0.560), (0.705, 0.530), (0.745, 0.530), (0.75, 0.560)], 32, ember)
-    m.turned(f, [(0.75, 0.560), (0.76, 0.610), (0.88, 0.610), (0.89, 0.560), (0.99, 0.545), (1.05, 0.46), (1.06, 0.30), (1.16, 0.26), (1.16, 0.0)], 32, iron)
+    m.turned(ORIGIN, [(0.34, 0.560), (0.345, 0.530), (0.385, 0.530), (0.39, 0.560)], 32, ember)
+    m.turned(ORIGIN, [(0.39, 0.560), (0.70, 0.560)], 32, iron)
+    m.turned(ORIGIN, [(0.70, 0.560), (0.705, 0.530), (0.745, 0.530), (0.75, 0.560)], 32, ember)
+    m.turned(ORIGIN, [(0.75, 0.560), (0.76, 0.610), (0.88, 0.610), (0.89, 0.560), (0.99, 0.545), (1.05, 0.46), (1.06, 0.30), (1.16, 0.26), (1.16, 0.0)], 32, iron)
     // Lugs run up its sides to the rails, and studs hold its collars.
-    for x in [-1.0f32, 1.0] { for y in [0.27f32, 0.82] { m.slab(Frame { at: f.out(v3(x * 0.66, y, 0.0)), ..f }, v3(0.13, 0.065, 0.11), iron) } }
+    for x in [-1.0f32, 1.0] { for y in [0.27f32, 0.82] { m.slab(ORIGIN.over(v3(x * 0.66, y, 0.0)), v3(0.13, 0.065, 0.11), iron) } }
     for n in 0..12 {
         let (s, c) = std.f32.sin_cos((n.to_f32() + 0.5) * 0.5235988)
-        for y in [0.27f32, 0.82] { m.turned(Frame { at: f.out(v3(s * 0.605, y, c * 0.605)), side: f.up, up: f.turn(v3(s, 0.0, c)), ahead: f.turn(v3(-c, 0.0, s)) }, [(0.0, 0.034), (0.030, 0.034), (0.036, 0.022), (0.036, 0.0)], 6, iron) }
+        for y in [0.27f32, 0.82] { m.turned(Frame { at: v3(s * 0.605, y, c * 0.605), side: ORIGIN.up, up: v3(s, 0.0, c), ahead: v3(-c, 0.0, s) }, [(0.0, 0.034), (0.030, 0.034), (0.036, 0.022), (0.036, 0.0)], 6, iron) }
     }
 }
 
-/// The crown: a ring of plate on stiffeners, its winch, and the caged lamps that count down to the blow.
-fn Mesh.hammer_crown(mut m: Mesh, top: Frame, k: Pounder, h: rules.Hammer, clock: f32, painted: Skin, iron: Skin) {
-    let live = 1.0 - std.f32.min(k.fallen * 2.0, 1.0)
-    let hot = k.up * live
-    m.turned(top, [(-0.17, 0.44), (-0.17, 0.86), (-0.12, 0.87), (-0.12, 0.80), (0.05, 0.80), (0.05, 0.87), (0.10, 0.86), (0.10, 0.0)], 32, painted)
+/// The crown: a ring of plate on stiffeners, with the case of its winch, the seats of its lamps and the block
+/// its lever turns in.
+fn Mesh.hammer_crown(mut m: Mesh, painted: Skin, iron: Skin) {
+    m.turned(ORIGIN, [(-0.17, 0.44), (-0.17, 0.86), (-0.12, 0.87), (-0.12, 0.80), (0.05, 0.80), (0.05, 0.87), (0.10, 0.86), (0.10, 0.0)], 32, painted)
     for n in 0..16 {
         let (s, c) = std.f32.sin_cos((n.to_f32() + 0.5) * 0.3926991)
-        m.slab(Frame { at: top.out(v3(s * 0.825, -0.035, c * 0.825)), side: top.turn(v3(c, 0.0, -s)), up: top.up, ahead: top.turn(v3(s, 0.0, c)) }, v3(0.012, 0.085, 0.035), painted)
+        m.slab(Frame { at: v3(s * 0.825, -0.035, c * 0.825), side: v3(c, 0.0, -s), up: ORIGIN.up, ahead: v3(s, 0.0, c) }, v3(0.012, 0.085, 0.035), painted)
     }
-    // The winch: a bolted case, and a drum across it that turns as it hauls.
-    m.slab(Frame { at: top.out(v3(0.0, 0.17, 0.0)), ..top }, v3(0.31, 0.075, 0.27), iron)
-    let axle = Frame { at: top.out(v3(-0.29, 0.31, 0.0)), side: top.up, up: top.side, ahead: top.ahead }
-    let (ts, tc) = std.f32.sin_cos(k.up * 9.0)
-    let reel = Frame { at: axle.at, up: axle.up, side: axle.side.scale(tc).add(axle.ahead.scale(ts)), ahead: axle.ahead.scale(tc).sub(axle.side.scale(ts)) }
-    m.turned(reel, [(0.0, 0.0), (0.0, 0.19), (0.05, 0.19), (0.05, 0.125), (0.53, 0.125), (0.53, 0.19), (0.58, 0.19), (0.58, 0.0)], 18, iron)
+    m.slab(ORIGIN.over(v3(0.0, 0.17, 0.0)), v3(0.31, 0.075, 0.27), iron)
+    m.slab(ORIGIN.over(v3(0.0, 0.07, 0.86)), v3(0.09, 0.06, 0.10), iron)
+    // A cast housing for each lamp.
+    for n in 0..LAMPS {
+        let (s, c) = std.f32.sin_cos(n.to_f32() / LAMPS.to_f32() * 6.2831853)
+        m.turned(Frame { at: v3(s * 0.65, 0.10, c * 0.65), side: v3(c, 0.0, -s), up: ORIGIN.up, ahead: v3(s, 0.0, c) }, [(0.0, 0.122), (0.035, 0.122), (0.045, 0.100), (0.075, 0.098), (0.075, 0.080)], 14, iron)
+    }
+}
+
+/// The drum its cable winds on, bolted at both ends.
+fn Mesh.hammer_reel(mut m: Mesh, painted: Skin, iron: Skin) {
+    m.turned(ORIGIN, [(0.0, 0.0), (0.0, 0.19), (0.05, 0.19), (0.05, 0.125), (0.53, 0.125), (0.53, 0.19), (0.58, 0.19), (0.58, 0.0)], 18, iron)
     for y in [0.025f32, 0.555] { for n in 0..5 {
         let (s, c) = std.f32.sin_cos(n.to_f32() * 1.2566)
-        m.slab(Frame { at: reel.out(v3(s * 0.12, y, c * 0.12)), ..reel }, v3(0.030, 0.034, 0.030), painted)
+        m.slab(ORIGIN.over(v3(s * 0.12, y, c * 0.12)), v3(0.030, 0.034, 0.030), painted)
     } }
-    for x in [-0.70f32, 0.70] { m.slung(top.out(v3(x * 0.40, 0.18, -0.24)), top.out(v3(x, -0.55, -0.62)), 0.30, 0.030, Skin { color: rgb(0x0c0e0f), glow: math.Vec3.ZERO, stuff: WET }) }
+}
 
+/// The caged lamps round its crown that count down to the blow.
+fn Mesh.hammer_lamps(mut m: Mesh, top: Frame, k: Pounder, h: rules.Hammer, clock: f32, iron: Skin) {
+    let hot = k.up * (1.0 - std.f32.min(k.fallen * 2.0, 1.0))
     let beat = h.beat().to_f32()
     let groans = k.groaning && std.f32.sin(clock * 38.0) > 0.0
     for n in 0..LAMPS {
@@ -382,8 +475,7 @@ fn Mesh.hammer_crown(mut m: Mesh, top: Frame, k: Pounder, h: rules.Hammer, clock
         let on = !h.wrecked() && beat * LAMPS.to_f32() > n.to_f32() && !groans
         let burn = if h.weight is .Hang { .. } { if k.groaning { v3(3.0, 0.35, 0.12) } else { v3(0.5, 2.0, 1.2) } } else { v3(1.6, 0.80, 0.18).lerp(v3(3.4, 0.30, 0.10), hot) }
         let seat = Frame { at: top.out(v3(s * 0.65, 0.10, c * 0.65)), side: top.turn(v3(c, 0.0, -s)), up: top.up, ahead: top.turn(v3(s, 0.0, c)) }
-        // A cast housing, a thick lens and two bars over it.
-        m.turned(seat, [(0.0, 0.122), (0.035, 0.122), (0.045, 0.100), (0.075, 0.098), (0.075, 0.080)], 14, iron)
+        // A thick lens, and two bars over it.
         m.lump(seat, v3(0.0, 0.070, 0.0), v3(0.080, 0.058, 0.080), Skin { color: if on { rgb(0xffb040).lerp(rgb(0xff3a1c), hot) } else { rgb(0x2a0d08) }, glow: if on { burn } else { math.Vec3.ZERO }, stuff: if on { 0.0 } else { WET } })
         for way in [seat.side, seat.ahead] {
             let bow: Vec<Rib> = []
@@ -394,33 +486,6 @@ fn Mesh.hammer_crown(mut m: Mesh, top: Frame, k: Pounder, h: rules.Hammer, clock
             m.tube(bow, top.turn(v3(0.3, 0.9, 0.2)), iron)
         }
     }
-}
-
-/// Bolt `i`, rising out of its foot as it loosens and rattling in its hole. Once out it lies on the mud.
-fn Mesh.hammer_bolt(mut m: Mesh, k: Pounder, h: rules.Hammer, i: u64, foot: math.Vec3, f: Frame, still: Frame, clock: f32, reached: bool) {
-    let (s, c) = foot_way(i)
-    let loose = k.bolts[i]
-    let iron = Skin { glow: v3(0.020, 0.018, 0.014), ..steel(OCHRE, 0.0) }
-    if h.out(i) {
-        m.lump(Frame { at: foot, ..f }, v3(0.0, 0.07, 0.0), v3(0.13, 0.012, 0.13), Skin.plain(0x040404))
-        // On its side, head toward the hammer.
-        let lies = Frame { at: still.out(v3(s * 2.35 + c * 0.3, 0.15, c * 2.35 - s * 0.3)), side: still.up, up: still.turn(v3(c, 0.0, -s)), ahead: still.turn(v3(s, 0.0, c)) }
-        m.turned(lies, [(-0.16, 0.0), (-0.16, 0.19), (0.0, 0.20), (0.0, 0.09)], 6, iron)
-        m.turned(lies, [(0.0, 0.085), (0.42, 0.085), (0.45, 0.065), (0.45, 0.0)], 14, iron)
-        return
-    }
-    let rattle = (0.004 + loose * 0.03) * (k.jar + k.up * 0.6)
-    let found = if loose >= 0.5 { k.found } else { 0.0 }
-    let lit = Skin { glow: iron.glow.add(v3(1.3, 0.85, 0.28).scale(if reached { 0.55 + std.f32.sin(clock * 6.0) * 0.2 } else { 0.0 })).add(v3(0.35, 1.9, 1.6).scale(found)), ..iron }
-    let head = loose * 0.32
-    let (ts, tc) = std.f32.sin_cos(loose * 18.0 + i.to_f32())
-    let b = Frame { at: foot.add(v3(std.f32.sin(clock * 57.0 + i.to_f32()) * rattle, 0.06, std.f32.sin(clock * 49.0 + i.to_f32()) * rattle)), side: f.side.scale(tc).sub(f.ahead.scale(ts)), up: f.up, ahead: f.ahead.scale(tc).add(f.side.scale(ts)) }
-    m.turned(b, [(0.0, 0.10), (head + 0.02, 0.10)], 14, iron)
-    // A washer, a nut as wide as a hand is long, and a bar through its head, so that its turning shows.
-    m.turned(b, [(head, 0.0), (head, 0.255), (head + 0.030, 0.255), (head + 0.035, 0.225)], 20, iron)
-    m.turned(b, [(head + 0.030, 0.215), (head + 0.170, 0.215), (head + 0.200, 0.180), (head + 0.200, 0.0)], 6, lit)
-    let mid = b.out(v3(0.0, head + 0.12, 0.0))
-    m.bar(mid.sub(b.ahead.scale(0.36)), mid.add(b.ahead.scale(0.36)), 0.042, lit)
 }
 
 /// The mud thrown up by its blow, running out as a wall as high as the ring catches. While the weight climbs,

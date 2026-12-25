@@ -39,6 +39,12 @@ fn Mesh.stud(mut m: Mesh, at: math.Vec3, half: math.Vec3, r: f32, skin: Skin) { 
 
 fn Mesh.rivet(mut m: Mesh, f: Frame, x: f32, y: f32, z: f32, r: f32, skin: Skin) { m.turned(f.outward(v3(x, y, z)), [(0.0, r), (r * 0.5, r * 0.8), (r * 0.6, 0.0)], 6, skin) }
 
+/// An I-beam from `a` to `b` whose flanges face along `up`.
+fn Mesh.beam(mut m: Mesh, a: math.Vec3, b: math.Vec3, up: math.Vec3, wide: f32, deep: f32, skin: Skin) {
+    let long = b.sub(a).length() * 0.5
+    m.girder(girder_at(a, b, up, long), long, wide, deep, skin)
+}
+
 /// Everything of it that never moves.
 fn pump_shell() -> Mesh {
     let m = Mesh.new()
@@ -90,8 +96,8 @@ fn pump_shell() -> Mesh {
         m.slung(f.out(v3(s * 6.6, 4.6, 0.25)), f.out(v3(s * 11.6, 4.9, 0.25)), 0.7, 0.065, Skin { color: rgb(0x0c0e0f), glow: math.Vec3.ZERO, stuff: WET })
         // Rakers that hold its face up against the sea.
         for x in [9.1f32, 12.2] {
-            m.girder(f.out(v3(s * x, -0.3, 0.30)), f.out(v3(s * x, WALL + 0.2, 0.30)), f.ahead, 0.44, 0.52, plate)
-            m.girder(f.out(v3(s * x, -0.3, 2.3)), f.out(v3(s * x, 4.4, 0.45)), f.ahead, 0.34, 0.40, scale)
+            m.beam(f.out(v3(s * x, -0.3, 0.30)), f.out(v3(s * x, WALL + 0.2, 0.30)), f.ahead, 0.44, 0.52, plate)
+            m.beam(f.out(v3(s * x, -0.3, 2.3)), f.out(v3(s * x, 4.4, 0.45)), f.ahead, 0.34, 0.40, scale)
         }
         // A bronze dome at each end.
         m.turned(Frame { at: f.out(v3(s * 11.0, WALL, -1.9)), ..f }, [(0.0, 1.40), (0.14, 1.40), (0.15, 1.24), (0.85, 1.20), (1.35, 0.98), (1.65, 0.60), (1.78, 0.22), (2.0, 0.20), (2.0, 0.0)], 36, bronze)
@@ -135,7 +141,7 @@ fn Mesh.pump_plating(mut m: Mesh, f: Frame, plate: Skin, scale: Skin) {
         }
         let pale = Skin { glow: rgb(0xf0e6cc).scale(0.05), ..steel(0xe8e0cc, 0.80) }
         m.slab(Frame { at: f.out(v3(s * 5.0, rules.LANE_TOP.to_f32(), 0.075)), ..f }, v3(3.4, 0.055, 0.030), pale)
-        m.girder(f.out(v3(s * 0.1, WALL + 0.05, 0.10)), f.out(v3(s * 13.0, WALL + 0.05, 0.10)), f.ahead, 0.36, 0.46, plate)
+        m.beam(f.out(v3(s * 0.1, WALL + 0.05, 0.10)), f.out(v3(s * 13.0, WALL + 0.05, 0.10)), f.ahead, 0.36, 0.46, plate)
         m.slab(Frame { at: f.out(v3(s * 7.6, 0.05, 0.16)), ..f }, v3(5.6, 0.16, 0.20), scale)
     }
 }
@@ -152,7 +158,7 @@ fn Mesh.pump_drum(mut m: Mesh, f: Frame, plate: Skin, scale: Skin) {
             m.turned(Frame { at: drum.out(v3(s * 1.25, y, c * 1.25)), side: drum.up, up: drum.turn(v3(s, 0.0, c)), ahead: drum.turn(v3(-c, 0.0, s)) }, [(0.0, 0.055), (0.03, 0.045), (0.035, 0.0)], 6, scale)
         }
     }
-    for s in [-1.0f32, 1.0] { for x in [2.0f32, 7.6] { m.girder(f.out(v3(s * x, WALL, -1.2)), f.out(v3(s * x, WALL, -3.4)), f.up, 0.5, 0.5, scale) } }
+    for s in [-1.0f32, 1.0] { for x in [2.0f32, 7.6] { m.beam(f.out(v3(s * x, WALL, -1.2)), f.out(v3(s * x, WALL, -3.4)), f.up, 0.5, 0.5, scale) } }
 }
 
 /// The seat its works lie in, over the middle mouth.

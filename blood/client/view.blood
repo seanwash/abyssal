@@ -90,6 +90,7 @@ pub struct View {
     screen: u32
     pub flesh: u32
     pub swept: Swept
+    pub hammers: Rigid
     pub globals: Vec<f32>
     /// Rows drawn, as a share of the screen's own. It drops when frames run slow.
     pub quality: f32
@@ -152,6 +153,7 @@ pub fn View.open() -> View needs { Gpu } {
         screen
         flesh: Gpu.mesh(FLESH)
         swept: Swept.open()
+        hammers: Rigid.open(hammer_parts())
         globals: []
         quality: 1.0
     }
@@ -272,6 +274,8 @@ pub fn View.draw(
     Gpu.use_program(v.flesh_look.cast, v.globals)
     Gpu.draw(v.flesh, 1)
     for c in creatures { c.draw_home() }
+    Gpu.use_program(v.hammers.look.cast, v.globals)
+    v.hammers.draw()
     Gpu.use_program(v.built.cast, v.globals)
     scenery.draw_built(m.camera)
     Gpu.use_program(v.hull.cast, v.globals)
@@ -289,6 +293,8 @@ pub fn View.draw(
     Gpu.use_program(v.flesh_look.seen, v.globals)
     Gpu.draw(v.flesh, 1)
     for c in creatures { c.draw_home() }
+    Gpu.use_program(v.hammers.look.seen, v.globals)
+    v.hammers.draw()
     Gpu.use_program(v.built.seen, v.globals)
     scenery.draw_built(m.camera)
     Gpu.use_program(v.hull.seen, v.globals)
