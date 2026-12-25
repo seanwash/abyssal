@@ -225,6 +225,11 @@ fn topsmelt_body() -> Mesh { small_fish([(0.500f32, 0.004f32, 0.006f32), (0.470,
 /// Shiner perch: as deep as a coin, dusky gold.
 fn perch_body() -> Mesh { small_fish([(0.500f32, 0.006f32, 0.010f32), (0.465, 0.030, 0.055), (0.400, 0.048, 0.105), (0.260, 0.062, 0.168), (0.060, 0.062, 0.190), (-0.130, 0.044, 0.140), (-0.290, 0.022, 0.060), (-0.385, 0.012, 0.036)], 0x8c8a4a, 0xe0d8a6, 0.120, 0.110) }
 
+/// Northern anchovy: slimmer still, blue-green over silver.
+fn anchovy_body() -> Mesh { small_fish([(0.500f32, 0.008f32, 0.012f32), (0.470, 0.026, 0.034), (0.410, 0.036, 0.052), (0.280, 0.042, 0.064), (0.080, 0.042, 0.066), (-0.120, 0.032, 0.050), (-0.290, 0.018, 0.028), (-0.385, 0.009, 0.018)], 0x3f7f86, 0xeef4f0, 0.085, 0.040) }
+/// Blue rockfish: deep and blunt, slate blue, with a tall fin along its back.
+fn rockfish_body() -> Mesh { small_fish([(0.500f32, 0.012f32, 0.016f32), (0.465, 0.042, 0.062), (0.400, 0.068, 0.110), (0.260, 0.088, 0.165), (0.060, 0.086, 0.180), (-0.130, 0.060, 0.132), (-0.290, 0.030, 0.062), (-0.385, 0.018, 0.044)], 0x3d5468, 0x9fb0bc, 0.110, 0.150) }
+
 /// A rock crab, its shell one across: broad and scalloped, with heavy black-tipped claws folded before it.
 fn crab_body() -> Mesh {
     let m = Mesh.new()
