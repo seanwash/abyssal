@@ -225,6 +225,18 @@ test "a medic revives in half the time, from further away" {
     }
 }
 
+test "holding the key revives a buddy sinking through open water, from beside or above them" {
+    let reef = Reef.cannery_row()
+    for to in [P3 { x: 1.7, y: 0.0, z: 0.0 }, P3 { x: 0.0, y: 0.0, z: -1.7 }, P3 { x: 1.0, y: 1.2, z: 0.0 }, P3 { x: 0.0, y: 1.7, z: 0.0 }] {
+        let d = party(reef, .Harpoon, .Sonar)
+        d.divers[0].body.at = d.divers[1].body.at.plus(to)
+        d.divers[1].air = 0.0
+        d.divers[1].down = true
+        for _k in 0..((REVIVE_TIME + 0.2) / DT).to_u64() { d.tick(reef, [Stroke { act: true }, Stroke {}]) }
+        assert d.divers[1].swimming()
+    }
+}
+
 test "taking a seat and picking a kit give the server nothing to save" {
     let reef = Reef.cannery_row()
     let d = Dive.new(reef, Log.new())

@@ -36,6 +36,9 @@ pub const HAMMER_PATCH: f64 = 7.0
 const KIRBY_LINE: Uv = Uv { u: 160.0, v: 2.0 }
 const SEAL_LINE: Uv = Uv { u: -46.0, v: 58.0 }
 
+/// Harbor seals at Seal Bend keep north of this, clear of the south flat.
+const SEALS_END: f64 = 54.0
+
 fn slough_place() -> Place {
     Place {
         zone: .ElkhornSlough, name: "Elkhorn Slough", plate: "PLATE II · ELKHORN SLOUGH"
@@ -60,6 +63,12 @@ fn slough_place() -> Place {
         ]
         patrol: []
         hammers: [Footing { at: HAMMER, leaves: [.HammerPlate, .RidgeCore] }]
+        // One by the channel's second bend and two at Seal Bend. None near the flats, where the bat ray is.
+        seals: [
+            Haunt { bank: uv(131.0, 18.2), waters: [(uv(134.0, 10.0), -2.6), (uv(120.0, 7.0), -3.4), (uv(107.0, -2.0), -2.8), (uv(122.0, 6.0), -1.8)] },
+            Haunt { bank: uv(-50.0, 74.0), waters: [(uv(-46.0, 66.0), -1.8), (uv(-36.0, 58.0), -2.6), (uv(-52.0, 57.0), -3.0), (uv(-62.0, 65.0), -1.8)], south: SEALS_END },
+            Haunt { bank: uv(-54.5, 74.0), waters: [(uv(-56.0, 67.0), -1.6), (uv(-68.0, 61.0), -2.6), (uv(-48.0, 60.0), -2.2)], south: SEALS_END },
+        ]
         tidal: true
     }
 }
@@ -80,7 +89,7 @@ fn slough_bed(p: Uv) -> f64 {
     h + (1.6 - h) * wall * smooth(TUNNEL_HALF + 0.4, TUNNEL_HALF + 0.9, off) * smooth(WALL_HALF, WALL_HALF - 6.0, off)
 }
 
-fn slough_animals(reef: Reef) -> Vec<Beast> { [batray(reef.floor_at(PITS[3].at))] }
+fn slough_animals(reef: Reef) -> Vec<Beast> { [batray(reef.floor_at(PITS[3].at)), otter(RAFT.at_height(0.0))] }
 
 fn slough_reef() -> Reef {
     let mounds: Vec<Mound> = [mound(shape(50.0, 0.0, 400.0, 400.0), 0.0, .Mud)]

@@ -4,7 +4,7 @@
 namespace client
 
 /// Pages remember these by number, so add new ones at the end.
-@derive(Copy, Eq, std.EnumTag) pub enum Lesson { Swim, Sink, Breathe, Log, Sing, Pin, Wear, Mute }
+@derive(Copy, Eq, std.EnumTag) pub enum Lesson { Swim, Sink, Breathe, Log, Sing, Pin, Wear, Mute, Opening }
 
 /// Seconds a key is held before its use is learned.
 const TRIED: f32 = 0.4

@@ -15,7 +15,7 @@ fn rock_size(b: rules.Boulder) -> math.Vec3 {
 
 @derive(Copy) struct Chunk { mesh: u32, at: math.Vec3, r: f32 = 16.0 }
 
-pub struct Scenery { floor: Vec<Chunk>, rocks: [u32; 4], growth: Growth, meadow: Meadow, built: Built, data: Vec<f32> }
+pub struct Scenery { floor: Vec<Chunk>, rocks: [u32; 4], growth: Growth, meadow: Meadow, built: Built, wild: Wildlife, data: Vec<f32> }
 
 fn build_chunk(g: rules.Ground, ci: u64, cj: u64) -> Chunk needs { Gpu } {
     let m = Mesh.new()
@@ -118,7 +118,7 @@ pub fn Scenery.build(reef: rules.Reef) -> Scenery needs { Gpu } {
     for h in reef.zone.place().hammers { floor.push(silt_ridges(g, h.at)) }
     // Last, so the card can skip what the floor hides.
     if g.makeup.any({ k => k.mud > 0.5 }) { floor.push(build_under(reef.bounds)) }
-    Scenery { floor, rocks: [build_rock(ROCK_SEEDS[0]), build_rock(ROCK_SEEDS[1]), build_rock(ROCK_SEEDS[2]), build_rock(ROCK_SEEDS[3])], growth: Growth.plant(reef), meadow: Meadow.plant(reef), built: Built.raise(reef), data: [] }
+    Scenery { floor, rocks: [build_rock(ROCK_SEEDS[0]), build_rock(ROCK_SEEDS[1]), build_rock(ROCK_SEEDS[2]), build_rock(ROCK_SEEDS[3])], growth: Growth.plant(reef), meadow: Meadow.plant(reef), built: Built.raise(reef), wild: Wildlife.settle(reef), data: [] }
 }
 
 pub fn Scenery.draw_floor(s: Scenery, cam: Camera) needs { Gpu } {

@@ -5,8 +5,8 @@ namespace client
 const LINKS: u64 = 11
 const LINK: f32 = 0.165
 /// How wide and tall it is at each link, nose to tail.
-const WIDE: [f32; 11] = [0.12, 0.235, 0.275, 0.265, 0.235, 0.20, 0.165, 0.13, 0.095, 0.06, 0.045]
-const TALL: [f32; 11] = [0.10, 0.185, 0.235, 0.245, 0.23, 0.205, 0.175, 0.145, 0.115, 0.085, 0.08]
+const WIDE: [f32; 11] = [0.075, 0.180, 0.235, 0.245, 0.220, 0.190, 0.158, 0.122, 0.086, 0.054, 0.038]
+const TALL: [f32; 11] = [0.055, 0.130, 0.195, 0.230, 0.228, 0.207, 0.178, 0.146, 0.112, 0.080, 0.068]
 
 pub struct Fish {
     links: Vec<math.Vec3>
@@ -32,7 +32,7 @@ fn lay_eggs(home: math.Vec3) -> u32 needs { Gpu } {
             color: rgb(0xb8a78c).lerp(rgb(0xd9b7a0), warm), glow: v3(0.10, 0.085, 0.06)
         })
     }
-    let mesh = Gpu.mesh([3u8, 3, 3, 3, 1])
+    let mesh = Gpu.mesh(FLESH)
     Gpu.fill(mesh, m.verts, m.index)
     mesh
 }
@@ -77,53 +77,88 @@ pub fn Fish.step(mut f: Fish, l: rules.Beast, doing: rules.Lingcod, at: math.Vec
 }
 
 pub fn Mesh.fish(mut m: Mesh, f: Fish, health: Health) {
-    let glow = health.glow(f.flare)
-    let hide = Skin { color: rgb(0x7a7148), glow, mottle: 1.0 }
-    let fin = Skin { color: rgb(0x5d5433), glow: glow.scale(0.7), mottle: 0.6 }
+    let signs = health.signs(f.flare)
+    let hide = Skin { color: rgb(0x6e6244), glow: signs.scale(0.50), stuff: LINGCOD, ill: health.ill() }
+    let paddle = Skin { color: rgb(0x5f5236), glow: signs.scale(0.42), mottle: 0.8, ..hide }
+    let sail = Skin { mottle: 1.0, ..paddle }
     let ribs: Vec<Rib> = []
     // Its gills flare with each note it sings.
     let gills: [f32; 11] = [0.0, 0.18, 0.42, 0.22, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     for i in 0..LINKS { ribs.push(rib(f.links[i], WIDE[i] * (1.0 + gills[i] * health.singing), TALL[i] * (1.0 + gills[i] * health.singing * 0.4))) }
     m.tube(ribs, math.Vec3.Y, hide)
 
-    // A frame at each part of the spine to hang fins on.
     let head = along(f.links[3], f.links[0])
-    let mouth = head.up.scale(-0.075).add(f.links[2])
-    let (s, c) = std.f32.sin_cos(f.jaw)
-    let drop = head.ahead.scale(c).sub(head.up.scale(s))
-    m.tube([
-        rib(mouth, 0.20, 0.06), rib(mouth.add(drop.scale(0.16)), 0.205, 0.075), rib(mouth.add(drop.scale(0.32)), 0.155, 0.06),
-        rib(mouth.add(drop.scale(0.42)), 0.06, 0.03),
-    ], head.up, hide)
-    // The gape, lit from inside when it opens.
-    if f.jaw > 0.12 {
-        m.lump(Frame { at: mouth, ..head }, v3(0.0, 0.03, 0.17), v3(0.15, 0.05, 0.16), Skin { color: rgb(0x7a2a30), glow: v3(0.5, 0.10, 0.06).scale(f.jaw) })
+    m.fish_jaws(f, head, hide)
+    // High eyes, each with a ragged flap of skin over it.
+    let brow = Frame { at: f.links[1], ..head }
+    let iris = Skin { color: rgb(0xa88a3c), glow: v3(0.30, 0.20, 0.05).lerp(v3(0.34, 0.16, 0.60), health.sick).scale(0.55), stuff: WET }
+    for side in [-1.0f32, 1.0] {
+        m.lump(brow, v3(side * 0.118, 0.090, -0.012), v3(0.046, 0.046, 0.058), hide)
+        m.lump(brow, v3(side * 0.143, 0.098, -0.008), v3(0.026, 0.032, 0.036), iris)
+        m.lump(brow, v3(side * 0.160, 0.101, -0.006), v3(0.013, 0.019, 0.023), Skin { color: rgb(0x040303), glow: math.Vec3.ZERO, stuff: WET })
+        for k in 0..3 {
+            let lean = (k.to_f32() - 1.0) * 0.022
+            m.tube([rib(brow.out(v3(side * 0.112, 0.125, -0.035)), 0.010, 0.007), rib(brow.out(v3(side * 0.122, 0.158, -0.055 + lean)), 0.008, 0.004), rib(brow.out(v3(side * (0.126 + lean.abs() * 0.4), 0.186 - lean.abs(), -0.072 + lean * 2.2)), 0.002, 0.002)], head.ahead, paddle)
+        }
     }
-    let eye = Skin { color: rgb(0xe8d070), glow: v3(0.85, 0.62, 0.16).lerp(v3(0.75, 0.38, 1.0), health.sick).scale(1.3) }
-    for side in [-1.0f32, 1.0] { m.lump(Frame { at: f.links[1], ..head }, v3(side * 0.165, 0.115, 0.0), v3(0.042, 0.042, 0.05), eye) }
 
-    // One long fin down the back, notched in the middle, tall over the shoulders.
-    let sail: Vec<Rib> = []
-    for i in 2..LINKS - 1 {
-        let notch: f32 = if i == 6 { 0.45 } else { 1.0 }
-        sail.push(rib(f.links[i].add(v3(0.0, TALL[i] + 0.035, 0.0)), 0.010, (0.115 - 0.005 * i.to_f32()) * notch))
+    // One long fin down the back: spines first, a deep notch, and a soft fin behind it, with another under that.
+    let crest: Vec<(math.Vec3, math.Vec3)> = []
+    let under: Vec<(math.Vec3, math.Vec3)> = []
+    for (i, tall) in [(2u64, 0.02f32), (3, 0.125), (4, 0.150), (5, 0.125), (6, 0.050), (7, 0.135), (8, 0.110), (9, 0.030)] {
+        let back = f.links[i].sub(f.links[i - 1]).normalize_or_zero()
+        let ridge = f.links[i].add(v3(0.0, TALL[i] * 0.90, 0.0))
+        crest.push((ridge, ridge.add(v3(0.0, tall + 0.02, 0.0)).add(back.scale(tall * 0.55))))
+        if i > 5 {
+            let keel = f.links[i].sub(v3(0.0, TALL[i] * 0.88, 0.0))
+            under.push((keel, keel.sub(v3(0.0, tall * 0.62 + 0.01, 0.0)).add(back.scale(tall * 0.55))))
+        }
     }
-    m.tube(sail, math.Vec3.Y, fin)
-    let tail = along(f.links[LINKS - 2], f.links[LINKS - 3])
+    m.fin(crest, 0.012, sail)
+    m.fin(under, 0.010, sail)
+    let tail = along(f.links[LINKS - 1], f.links[LINKS - 2])
     let end = f.links[LINKS - 1]
-    m.tube([
-        rib(end, 0.02, 0.08), rib(end.sub(tail.ahead.scale(0.13)), 0.012, 0.15), rib(end.sub(tail.ahead.scale(0.27)), 0.006, 0.19),
-    ], math.Vec3.Y, fin)
-    // Broad breast fins, sculling.
+    let fan: Vec<(math.Vec3, math.Vec3)> = []
+    for (z, tall) in [(-0.03f32, 0.055f32), (0.07, 0.085), (0.17, 0.135), (0.25, 0.165), (0.275, 0.160)] { fan.push((end.sub(tail.ahead.scale(z)).add(v3(0.0, tall, 0.0)), end.sub(tail.ahead.scale(z)).sub(v3(0.0, tall, 0.0)))) }
+    m.fin(fan, 0.012, paddle)
+    // Broad breast fins, sculling, and small ones set close under its chest.
     let chest = along(f.links[4], f.links[2])
+    let root = Frame { at: f.links[3], ..chest }
     for side in [-1.0f32, 1.0] {
         let beat = std.f32.sin(f.stroke * 0.7 + side) * 0.10 + health.singing * 0.16
-        let root = Frame { at: f.links[3], ..chest }
-        m.tube([
-            rib(root.out(v3(side * 0.20, -0.09, 0.05)), 0.07, 0.02), rib(root.out(v3(side * 0.34, -0.13 + beat * 0.5, -0.03)), 0.13, 0.014),
-            rib(root.out(v3(side * 0.47, -0.15 + beat, -0.12)), 0.11, 0.008), rib(root.out(v3(side * 0.53, -0.15 + beat * 1.2, -0.17)), 0.03, 0.006),
-        ], chest.up, fin)
+        m.fin([
+            (root.out(v3(side * 0.205, -0.050, 0.05)), root.out(v3(side * 0.190, -0.130, -0.03))), (root.out(v3(side * 0.330, -0.080 + beat * 0.4, 0.045)), root.out(v3(side * 0.255, -0.180 + beat * 0.4, -0.145))),
+            (root.out(v3(side * 0.450, -0.110 + beat * 0.9, -0.045)), root.out(v3(side * 0.330, -0.190 + beat * 0.9, -0.245))), (root.out(v3(side * 0.500, -0.130 + beat * 1.2, -0.150)), root.out(v3(side * 0.415, -0.170 + beat * 1.2, -0.255))),
+        ], 0.013, paddle)
+        m.fin([
+            (root.out(v3(side * 0.080, -0.205, 0.00)), root.out(v3(side * 0.070, -0.205, -0.08))), (root.out(v3(side * 0.130, -0.265, -0.05)), root.out(v3(side * 0.095, -0.265, -0.15))), (root.out(v3(side * 0.150, -0.290, -0.13)), root.out(v3(side * 0.125, -0.290, -0.18))),
+        ], 0.010, paddle)
     }
+}
+
+/// A long underslung jaw, hinged well behind its eyes and closing outside the upper one. It opens on a dark
+/// wet mouth with canines round it, lit as it strikes.
+fn Mesh.fish_jaws(mut m: Mesh, f: Fish, head: Frame, hide: Skin) {
+    let mouth = head.up.scale(-0.070).add(f.links[2])
+    let (s, c) = std.f32.sin_cos(f.jaw)
+    let drop = head.ahead.scale(c).sub(head.up.scale(s))
+    let jaw = Frame { at: mouth, ahead: drop, side: head.side, up: head.up.scale(c).add(head.ahead.scale(s)) }
+    m.tube([
+        rib(mouth.sub(drop.scale(0.02)), 0.185, 0.060), rib(mouth.add(drop.scale(0.14)), 0.180, 0.066), rib(mouth.add(drop.scale(0.27)), 0.130, 0.052),
+        rib(mouth.add(drop.scale(0.36)), 0.082, 0.038), rib(mouth.add(drop.scale(0.405)), 0.026, 0.018),
+    ], head.up, hide)
+    if f.jaw <= 0.12 { return }
+    m.lump(jaw, v3(0.0, 0.045, 0.18), v3(0.120, 0.030, 0.150), Skin { color: rgb(0x4a1c1e), glow: v3(0.42, 0.09, 0.05).scale(f.jaw), stuff: WET })
+    let bone = Skin { color: rgb(0xd8cfb4), glow: v3(0.10, 0.09, 0.07), stuff: WET }
+    let gum = Frame { at: f.links[1], ..head }
+    for side in [-1.0f32, 1.0] { for i in 0..5 {
+        let k = i.to_f32() / 4.0
+        let long = 0.040 + 0.018 * (i % 2).to_f32()
+        let low = jaw.out(v3(side * (0.040 + 0.115 * (1.0 - k * k)), 0.045, 0.13 + k * 0.22))
+        m.tube([rib(low, 0.0085, 0.0085), rib(low.add(jaw.up.scale(long)), 0.001, 0.001)], jaw.ahead, bone)
+        let high = gum.out(v3(side * (0.036 + 0.100 * (1.0 - k * k)), -0.060 - 0.030 * (1.0 - k), -0.04 + k * 0.18))
+        m.tube([rib(high, 0.0085, 0.0085), rib(high.sub(head.up.scale(long)), 0.001, 0.001)], head.ahead, bone)
+    } }
 }
 
 /// A level frame at `from`, looking toward `to`.

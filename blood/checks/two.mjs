@@ -10,8 +10,8 @@ const WEB = process.env.WEB ?? new URL("../web/", import.meta.url).pathname;
 const PORT = process.env.PORT ?? 8199;
 const LAG = Number(process.env.LAG ?? 60);
 const JIT = Number(process.env.JIT ?? 20);
-/** Least time between two messages, so a check that looks at `last` every 2 ms sees each one. */
-const APART = 4;
+/** The bit of what a page has learned that says it has seen the opening, so a check starts in its dive. */
+const SEEN_OPENING = 256;
 
 const source = (path) =>
   readFileSync(new URL(`../${path}`, import.meta.url), "utf-8");
@@ -80,15 +80,18 @@ const word = () => Math.random().toString(36).slice(2, 12);
 /**
  * One way along the line. Whatever goes in comes out later and in the same order, as on a real
  * connection. A timer for each message would not do: two can fire in the wrong order, and the server
- * drops a diver whose steps arrive that way.
+ * drops a diver whose steps arrive that way. On a busy machine a timer fires late, and then everything
+ * due by now goes at once, or the line would fall further and further behind.
  */
 export const lane = (lag = LAG, spread = JIT) => {
   const queue = [];
   const run = () => {
-    queue[0].arrive();
-    queue.shift();
+    do {
+      queue[0].arrive();
+      queue.shift();
+    } while (queue.length > 0 && queue[0].due <= performance.now());
     if (queue.length > 0) {
-      setTimeout(run, Math.max(APART, queue[0].due - performance.now()));
+      setTimeout(run, queue[0].due - performance.now());
     }
   };
   return (arrive) => {
@@ -108,6 +111,8 @@ export const diver = async (
   page = `page-${word()}`
 ) => {
   const d = {
+    /** Every message heard. A check that counts events takes them from here, as `last` can skip some. */
+    all: [],
     arrivedAt: 0,
     bytes: 0,
     calls: 0,
@@ -148,6 +153,7 @@ export const diver = async (
     d.msgs += 1;
     d.bytes += data.byteLength;
     d.last = new DataView(data);
+    d.all.push(d.last);
     new Uint8Array(w.memory.buffer, scratch, data.byteLength).set(
       new Uint8Array(data)
     );
@@ -218,6 +224,7 @@ export const diver = async (
       return sounds - 1;
     },
     ear_play: (sound, _gain, rate) => play(sound, rate),
+    ear_single: (sound, gain, rate) => gain && play(sound, rate),
     ear_play_from: (sound) => play(sound, 1),
     // The shaders' globals hold what is drawn: row 10 is this diver, 11 the buddy and 20 the lingcod.
     gpu_use: (_pass, p, n) => {
@@ -258,7 +265,9 @@ export const diver = async (
     ...put(Buffer.from(`?quality=1&party=${party}`)),
     ...put(readFileSync(`${WEB}/plate.ttf`)),
     ...put(readFileSync(`${WEB}/plate-italic.ttf`)),
-    7
+    7,
+    0,
+    SEEN_OPENING
   );
   // A number is better than a wrong name, so without a name for every sound they all go by number.
   if (sounds === SOUNDS.length) {

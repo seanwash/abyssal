@@ -7,6 +7,8 @@ pub extern service Speaker {
     fn load(samples: [f32], round: bool) -> u32 = "ear_load";
     /// `rate` 2 plays it an octave up. `pan` is -1 for the left ear to 1 for the right.
     fn play(sound: u32, gain: f32, rate: f32, pan: f32) -> () = "ear_play";
+    /// Replaces the previous one-shot on a separate channel, or fades it out at zero gain.
+    fn single(sound: u32, gain: f32, rate: f32) -> () = "ear_single";
     /// Starts it `from` seconds in.
     fn play_from(sound: u32, gain: f32, pan: f32, from: f32) -> () = "ear_play_from";
     /// Sounds it round and round until `let_go`. Only one sounds at a time.
@@ -31,6 +33,8 @@ pub struct Voices {
     pub bite: u32
     pub breath_in: u32
     pub breath_out: u32
+    pub shallow: u32
+    pub catch_air: u32
     pub down: u32
     pub revived: u32
     /// A hand sweeping through the water, a find springing to it, and a fine one rising.
@@ -149,6 +153,15 @@ pub fn Voices.open() -> Voices needs { Speaker } {
     bite.hiss(0.0, 0.16, 0.01, 0.30, 0.9, 0.6)
     let breath_in = Tape.new(1.1)
     breath_in.hiss(0.0, 1.05, 0.10, 0.45, 0.30, 1.3)
+    // The regulator's draw and release, without the pitched bubbles. A catch in the
+    // draw marks each threshold, then the breaths come smoothly again.
+    let shallow = Tape.new(1.45)
+    shallow.hiss(0.0, 0.55, 0.10, 0.45, 0.26, 1.3)
+    shallow.hiss(0.63, 0.80, 0.006, 0.05, 0.78, 0.8)
+    let catch_air = Tape.new(1.45)
+    catch_air.hiss(0.0, 0.18, 0.06, 0.32, 0.38, 0.9)
+    catch_air.hiss(0.22, 0.40, 0.10, 0.45, 0.32, 1.3)
+    catch_air.hiss(0.69, 0.74, 0.006, 0.05, 0.78, 0.8)
     let breath_out = Tape.new(1.7)
     breath_out.hiss(0.0, 1.5, 0.006, 0.05, 0.9, 0.8)
     for i in 0..46 {
@@ -210,6 +223,8 @@ pub fn Voices.open() -> Voices needs { Speaker } {
         bite: Speaker.load(bite.s, false)
         breath_in: Speaker.load(breath_in.s, false)
         breath_out: Speaker.load(breath_out.s, false)
+        shallow: Speaker.load(shallow.s, false)
+        catch_air: Speaker.load(catch_air.s, false)
         down: Speaker.load(down.s, false)
         revived: Speaker.load(chord([12.0, 19.0], 0.14, 0.8, 0.18), false)
         sweep: Speaker.load(sweep.s, false)

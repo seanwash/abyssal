@@ -1,0 +1,351 @@
+/// The sea otter's body, for mother and pup alike: a long soft barrel that floats on its back, a pale blunt
+/// head lifted off the water, short forepaws folded on the chest, and broad hind flippers standing up out of
+/// the water. To swim she rolls over. Her paws shake, and the pup slides off her. What is round them, and
+/// where the pup is, is in cove.blood.
+namespace client
+
+/// How big she and her pup are drawn, a little over life size so that their faces read from this camera.
+const GROWN: f32 = 1.42
+const YOUNG: f32 = 0.76
+/// The number `HIDES` knows fur by.
+pub const OTTER_FUR: f32 = 6.0
+
+/// Fur is drawn as this many skins, one over another, each with fewer hairs in it than the last.
+const COATS: u32 = 4
+/// How far up the hair a skin is, as a share of what `Skin.stuff` holds over `OTTER_FUR`.
+const TIPS: f32 = 0.4
+
+/// How long hair stands from the skin, for fur as dry as `dry`.
+fn long_hair(dry: f32) -> f32 { mix(0.022, 0.062, dry) }
+
+/// Wet fur: hairs clumped into points that lie back along the body, dark at the root and pale at the tip.
+/// `up` is how far up the hair this skin is, 0 to 1, and `how` how dry and fluffy it is.
+pub const PELT: str = r#"
+void sicken(vec3 q, float core, float ill, inout Matter m);
+void pelt(vec3 q, float dots, float how, float up, float ill, vec3 n, inout Matter m) {
+  float long_ = mix(0.022, 0.062, how), r = length(q.xy);
+  // Back down the hair to its root: out from the skin, and swept toward the tail.
+  vec3 root = vec3(q.xy * max(r - up * long_, 0.0) / max(r, 1e-4), q.z + up * long_ * 1.3);
+  vec3 bend = vec3(noise(root * 5.0 + 3.0), noise(root * 5.0 + 17.0), 0.5) - 0.5;
+  // A pup's is finer, for its size.
+  vec3 w = (root + bend * 0.05) * mix(0.9, 1.6, how);
+  float point = noise(w * vec3(27.0, 27.0, 11.0)), hair = noise(w * vec3(64.0, 64.0, 19.0) + 40.0), broad = noise(root * 3.2 + 8.0);
+  float tall = smoothstep(0.20, 0.80, point * 0.62 + hair * 0.38);
+  if (up > 0.01 && tall < up) discard;
+  vec3 deep = m.paint * vec3(0.34, 0.30, 0.28), tip = m.paint * mix(1.15, 1.45, how) + vec3(0.030, 0.024, 0.015) * (1.0 + how);
+  m.paint = mix(deep, tip, clamp(up * 0.85 + tall * 0.25, 0.0, 1.0)) * mix(0.78, 1.18, broad);
+  m.high = (point * 0.010 + hair * 0.004) * (1.0 - up * 0.5);
+  m.gloss = mix(0.42, 0.08, how); m.sheen = mix(0.13, 0.03, how) * up; m.rim = 0.5 + 0.5 * how;
+  // It is her skin that is sick, and her fur half hides it.
+  sicken(q * vec3(6.5, 6.5, 4.2), 0.66, ill, m);
+  m.lit *= 0.42 - 0.14 * up;
+}
+"#
+
+/// How an otter lies and what it does, all of it easing.
+@derive(Copy) pub struct Lie {
+    pub size: f32
+    /// 0 for the mother's coat, 1 for the pup's pale fluff.
+    pub fluff: f32
+    /// How far it curls up, its head and feet out of the water.
+    pub curl: f32 = 0.4
+    /// Which way its face turns: 0 looks straight up off its chest, below that toward its feet, above toward where its head points.
+    pub gaze: f32 = 0.0
+    pub turn: f32 = 0.0
+    /// How wide its mouth is, and its eyes, 0 to 1.
+    pub mouth: f32 = 0.0
+    pub eyes: f32 = 0.8
+    /// How hard its paws shake, how far they reach out from its chest, and how closely they hold what lies there.
+    pub shake: f32 = 0.0
+    pub reach: f32 = 0.0
+    pub clasp: f32 = 0.0
+    /// How far round its paddling is, and how hard it paddles.
+    pub beat: f32 = 0.0
+    pub paddles: f32 = 0.2
+    pub clock: f32 = 0.0
+}
+
+const SPINE: [(f32, f32, f32); 9] = [
+    (-0.62, 0.030, 0.028), (-0.57, 0.115, 0.095), (-0.42, 0.178, 0.142), (-0.20, 0.205, 0.165), (0.04, 0.200, 0.163), (0.22, 0.180, 0.150),
+    (0.35, 0.146, 0.130), (0.45, 0.112, 0.105), (0.54, 0.080, 0.080),
+]
+
+/// How far its curl lifts the middle of its body `z` of the way along, from its feet below 0 to its head above.
+fn Lie.bow(l: Lie, z: f32) -> f32 { l.curl * 0.42 * z * z }
+fn Lie.at(l: Lie, f: Frame, x: f32, y: f32, z: f32) -> math.Vec3 { f.out(v3(x, y, z).scale(l.size)) }
+/// Heads are drawn a little big, for the sake of their faces, and a pup's is big for its body anyway.
+fn Lie.big(l: Lie) -> f32 { l.size * (1.18 + 0.16 * l.fluff) }
+fn Lie.on(l: Lie, x: f32, y: f32, z: f32) -> math.Vec3 { v3(x, y, z).scale(l.big()) }
+
+/// Draws a tube of fur, `long` how much longer its hair is than on the body, one skin over another.
+fn Mesh.furred(mut m: Mesh, ribs: [Rib], up: math.Vec3, skin: Skin, long: f32) {
+    for k in 0..=COATS {
+        let high = k.to_f32() / COATS.to_f32()
+        let grown: Vec<Rib> = []
+        for r in ribs { grown.push(rib(r.at, r.wide + high * long, r.tall + high * long)) }
+        m.tube(grown, up, Skin { stuff: OTTER_FUR + high * TIPS, ..skin })
+    }
+}
+/// The same for a lump, whose hair is shortest in front, where a face is.
+fn Mesh.tuft(mut m: Mesh, f: Frame, at: math.Vec3, size: math.Vec3, skin: Skin, long: f32) {
+    for k in 0..=COATS {
+        let high = k.to_f32() / COATS.to_f32()
+        m.lump(f, at.sub(v3(0.0, 0.0, long * high * 0.45)), size.add(v3(long, long, long * 0.55).scale(high)), Skin { stuff: OTTER_FUR + high * TIPS, ..skin })
+    }
+}
+
+/// Draws an otter in `f`, whose `ahead` is toward its head and `up` the way its belly faces. `ache` is the light in its paws.
+pub fn Mesh.otter(mut m: Mesh, f: Frame, l: Lie, glow: math.Vec3, ache: math.Vec3, ill: f32) {
+    let s = l.size
+    let coat = rgb(0x70452f).lerp(rgb(0xb8927a), l.fluff)
+    let pale = rgb(0xc4ab98).lerp(rgb(0xdcc3ae), l.fluff)
+    let dry = 0.18 + 0.72 * l.fluff
+    let fur = Skin { color: coat, glow, mottle: dry, stuff: OTTER_FUR, ill }
+    let face = Skin { color: pale, glow, mottle: std.f32.max(dry, 0.45), stuff: OTTER_FUR, ill: ill * 0.5 }
+    let foot = Skin { color: rgb(0x2e1f18), glow: glow.scale(0.4) }
+    let paw = Skin { glow: ache, ..foot }
+    // The pup is shorter in the body, and rounder.
+    let short = 1.0 - 0.20 * l.fluff
+    let round = 1.0 + 0.10 * l.fluff
+    let breath = 1.0 + std.f32.sin(l.clock * mix(1.6, 2.6, l.fluff)) * 0.018
+    let ribs: Vec<Rib> = []
+    for (z, wide, tall) in SPINE { ribs.push(rib(l.at(f, 0.0, l.bow(z * short), z * short), wide * s * round, tall * s * round * breath)) }
+    let hair = long_hair(dry)
+    m.furred(ribs, f.up, fur, hair)
+
+    // Its head, on a neck that lifts it clear of the water.
+    let (sg, cg) = std.f32.sin_cos(l.gaze)
+    let (st, ct) = std.f32.sin_cos(l.turn)
+    let fore = f.up.scale(cg).add(f.ahead.scale(sg))
+    let crown = f.ahead.scale(cg).sub(f.up.scale(sg))
+    let look = fore.scale(ct).add(f.side.scale(st))
+    let side = f.side.scale(ct).sub(fore.scale(st))
+    let big = l.big()
+    let h = Frame { at: l.at(f, 0.0, l.bow(0.62 * short) + 0.055, 0.62 * short), ahead: look, up: crown, side }
+    m.furred([rib(l.at(f, 0.0, l.bow(0.44 * short), 0.42 * short), 0.130 * s * round, 0.118 * s * round), rib(h.at.lerp(l.at(f, 0.0, l.bow(0.44 * short), 0.42 * short), 0.45), 0.108 * big, 0.104 * big), rib(h.at, 0.098 * big, 0.094 * big)], f.up, Skin { color: coat.lerp(pale, 0.42), ..fur }, hair)
+    m.tuft(h, l.on(0.0, 0.018, 0.0), l.on(0.122, 0.112, 0.118), face, hair * mix(0.9, 0.55, l.fluff))
+    // Broad whiskered cheeks round a dark triangle of nose.
+    for x in [-1.0f32, 1.0] { m.tuft(h, l.on(x * 0.040, -0.030, 0.092), l.on(0.052, 0.043, 0.050), Skin { color: pale.scale(1.12), mottle: 0.0, ..face }, hair * 0.25) }
+    // These are a few dots across, so they are drawn with fewer corners.
+    let near = m.near
+    m.near = false
+    // What shows through the fur stands clear of it.
+    let clear = v3(0.0, 0.0, hair * 0.30 * l.fluff)
+    m.lump(h, l.on(0.0, 0.008, 0.134).add(clear), l.on(0.034, 0.024, 0.020), Skin { color: rgb(0x0c0807), glow: math.Vec3.ZERO })
+    let jaw = l.on(0.0, -0.060 - l.mouth * 0.036, 0.070)
+    if l.mouth > 0.03 { m.lump(h, l.on(0.0, -0.058 - l.mouth * 0.012, 0.098), l.on(0.034, 0.010 + l.mouth * 0.028, 0.022), Skin { color: rgb(0x5a1f22), glow: rgb(0x5a1f22).scale(0.12) }) }
+    m.lump(h, jaw, l.on(0.044, 0.024, 0.045), face)
+    for x in [-1.0f32, 1.0] {
+        let open = std.f32.max(l.eyes, 0.10)
+        m.lump(h, l.on(x * 0.060, 0.038, 0.112).add(clear.scale(1.4)), l.on(0.024, 0.025 * open, 0.020), Skin { color: rgb(0x060403), glow: math.Vec3.ZERO })
+        if l.eyes > 0.3 { m.lump(h, l.on(x * 0.060 + 0.006, 0.047, 0.131).add(clear.scale(1.4)), l.on(0.0065, 0.0065, 0.005), Skin { color: rgb(0xf0f4ff), glow: v3(1.0, 1.0, 1.0) }) }
+        m.lump(h, l.on(x * 0.108, 0.034, -0.010), l.on(0.016, 0.026, 0.022), fur)
+        for k in [-1.0f32, 0.0, 1.0] {
+            let from = h.out(l.on(x * 0.062, -0.028 + k * 0.012, 0.118))
+            m.tube([rib(from, 0.0030 * s, 0.0030 * s), rib(h.out(l.on(x * 0.115, -0.045 + k * 0.026, 0.124)), 0.0024 * s, 0.0024 * s), rib(h.out(l.on(x * 0.160, -0.075 + k * 0.034, 0.112)), 0.0010 * s, 0.0010 * s)], h.up, Skin { color: rgb(0xd8ccb4), glow: rgb(0xd8ccb4).scale(0.10) })
+        }
+    }
+    m.near = near
+
+    // Forepaws: folded on its chest, held out, or round what lies there. They shake, she cannot help it.
+    for x in [-1.0f32, 1.0] {
+        let shiver = v3(jerk(l.clock * 26.0 + x), jerk(l.clock * 31.0 + x * 2.0), jerk(l.clock * 22.0)).scale(0.030 * l.shake)
+        let rests = v3(x * 0.060, 0.205, 0.260)
+        let holds = v3(x * 0.175, 0.255, 0.060)
+        let out = v3(x * 0.105, 0.330 + std.f32.sin(l.clock * 2.3 + x) * 0.03, 0.330)
+        let hand = rests.lerp(holds, l.clasp).lerp(out, l.reach).add(shiver)
+        let root = v3(x * 0.125, 0.085 + l.bow(0.33 * short), 0.33 * short)
+        let elbow = root.lerp(hand, 0.5).add(v3(x * 0.055, -0.010, -0.030))
+        m.furred([rib(l.at(f, root.x, root.y, root.z), 0.060 * s, 0.060 * s), rib(l.at(f, elbow.x, elbow.y, elbow.z), 0.046 * s, 0.046 * s), rib(l.at(f, hand.x, hand.y, hand.z), 0.036 * s, 0.034 * s)], f.ahead, fur, hair * 0.6)
+        m.lump(Frame { at: l.at(f, hand.x, hand.y, hand.z), ..f }, v3(0.0, 0.010, 0.004).scale(s), v3(0.036, 0.026, 0.042).scale(s), paw)
+    }
+    // Hind flippers, webbed to the tips, and a flat tail that steers.
+    for x in [-1.0f32, 1.0] {
+        let push = std.f32.sin(l.beat + (if x > 0.0 { 0.0f32 } else { 3.1415927 })) * l.paddles
+        let root = l.at(f, x * 0.085, 0.035 + l.bow(-0.52 * short), -0.52 * short)
+        let out = f.turn(v3(x * 0.34, 0.62 + push * 0.55, -0.62 + push * 0.45)).normalize_or_zero()
+        m.flipper(root, out, f.side.scale(x).add(f.up.scale(0.2)).normalize_or_zero(), 0.30 * s, 0.085 * s, foot)
+    }
+    let sway = std.f32.sin(l.beat * 0.5 + l.clock * 0.9) * (0.05 + 0.10 * l.paddles)
+    m.furred([rib(l.at(f, 0.0, l.bow(-0.55 * short), -0.55 * short), 0.075 * s, 0.050 * s), rib(l.at(f, sway * 0.4, 0.045, -0.74 * short), 0.056 * s, 0.028 * s), rib(l.at(f, sway, 0.020, -0.93 * short), 0.045 * s, 0.018 * s), rib(l.at(f, sway * 1.5, 0.010, -1.03 * short), 0.012 * s, 0.008 * s)], f.up, fur, hair * 0.6)
+}
+
+/// The mother, as she was last drawn.
+@derive(Copy) pub struct Mother {
+    pub body: Frame
+    pub lie: Lie
+    yaw: f32
+    /// How far she has rolled onto her belly to swim, and how well she is, 0 to 1.
+    prone: f32
+    well: f32
+    /// How far she holds her pup, and leans to groom it.
+    clasp: f32
+}
+
+pub fn Mother.new(b: rules.Beast) -> Mother {
+    Mother { body: Frame.new(to_v3(b.body.at), b.body.yaw.to_f32(), 0.0, 0.0), lie: Lie { size: GROWN, fluff: 0.0 }, yaw: b.body.yaw.to_f32(), prone: 0.0, well: if b.calm { 1.0 } else { 0.0 }, clasp: 0.0 }
+}
+
+/// How far a face turns aside so that the camera sees it, for a body that lies as `f` does.
+fn to_camera(f: Frame) -> f32 { std.f32.clamp(f.side.dot(v3(0.612, 0.5, 0.612)) * 0.95, -0.75, 0.75) }
+
+/// How the swell lifts and tips whatever floats at `at`.
+fn bob(at: math.Vec3, clock: f32) -> (f32, f32, f32) {
+    let a = clock * 1.15 + at.x * 0.7 + at.z * 0.4
+    (std.f32.sin(a) * 0.045, std.f32.cos(a) * 0.05, std.f32.sin(a * 0.83 + 1.0) * 0.06)
+}
+
+/// Returns how far round her paddling is.
+pub fn Mother.step(mut w: Mother, b: rules.Beast, o: rules.Otter, at: math.Vec3, dt: f32) -> f32 {
+    let l = w.lie
+    l.clock += dt
+    w.well = near_to(w.well, if b.calm { 1.0 } else { 0.0 }, 0.8, dt)
+    let has = o.pup is .Home { .. }
+    let shakes = o.shakes().to_f32()
+    let pace = std.f32.min(rules.hyp2(b.body.vel.x, b.body.vel.z).to_f32(), 2.6)
+    // She swims on her belly, and rolls onto her back to rest, to listen and to hold her pup.
+    w.prone = near_to(w.prone, if pace > 0.42 && !has { 1.0 } else { 0.0 }, 3.6, dt)
+    w.clasp = near_to(w.clasp, if has { 1.0 - shakes * 0.45 } else { 0.0 }, 5.0, dt)
+    l.clasp = w.clasp
+    l.beat += dt * (1.2 + pace * 6.0)
+    l.paddles = near_to(l.paddles, std.f32.min(0.15 + pace * 0.8, 1.0), 4.0, dt)
+    // She is never quite still until she is well.
+    let ill = (1.0 - w.well) * (1.0 - b.meter.to_f32() * 0.7)
+    l.shake = near_to(l.shake, std.f32.max(shakes, ill * 0.28) * (1.0 - w.well), 9.0, dt)
+    let sings = match b.song.pulse(b.notes()) { .Some(p) if b.notes()[p.0].beat == rules.Beat.Long => p.1.to_f32(), _ => 0.0 }
+    l.mouth = near_to(l.mouth, sings * 0.8, 14.0, dt)
+    // While the pup is off her she holds out her paws to it.
+    l.reach = near_to(l.reach, if o.settled() && w.prone < 0.3 { 0.35 + sings * 0.4 } else { 0.0 }, 3.0, dt)
+
+    let to = to_v3(o.at).sub(at)
+    let yaw = rules.wrap_angle(b.body.yaw - w.yaw.to_f64()).to_f32()
+    w.yaw += yaw
+    let head = v3(std.f32.sin(w.yaw), 0.0, std.f32.cos(w.yaw))
+    let left = v3(head.z, 0.0, -head.x)
+    // Groomed, the pup is licked from end to end in slow strokes, with rests between.
+    let licks = if has { w.well * rise(0.1, 0.6, std.f32.sin(l.clock * 0.55)) } else { 0.0 }
+    let level = std.f32.sqrt(to.x * to.x + to.z * to.z)
+    let aside = if has || level < 0.3 { 0.0 } else { std.f32.clamp(to.dot(left) / level * 0.9, -0.9, 0.9) }
+    l.turn = near_to(l.turn, std.f32.clamp(aside * 0.7 + to_camera(w.body), -1.0, 1.0) * (1.0 - w.prone) + std.f32.sin(l.clock * 2.6) * 0.22 * licks, 4.0, dt)
+    let lies = if has { mix(-0.62, -1.02 + std.f32.sin(l.clock * 5.2) * 0.12, licks) } else { mix(-0.25, 0.20, sings) }
+    l.gaze = near_to(l.gaze, mix(lies, 1.75, w.prone), 5.0, dt)
+    l.curl = near_to(l.curl, mix(0.55 + licks * 0.25, -0.62, w.prone), 3.0, dt)
+    l.eyes = near_to(l.eyes, if has && b.calm { mix(0.55, 0.14, rise(0.2, 0.9, std.f32.sin(l.clock * 0.23))) } else { 0.85 }, 2.5, dt)
+    l.fluff = 0.0
+    let (up, pitch, roll) = bob(at, l.clock)
+    let tremble = v3(jerk(l.clock * 24.0), jerk(l.clock * 29.0 + 1.0) * 0.5, jerk(l.clock * 19.0 + 2.0)).scale(0.010 * l.shake)
+    // Rolled over, her back is up. `up` in her frame is the way her belly faces.
+    w.body = Frame.new(at.add(v3(0.0, up, 0.0)).add(tremble), w.yaw, pitch, roll + w.prone * 3.1415927)
+    w.lie = l
+    l.beat
+}
+
+/// How far something at `p` has to be lifted to lie on her and not in her.
+pub fn Mother.clears(w: Mother, p: math.Vec3) -> f32 {
+    let d = p.sub(w.body.at)
+    let x = d.dot(w.body.side) / (0.40 * GROWN)
+    let z = d.dot(w.body.ahead) / (0.90 * GROWN)
+    let e = 1.0 - x * x - z * z
+    if e <= 0.0 { 0.0 } else { std.f32.max(0.0, 0.232 * GROWN * std.f32.sqrt(e) - d.y) }
+}
+
+/// Where on her chest the pup lies, and how it lies there: across her, its head by her chin.
+pub fn Mother.lap(w: Mother) -> Frame {
+    let f = w.body
+    let ahead = f.ahead.scale(0.86).add(f.side.scale(0.34)).add(f.up.scale(0.22)).normalize_or_zero()
+    let side = f.up.cross(ahead).normalize_or_zero()
+    Frame { at: f.out(v3(-0.02, 0.232, 0.02).scale(GROWN)), ahead, side, up: ahead.cross(side) }
+}
+
+/// The light on her fur: the note she sings, and gold once she is well.
+fn otter_glow(h: Health, well: f32) -> math.Vec3 { h.signs(0.0).scale(0.16).add(v3(0.95, 0.66, 0.34).scale(well * 0.03)) }
+/// It shows in her paws, and flares when they shake.
+fn Mother.ache(w: Mother, h: Health) -> math.Vec3 { rgb(0x9b5cff).scale(h.sick * (0.08 + 0.42 * w.lie.shake)) }
+
+pub fn Mesh.mother(mut m: Mesh, w: Mother, health: Health) {
+    m.near = true
+    m.otter(w.body, w.lie, otter_glow(health, w.well), w.ache(health), health.ill())
+    m.near = false
+}
+
+pub fn otter_words() -> Words {
+    Words {
+        latin: "Enhydra lutris nereis", name: "Southern sea otter and pup"
+        found: ""
+        closer: "Rise [K] and swim closer to sing to her"
+        calm: "She floats with her pup asleep on her chest."
+        busy: "She can’t hear you"
+        sung: "Her song, whole, and the pup answered. Her paws shake less."
+        calmed: "You calmed the otter. Her paws are still, and she has her pup."
+        calmed_by_buddy: "Your buddy calmed the otter. Her paws are still, and she has her pup."
+    }
+}
+
+/// What a diver near the two of them should do now. It never says how to keep the pup still before the world has shown it.
+fn otter_act(d: rules.Dive, me: u64, b: rules.Beast, o: rules.Otter) -> Option<(str, bool)> {
+    let target = d.target(me)
+    let other = d.divers[1 - me]
+    if o.tries { return .Some(("She is coming to take her pup back", false)) }
+    if d.carries_pup(me) {
+        if o.wound > 0.0 { return .Some(("Keep holding. The grass is winding round it", false)) }
+        if other.swimming() {
+            let near = rules.hyp2(o.at.x - b.body.at.x, o.at.z - b.body.at.z) < rules.SEES_IT
+            return .Some((if near { "She can see it is safe. Hold it here while your buddy sings to her" } else { "Swim it closer to her, so that she can see it" }, false))
+        }
+        return .Some((if d.names_grass(me) { "The tall eelgrass could hold it. Swim it there" } else { "It has gone quiet. The current pulls at it" }, false))
+    }
+    if target is .Pup { .. } { return .Some(("Hold [Space] to hold the pup", false)) }
+    if o.held_by() is .Some(_) { if !(target is .Calm { .. }) { return .Some(("Your buddy has her pup. Swim to her, and sing", false)) } }
+    if target is .Calm { .. } {
+        if o.loosens() > 0.3 && b.song.answered == 0 { return .Some(("The grass is going slack round the pup", true)) }
+        return .None
+    }
+    if o.settled() { return .None }
+    if o.pup is .Home { .. } { return .Some((if o.tried { "She has it. Her paws are nearly still" } else if o.shakes() > 0.0 { "Her paws are shaking" } else { "She holds her pup tight" }, false)) }
+    .Some(match d.otter_hint(me) {
+        0 => ("The current has her pup", false)
+        1 => ("She can’t keep hold of her pup", false)
+        _ => ("She can’t keep hold of her pup. Swim to it and hold it still", false)
+    })
+}
+
+/// How the pup answers: a small, clear cry that starts a little under its note and rises to it.
+fn Tape.squeak(mut t: Tape, at: f64, pitch: f64, len: f64, gain: f64) {
+    // The scoop is over before the note is, or the note would sound flat against the song.
+    t.tone(at, 0.10, note(pitch - 2.6), note(pitch), gain * 0.8, 0.22, 0.0, Swell { attack: 0.012, hold: 0.04, fade: 40.0 })
+    t.tone(at + 0.045, len - 0.045, note(pitch), note(pitch), gain, 0.22, 0.005, Swell { attack: 0.035, hold: len * 0.42, fade: 15.0 })
+    t.tone(at, len * 0.8, note(pitch + 12.0), note(pitch + 12.4), gain * 0.16, 0.0, 0.0, Swell { attack: 0.02, hold: len * 0.2, fade: 18.0 })
+}
+
+/// She coos the long notes, low and soft, and the pup squeaks the short ones two octaves up.
+pub fn otter_voice() -> Voice needs { Speaker } {
+    let short = Tape.new(0.45)
+    short.squeak(0.0, 24.0, 0.36, 0.20)
+    let long = Tape.new(1.6)
+    long.tone(0.0, 1.5, note(-0.2), note(0.0), 0.21, 0.75, 0.010, Swell { attack: 0.10, hold: 0.74, fade: 5.0 })
+    long.tone(0.03, 1.4, note(12.0), note(12.0), 0.09, 0.30, 0.014, Swell { attack: 0.14, hold: 0.66, fade: 6.0 })
+    long.hiss(0.0, 0.9, 0.02, 0.16, 0.14, 0.9)
+    // Her paws go: a breath that stutters, and a whimper that falls away under it.
+    let shivers = Tape.new(2.2)
+    let when: f64 = 0.0
+    while when < 1.8 {
+        shivers.hiss(when, 0.075, 0.05, 0.30, 0.17 + 0.27 * when / 1.8, 0.8)
+        when += 0.105
+    }
+    shivers.tone(0.5, 1.5, note(16.0), note(9.0), 0.135, 0.35, 0.035, Swell { attack: 0.25, hold: 0.6, fade: 3.2 })
+    // Her whole song, with the pup in it, and one small sound from it at the end.
+    let whole = Tape { s: whole_song(rules.otter_song()), rng: rules.Rng.new(5) }
+    let at: f64 = 0.0
+    for n in rules.otter_song() {
+        if n.beat == rules.Beat.Short { whole.squeak(at, n.pitch + 24.0, 0.30, 0.085) }
+        at += if n.beat == rules.Beat.Long { 0.62 } else { 0.27 }
+    }
+    whole.squeak(at + 1.7, 24.0, 0.42, 0.055)
+    Voice {
+        hum_short: Speaker.load(short.s, false)
+        hum_long: Speaker.load(long.s, false)
+        winding: Speaker.load(shivers.s, false)
+        calmed: Speaker.load(whole.s, false)
+        carries: 24.0
+    }
+}

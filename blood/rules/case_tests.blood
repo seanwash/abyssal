@@ -24,13 +24,24 @@ fn right_answer(q: Question) -> u64 {
 }
 fn wrong_answer(q: Question) -> u64 { if right_answer(q) == 0 { 1 } else { 0 } }
 
-test "every clue page one needs lies on the reef or is left by an animal" {
-    let d = Dive.new(Reef.cannery_row(), Log.new())
+/// Works out every question on page one.
+fn Dive.finish_page_one(mut d: Dive, reef: Reef) {
+    for q in Question.values() {
+        if q.page() != CasePage.One { continue }
+        d.pin_all(reef, q)
+        d.choose(reef, 0, .Mark { question: q, answer: right_answer(q) })
+    }
+}
+
+test "every clue a page needs can be found in the water open by then" {
+    let row = Dive.new(Zone.CanneryRow.reef(), Log.new())
+    let slough = Dive.new(Zone.ElkhornSlough.reef(), Log.new())
     let nowhere = ""
     for q in Question.values() {
         for item in q.puzzle().needs {
             let there = false
-            for l in d.haul { if l.thing is .Find { item: i } && i == item { there = true } }
+            for l in row.haul { if l.thing is .Find { item: i } && i == item { there = true } }
+            if q.page() == CasePage.Two { for l in slough.haul { if l.thing is .Find { item: i } && i == item { there = true } } }
             if !there { nowhere.push("${item.name()} ") }
         }
     }
@@ -62,19 +73,22 @@ test "a clue nobody has logged can't be pinned" {
     assert d.shelf(0).case.pins.len() == 0
 }
 
-test "alone, one diver can work out the whole page, wrong answers and all" {
+test "alone, one diver can work out each page, wrong answers and all" {
     let reef = Reef.cannery_row()
     let d = at_the_board(reef)
     for q in Question.values() {
         d.pin_all(reef, q)
         if !q.answerable() { continue }
-        assert !d.shelf(0).case.closed(.One)
+        assert !d.shelf(0).case.closed(q.page())
         d.choose(reef, 0, .Mark { question: q, answer: wrong_answer(q) })
         assert d.shelf(0).case.struck(q, wrong_answer(q))
         assert !d.shelf(0).case.open(q, wrong_answer(q))
         d.choose(reef, 0, .Mark { question: q, answer: right_answer(q) })
     }
     assert d.shelf(0).case.closed(.One)
+    assert d.shelf(0).loose().len() == 0
+    // Two of page two's questions wait for water nobody can dive yet.
+    assert !d.shelf(0).case.closed(.Two)
 }
 
 test "two divers settle an answer only when both mark the same one" {
@@ -178,22 +192,51 @@ test "the board reads the same after crossing the wire" {
     assert s.case.marked(.Nitrate, true).is_none()
 }
 
-test "the drone's question is asked once its housing is logged, and the page closes without an answer to it" {
+test "page one asks whose machine it was once a clue to it is logged, and page two takes the question over" {
     let reef = Reef.cannery_row()
     let d = Dive.new(reef, Log.new())
     d.seat(reef, 0, A)
     assert !d.shelf(0).asks(.Machine) && d.shelf(0).asks(.Nitrate)
     d = at_the_board(reef)
-    assert d.shelf(0).asks(.Machine)
+    assert d.shelf(0).asks(.Machine) && d.shelf(0).case.page_of(.Machine) == .Some(CasePage.One)
+    d.choose(reef, 0, .Pin { item: .DroneHousing, question: .Machine })
+    d.finish_page_one(reef)
+    let s = d.shelf(0)
+    assert s.case.closed(.One) && s.case.page_of(.Machine) == .Some(CasePage.Two)
+    assert s.case.pins.contains(.DroneHousing) && s.loose_on(.Two).contains(.BrokenSensor)
+    assert s.loose_on(.One).len() == 0
+}
+
+test "page two's clues wait until page one is worked out, and then need not be found again" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.choose(reef, 0, .Pin { item: .SiltCore, question: .Hammering })
+    assert d.shelf(0).case.pins.len() == 0
+    assert !d.shelf(0).asks(.Hammering) && !d.shelf(0).loose().contains(.SiltCore)
+    d.finish_page_one(reef)
+    // As a save from before there was a page two has it.
+    let old = Dive.new(reef, Log.read(d.log.write()) ?? Log.new())
+    old.seat(reef, 0, A)
     for q in Question.values() {
-        if !q.answerable() { continue }
-        d.pin_all(reef, q)
-        d.choose(reef, 0, .Mark { question: q, answer: right_answer(q) })
+        if q.page() != CasePage.Two { continue }
+        assert old.shelf(0).asks(q)
+        old.pin_all(reef, q)
+        assert old.shelf(0).case.missing(q) == 0
     }
-    assert d.shelf(0).case.closed(.One)
-    assert d.shelf(0).loose().contains(.DroneHousing)
-    d.pin_all(reef, .Machine)
-    assert d.shelf(0).loose().len() == 0 && d.shelf(0).case.closed(.One)
+}
+
+test "the settled sick fish speak of the otter only once her serum is pinned, however late" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.finish_page_one(reef)
+    // As a save that settled the question before there was an otter has it.
+    let l = Log.read(d.log.write()) ?? Log.new()
+    l.board.verdicts.push(Verdict { question: .SickFish, answer: right_answer(.SickFish), by: [] })
+    let old = Dive.new(reef, move l)
+    old.seat(reef, 0, A)
+    assert !old.shelf(0).case.close(.SickFish).contains("otter")
+    old.choose(reef, 0, .Pin { item: .OtterSerum, question: .SickFish })
+    assert old.shelf(0).case.close(.SickFish).contains("The otter carries the bloom’s poison")
 }
 
 test "either machine's clue asks whose it was, and pinning both leaves the question without an answer" {

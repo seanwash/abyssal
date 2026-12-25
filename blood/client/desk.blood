@@ -23,8 +23,11 @@ pub fn Page.tab(p: Page) -> Tab {
 /// The key that does what the open page offers. Space always dives.
 pub const USE: str = "KeyF"
 
+/// The key that tells the opening again, from the shelf.
+pub const STORY: str = "KeyT"
+
 /// What became of a key pressed at the station.
-@derive(Copy) pub enum Press { Unused, Taken, Chose { choice: rules.Choice } }
+@derive(Copy) pub enum Press { Unused, Taken, Story, Chose { choice: rules.Choice } }
 
 /// How long the screen has been open, and what it has shown so far.
 @derive(Copy) pub struct Desk {
@@ -133,6 +136,7 @@ fn zone_words(d: rules.Dive, me: u64, s: rules.Shelf) -> str {
 /// The shelf's keys: the swim keys look along it, R begins a new evening, and F asks for another zone.
 fn Desk.press_shelf(mut k: Desk, d: rules.Dive, s: rules.Shelf, code: str) -> Press {
     if code == "KeyR" { return .Chose { choice: .Evening } }
+    if code == STORY { return .Story }
     if code == USE { if next_zone(d, s) is .Some(zone) { return .Chose { choice: .Travel { zone } } } }
     let .Some((right, down)) = way(code) else { return .Unused }
     let .Some(from) = k.picked(s) else { return .Taken }
@@ -346,6 +350,8 @@ fn trip_words(s: rules.Shelf, k: Desk) -> str {
 fn Hud.shelf_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, x: f32, top: f32, width: f32, size: f32) -> f32 {
     let line = 26.0 * size
     let y = h.fitted_line(trip_words(s, k), x, top, width, Set { size: 23.0 * size, ink: GOLD }) + line + 2.0
+    // The first clue takes the story up from the opening.
+    if first_clue(s) { y = h.wrapped(if s.loose().len() == 1 { "Nobody knows why the animals are sick. This is your first clue." } else { "Nobody knows why the animals are sick. These are your first clues." }, x, y, width, line, Set { size: 20.0 * size, face: Face.Italic }) + line + 3.0 }
     let news: Vec<str> = []
     let (_, board) = board_news(d, me, s)
     if board.len() > 0 { news.push("[C] $board") }
@@ -461,8 +467,8 @@ fn buddy_words(d: rules.Dive, me: u64, party: bool) -> (str, str) {
 }
 
 /// Under every page: your buddy, what the swim keys do here or what a newcomer has to learn, whether the
-/// sound is off, and the way back into the water.
-fn Hud.footing(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, keys: str, hint: Option<(Lesson, str)>, muted: bool, p: Spread) {
+/// sound is off, how to see the opening `again`, and the way back into the water.
+fn Hud.footing(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, keys: str, hint: Option<(Lesson, str)>, again: str, muted: bool, p: Spread) {
     let other = d.divers[1 - me]
     let (words, more) = buddy_words(d, me, s.kept != rules.Kept.Nowhere)
     let top = h.h - 70.0
@@ -478,12 +484,13 @@ fn Hud.footing(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, keys: str, hi
     h.fill(left, top, wide, 43.0, GOLD)
     h.frame(left + 3.0, top + 3.0, wide - 6.0, 37.0, Ink { a: 0.45, ..NIGHT })
     let _ = h.middle("[Space] Dive", left + wide / 2.0, top + 30.0, Set { size: 28.0, ink: Ink { a: 1.0, ..NIGHT }, flat: true })
-    let line = top + (if muted { 18.0f32 } else { 29.0 })
+    let below = if !muted { again.clone() } else if again.len() > 0 { "$again   Sound off · [M]" } else { "Sound off · [M]" }
+    let line = top + (if below.len() > 0 { 18.0f32 } else { 29.0 })
     match hint {
         .Some((_, says)) => h.right(says, left - 26.0, line, Set { size: 20.0, face: Face.Italic })
         .None => h.right(keys, left - 26.0, line, Set { size: 20.0, ink: SOFT })
     }
-    if muted { h.right("Sound off · [M]", left - 26.0, top + 40.0, Set { size: SMALL, face: Face.Italic, ink: SOFT }) }
+    if below.len() > 0 { h.right(below, left - 26.0, top + 40.0, Set { size: SMALL, face: Face.Italic, ink: SOFT }) }
 }
 
 /// Draws the station in place of the dive's own plate. `party` says whether there is a server to keep the log.
@@ -532,7 +539,7 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
         .Kit => "[W] [S] Look over the kits"
         .Locker => if s.gear.hung.len() > 0 { "[A] [D] Slot   [W] [S] Piece" } else { "" }
         .Board => if k.board.carrying() { "[W] [S] Choose a question" } else { "[W A S D] Look over the board" }
-    }, lessons.station_hint(s, k), muted, p)
+    }, lessons.station_hint(s, k), if k.page == Page.Shelf { "[T] See the opening again" } else { "" }, muted, p)
     h.finish(mut globals)
     if drawing is .Some((item, y, room)) { if room > 40.0 { h.portrait.show(item, x, y, width, room, h.w, h.h, h.dot) } }
 }

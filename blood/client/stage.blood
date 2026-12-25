@@ -40,12 +40,24 @@ fn each_creature(d: rules.Dive, met: [Stage]) -> Vec<Creature> needs { Gpu, Spea
 
 /// Goes to `zone` with the rest of the party, and shows it from now on.
 fn Game.go_to(mut g: Game, zone: rules.Zone) needs { Gpu, Speaker } {
+    g.turn_to(zone)
+    g.dive.travel(g.stage.reef)
+    g.settle_in()
+    g.hud.tell("You are at ${g.dive.place.name} now.", PAPER, 5.0)
+}
+
+/// Shows `zone`'s reef from now on.
+fn Game.turn_to(mut g: Game, zone: rules.Zone) needs { Gpu, Speaker } {
+    if g.stage.reef.zone == zone { return }
     let slot = g.stages.len()
     for i in 0..g.stages.len() { if g.stages[i].reef.zone == zone { slot = i } }
     if slot == g.stages.len() { g.stages.push(Stage.build(zone)) }
     // The two change places, so a zone is built once.
     std.mem.swap(mut g.stage, mut g.stages[slot])
-    g.dive.travel(g.stage.reef)
+}
+
+/// Takes in a dive that was somewhere else until now, and starts everything drawn afresh.
+fn Game.settle_in(mut g: Game) needs { Gpu, Speaker } {
     if g.stage.creatures.len() == 0 { g.stage.creatures = each_creature(g.dive, g.stages) }
     g.line.arrive()
     g.machine.arrive()
@@ -56,5 +68,4 @@ fn Game.go_to(mut g: Game, zone: rules.Zone) needs { Gpu, Speaker } {
     let at = g.dive.divers[g.me].body.at
     g.focus = to_v3(at)
     g.mood = Mood.of(g.dive.place.areas[rules.area_at(g.dive.place.areas, at.x, at.z)].water)
-    g.hud.tell("You are at ${g.dive.place.name} now.", PAPER, 5.0)
 }

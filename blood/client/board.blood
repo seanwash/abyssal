@@ -37,7 +37,7 @@ namespace client
 /// The board as it stands, all of it seen.
 fn Pinboard.at_rest(s: rules.Shelf) -> Pinboard {
     let b = Pinboard { pins: s.case.pins.len(), settled: s.case.settled.len(), marks: s.case.marks.len() }
-    b.go(next_thing(s))
+    b.go_next(s)
     b
 }
 
@@ -49,13 +49,27 @@ fn Pinboard.go(mut b: Pinboard, at: At) {
     }
 }
 
+/// On to what there is to do next, and to the page it is on.
+fn Pinboard.go_next(mut b: Pinboard, s: rules.Shelf) {
+    let page = last_page(s)
+    if b.page(s) != page { b.go(first_asked(s, page)) }
+    b.go(next_thing(s))
+}
+
 /// The page of the case the list shows: the one the card's question is on.
-fn Pinboard.page(b: Pinboard) -> rules.CasePage { b.question.page() }
+fn Pinboard.page(b: Pinboard, s: rules.Shelf) -> rules.CasePage { s.case.page_of(b.question) ?? rules.CasePage.One }
+
+/// The last page the party has opened. Whatever is left to do is on it, since a page opens only once the
+/// one before it is worked out.
+fn last_page(s: rules.Shelf) -> rules.CasePage {
+    let all = s.case.pages()
+    all[all.len() - 1]
+}
 
 /// The next page a diver can turn to from this one, if there is another. The last leads back to the first.
 fn Pinboard.next_page(b: Pinboard, s: rules.Shelf) -> Option<rules.CasePage> {
     let all = s.case.pages()
-    for i in 0..all.len() { if all[i] == b.page() && all.len() > 1 { return .Some(all[(i + 1) % all.len()]) } }
+    for i in 0..all.len() { if all[i] == b.page(s) && all.len() > 1 { return .Some(all[(i + 1) % all.len()]) } }
     .None
 }
 
@@ -68,10 +82,10 @@ const BELOW: f32 = 40.0
 
 fn places(s: rules.Shelf, b: Pinboard) -> Vec<Place> {
     let out: Vec<Place> = []
-    for q in rules.Question.values() { if q.page() == b.page() && s.asks(q) { out.push(Place { at: .Asked { question: q }, x: 0.5, y: BELOW + q.tag().to_f32() }) } }
+    for q in asked_on(s, b.page(s)) { out.push(Place { at: .Asked { question: q }, x: 0.5, y: BELOW + q.tag().to_f32() }) }
     if b.next_page(s) is .Some(page) { out.push(Place { at: .Turn { page }, x: 0.5, y: BELOW - 0.5 }) }
     if b.carrying() { return out }
-    let loose = s.loose()
+    let loose = s.loose_on(b.page(s))
     for i in 0..loose.len() { out.push(Place { at: .Loose { item: loose[i] }, x: 0.25 + (i % ABREAST).to_f32() * 0.5, y: (i / ABREAST).to_f32() }) }
     if b.at is .Loose { .. } { return out }
     let p = b.question.puzzle()
@@ -95,14 +109,19 @@ fn next_thing(s: rules.Shelf) -> At {
     let loose = s.loose()
     if loose.len() > 0 { return .Loose { item: loose[0] } }
     for q in rules.Question.values() { if first_open(s, q) is .Some(at) { return at } }
-    let pages = s.case.pages()
-    first_asked(s, pages[pages.len() - 1])
+    first_asked(s, last_page(s))
 }
 
+/// The questions the case asks on a page, in the order they stand.
+fn asked_on(s: rules.Shelf, page: rules.CasePage) -> Vec<rules.Question> { [q for q in rules.Question.values() if s.case.page_of(q) == .Some(page) && s.asks(q)] }
+
 /// The first question on a page.
-fn first_asked(s: rules.Shelf, page: rules.CasePage) -> At {
-    for q in rules.Question.values() { if q.page() == page && s.asks(q) { return .Asked { question: q } } }
-    .Asked { question: .Nitrate }
+fn first_asked(s: rules.Shelf, page: rules.CasePage) -> At { .Asked { question: asked_on(s, page)[0] } }
+
+/// The page after this one, from a question on a page that is worked out.
+fn Pinboard.turns_on(b: Pinboard, s: rules.Shelf) -> Option<rules.CasePage> {
+    if !(b.at is .Asked { .. }) || b.carrying() || !s.case.closed(b.page(s)) || b.page(s) == last_page(s) { return .None }
+    b.next_page(s)
 }
 
 /// Looks at the nearest thing in a direction, `right` or `down` of here. Up and down keep to the list or
@@ -112,7 +131,7 @@ fn Pinboard.look(mut b: Pinboard, s: rules.Shelf, right: f32, down: f32) {
     let from = Option<Place>.None
     for p in all { if p.at == b.at { from = .Some(p) } }
     let .Some(here) = from else {
-        b.go(next_thing(s))
+        b.go_next(s)
         return
     }
     let best: f32 = 1.0e9
@@ -162,6 +181,7 @@ fn Pinboard.act(mut b: Pinboard, s: rules.Shelf) -> Press {
             let _ = b.put_back()
             b.off = true
         } else if first_open(s, question) is .Some(at) { b.go(at) }
+        else if b.turns_on(s) is .Some(page) { b.go(first_asked(s, page)) }
         .Answer { question, answer } => return .Chose { choice: .Mark { question, answer } }
         .Turn { page } => b.go(first_asked(s, page))
         .Pinned { .. } => {}
@@ -211,10 +231,10 @@ fn Pinboard.step(mut b: Pinboard, s: rules.Shelf, dt: f32) -> News {
     }
     // What you were looking at may be gone: pinned, struck out or answered.
     for p in places(s, b) { if p.at == b.at { return news } }
-    b.go(match b.at {
-        .Answer { question, .. } | .Pinned { question, .. } => first_open(s, question) ?? At.Asked { question }
-        _ => next_thing(s)
-    })
+    match b.at {
+        .Answer { question, .. } | .Pinned { question, .. } => b.go(first_open(s, question) ?? At.Asked { question })
+        _ => b.go_next(s)
+    }
     news
 }
 
@@ -232,6 +252,9 @@ fn Game.tend_board(mut g: Game, dt: f32) needs { Speaker } {
         .Struck => Speaker.play(g.voices.sour, 0.6, 1.0, 0.0)
     }
 }
+
+/// Whether the party has a clue and has yet to pin its first.
+fn first_clue(s: rules.Shelf) -> bool { s.case.pins.len() == 0 && s.case.settled.len() == 0 && s.loose().len() > 0 }
 
 fn counted(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "$n ${one}s" } }
 
@@ -251,9 +274,10 @@ fn board_news(d: rules.Dive, me: u64, s: rules.Shelf) -> (str, str) {
     if loose > 0 { ("$loose TO PIN", "${counted(loose, "clue")} to pin on the board") }
     else if answers > 0 { ("$answers TO ANSWER", "${counted(answers, "question")} to answer on the board") }
     else {
-        let pages = s.case.pages()
-        let last = pages[pages.len() - 1]
-        ("", if s.case.closed(last) { "${last.words().name} of the case is worked out" } else { "" })
+        let page = last_page(s)
+        let name = page.words().name
+        let begun = s.case.pins.any({ item => asked_on(s, page).any({ q => q.puzzle().needs.contains(item) }) })
+        ("", if s.case.closed(page) { "$name of the case is worked out" } else if page != rules.CasePage.One && !begun { "$name of the case is open" } else { "" })
     }
 }
 
@@ -272,6 +296,7 @@ fn Fig.within(f: Fig, x: f32, y: f32, k: f32, turn: f32) -> Fig {
 
 /// A straight line `wide` across.
 fn Hud.rule(mut h: Hud, a: (f32, f32), b: (f32, f32), wide: f32, ink: Ink) {
+    if h.dry { return }
     let dx = b.0 - a.0
     let dy = b.1 - a.1
     let long = std.f32.sqrt(dx * dx + dy * dy)
@@ -358,6 +383,9 @@ fn place_in(q: rules.Question, i: u64) -> (f32, f32, f32, f32) {
         .Nitrate => (NITRATE_AT[i], 26.0, 2.0, 119.0)
         .Sickness => (55.0 + i.to_f32() * 110.0, 46.0, 9.0, 119.0)
         .Ammonite => (248.0, 32.0, 10.0, 73.0)
+        .Hammering => (HAMMERING_AT[i], 38.0, 4.0, 119.0)
+        .SickFish => sick_fish_at(i)
+        .Water => (KIRBY_AT, 44.0, 2.0, 119.0)
         .Machine => (55.0 + i.to_f32() * 112.0, 52.0, 0.0, 120.0)
     }
 }
@@ -367,6 +395,9 @@ fn Hud.figure(mut h: Hud, f: Fig, q: rules.Question, g: Drawing) {
         .Nitrate => h.nitrate(f, g)
         .Sickness => h.sickness(f, g)
         .Ammonite => h.ammonite(f, g)
+        .Hammering => h.hammering(f, g)
+        .SickFish => h.sick_fish(f, g)
+        .Water => h.water(f, g)
         .Machine => h.machines(f, g)
     }
 }
@@ -501,27 +532,6 @@ fn Hud.band(mut h: Hud, f: Fig, from: f32, to: f32, ink: Ink) {
     h.fill(x, y, (to - from) * f.k, 10.0 * f.k, ink)
 }
 
-/// The housing off the drone, a banded drum with its lens dead, and the sensor the octopus had, a squat one
-/// with its cable torn off. Each has the same half of a maker's mark left on it.
-fn Hud.machines(mut h: Hud, f: Fig, g: Drawing) {
-    let brass = rank_ink(.Evidence)
-    if g.c.pins.contains(.BrokenSensor) {
-        let s = f.within(112.0, 0.0, 1.0, 0.0)
-        h.engrave(s, "M 6 44 Q 6 34 52 34 Q 98 34 98 44 L 98 82 Q 98 92 52 92 Q 6 92 6 82 L 6 44 Q 6 54 24 54 M 80 54 Q 98 54 98 44 M 98 74 Q 112 74 110 90 L 116 100", 3.0, brass, 1.0)
-        h.makers_mark(s)
-    } else { h.unknown(f, 167.0, 60.0, 42.0) }
-    if !g.c.pins.contains(.DroneHousing) {
-        h.unknown(f, 55.0, 60.0, 42.0)
-        return
-    }
-    h.engrave(f, "M 14 28 L 84 28 Q 100 60 84 92 L 14 92 Q -2 60 14 28 M 26 28 L 26 92 M 33 28 L 33 92 M 68 28 L 68 92 M 75 28 L 75 92", 3.0, brass, 1.0)
-    h.ring(f, 90.0, 60.0, 13.0, 2.4, brass, false)
-    h.makers_mark(f)
-}
-
-/// The plate both machines carry, its mark filed half away.
-fn Hud.makers_mark(mut h: Hud, f: Fig) { h.engrave(f, "M 42 72 L 60 72 L 60 50 L 42 50 L 42 72 M 46 66 L 46 56 L 51 62", 2.4, LINE_INK, 1.0) }
-
 /// What a question's open answers wait for: your mark, your buddy's, or the two of you to agree.
 fn waiting(d: rules.Dive, me: u64, c: rules.Case, q: rules.Question) -> str {
     let buddy = d.divers[1 - me]
@@ -548,9 +558,9 @@ fn Hud.seal(mut h: Hud, words: str, seat: u64, x: f32, y: f32) -> f32 {
 fn standing(d: rules.Dive, me: u64, c: rules.Case, q: rules.Question) -> (str, Ink) {
     let p = q.puzzle()
     let missing = c.missing(q)
+    if c.solved(q) is .Some(it) { return ("Worked out by ${worked_by(it)}", GOLD) }
     if !q.answerable() && missing < p.needs.len() { return (p.close, SOFT) }
     if missing > 0 { return (if missing == p.needs.len() { "No clues pinned yet." } else { "Needs ${counted(missing, "more clue")}." }, SOFT) }
-    if c.solved(q) is .Some(it) { return ("Worked out by ${worked_by(it)}", GOLD) }
     if waits_for(d, me, c, q, false) { return (waiting(d, me, c, q), SOFT) }
     (if waits_for(d, me, c, q, true) { waiting(d, me, c, q) } else { "Ready to answer" }, GAIN)
 }
@@ -559,28 +569,32 @@ fn worked_by(it: rules.Settled) -> str { if it.yours && it.theirs { "both of you
 
 /// The board's list: the loose clues, or the page's end once every question is answered, then the questions.
 fn Hud.board_list(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboard, p: Spread) {
-    let loose = s.loose()
-    let page = b.page().words()
+    let loose = s.loose_on(b.page(s))
+    let page = b.page(s).words()
     let y = p.top + 13.0
     if loose.len() > 0 {
         y = h.head("CLUES TO PIN", p.x, y) - 14.0
         let wide = (p.wide - 10.0) / ABREAST.to_f32()
+        let rows = (loose.len() + ABREAST - 1) / ABREAST
+        // A tall pile stands closer, to leave the questions room.
+        let step: f32 = if rows > 5 { 30.0 } else { 36.0 }
+        let tall = step - 4.0
         for i in 0..loose.len() {
             let x = p.x + (i % ABREAST).to_f32() * (wide + 10.0)
-            let top = y + (i / ABREAST).to_f32() * 36.0
+            let top = y + (i / ABREAST).to_f32() * step
             let facts = loose[i].facts()
             // A clue being carried leaves its place empty.
             if b.held == .Some(loose[i]) {
-                h.frame(x, top, wide, 32.0, RULE)
+                h.frame(x, top, wide, tall, RULE)
                 continue
             }
-            h.fill(x, top, wide, 32.0, PAPER.fade(0.06))
-            if b.at == (.Loose { item: loose[i] }) { h.chosen(x, top, wide, 32.0) }
-            h.fill(x, top, 4.0, 32.0, rank_ink(facts.rank))
-            let _ = h.fitted(facts.name, x + 14.0, top + 22.0, wide - 22.0, Set { size: 20.0, ink: rank_ink(facts.rank) })
+            h.fill(x, top, wide, tall, PAPER.fade(0.06))
+            if b.at == (.Loose { item: loose[i] }) { h.chosen(x, top, wide, tall) }
+            h.fill(x, top, 4.0, tall, rank_ink(facts.rank))
+            let _ = h.fitted(facts.name, x + 14.0, top + tall * 0.5 + 6.0, wide - 22.0, Set { size: 20.0, ink: rank_ink(facts.rank) })
         }
-        y += ((loose.len() + ABREAST - 1) / ABREAST).to_f32() * 36.0 + 32.0
-    } else if s.case.closed(b.page()) {
+        y += rows.to_f32() * step + 32.0
+    } else if s.case.closed(b.page(s)) {
         h.left(page.head, p.x, y, Set { size: CAPS, ink: GOLD, track: 1.8 })
         y = h.wrapped(page.end, p.x, y + 27.0, p.wide - 10.0, 25.0, Set { size: BODY }) + 40.0
     } else {
@@ -588,6 +602,10 @@ fn Hud.board_list(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
         y = h.wrapped("Nothing loose. Samples and evidence you log at the station wait here to be pinned.", p.x, y, p.wide - 10.0, 25.0, Set { size: 20.0, ink: SOFT }) + 40.0
     }
     h.left(page.title, p.x, y, Set { size: 24.0, face: Face.Italic, ink: GOLD })
+    if first_clue(s) {
+        y += 27.0
+        let _ = h.fitted("The animals can’t tell you. What you bring up can.", p.x, y, p.wide - 10.0, Set { size: 20.0, face: Face.Italic })
+    }
     if b.next_page(s) is .Some(next) {
         let words = next.words().name
         let set = Set { size: 20.0, ink: if b.at is .Turn { .. } { GOLD } else { SOFT } }
@@ -596,7 +614,7 @@ fn Hud.board_list(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
         h.right(words, p.x + p.wide - 12.0, y - 1.0, set)
     }
     y += 14.0
-    let all = [q for q in rules.Question.values() if q.page() == b.page() && s.asks(q)]
+    let all = asked_on(s, b.page(s))
     let high = std.f32.min((p.foot - y) / all.len().to_f32(), 66.0)
     for q in all {
         let on = b.question == q && !b.reads_clue()
@@ -605,7 +623,7 @@ fn Hud.board_list(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
         if b.at == (.Asked { question: q }) { h.chosen(p.x, y, p.wide, high - 6.0) }
         let mid = y + (high - 6.0) / 2.0
         let (words, ink) = standing(d, me, s.case, q)
-        if high < 54.0 {
+        if high < 60.0 {
             // Under a tall pile of clues in a small window, how it stands goes on the same line.
             let end = h.left(q.puzzle().ask, p.x + 14.0, mid + 7.0, Set { size: BODY }) + 14.0
             let room = p.x + p.wide - 12.0 - end
@@ -692,14 +710,16 @@ fn Hud.question(mut h: Hud, d: rules.Dive, me: u64, c: rules.Case, b: Pinboard, 
         return foot + 13.0
     }
     if b.at is .Pinned { item, .. } { return h.clue(item, x, y + 20.0 * size, width, size) }
-    let missing = c.missing(q)
     let body = Set { size: BODY * size, ink: SOFT }
+    if solved is .Some(it) {
+        let end = h.wrapped(c.close(q), x, y + 20.0 * size, width, 26.0 * size, Set { ink: PAPER.fade(late), ..body })
+        h.left("Worked out by ${worked_by(it)}", x, end + 30.0 * size, Set { size: 20.0 * size, ink: GOLD.fade(late) })
+        return end + 30.0 * size
+    }
+    let missing = c.missing(q)
     if !q.answerable() && missing < p.needs.len() { return h.wrapped(p.close, x, y + 20.0 * size, width, 25.0 * size, body) }
     if missing > 0 { return h.wrapped(standing(d, me, c, q).0, x, y + 20.0 * size, width, 25.0 * size, body) }
-    let .Some(it) = solved else { return h.answers(d, me, c, b, q, x, y, width, size) }
-    let end = h.wrapped(p.close, x, y + 20.0 * size, width, 26.0 * size, Set { ink: PAPER.fade(late), ..body })
-    h.left("Worked out by ${worked_by(it)}", x, end + 30.0 * size, Set { size: 20.0 * size, ink: GOLD.fade(late) })
-    end + 30.0 * size
+    h.answers(d, me, c, b, q, x, y, width, size)
 }
 
 /// The card: the loose clue you look at, or the question, with what F does there.
@@ -720,7 +740,7 @@ fn Hud.board_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
     if b.off { let _ = h.fitted("That clue says nothing about this question.", x, p.foot - 62.0, width, Set { size: BODY, ink: ALARM }) }
     let _ = h.offer(match b.at {
         .Loose { .. } => "[F] Pick up this clue"
-        .Asked { question } => if b.carrying() { "[F] Pin it here    [Esc] Put it back" } else if first_open(s, question).is_some() { "[F] Choose an answer" } else { "" }
+        .Asked { question } => if b.carrying() { "[F] Pin it here    [Esc] Put it back" } else if first_open(s, question).is_some() { "[F] Choose an answer" } else if b.turns_on(s).is_some() { "[F] Turn the page" } else { "" }
         .Answer { question, answer } => if d.divers[1 - me].here && s.case.marked(question, true) == .Some(answer) { "" } else { "[F] Mark this answer" }
         .Turn { .. } => "[F] Turn the page"
         .Pinned { .. } => ""

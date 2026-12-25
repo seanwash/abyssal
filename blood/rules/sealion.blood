@@ -6,7 +6,7 @@ namespace rules
 
 const SEALION: Nature = Nature { hull: Hull { r: 0.5, h: 0.35 }, notice: 0.0, earshot: 7.0, forgets: 0.04, ashore: true }
 /// Seconds a seizure lasts, and the least and the spread of the quiet between two.
-const BOUT: f64 = 3.2
+pub const BOUT: f64 = 3.2
 const QUIET: f64 = 7.0
 const QUIET_SPREAD: f64 = 4.0
 /// The quiet that finishing its song is sure to bring.

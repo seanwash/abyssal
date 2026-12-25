@@ -16,7 +16,8 @@ const LAMP_REACH: f32 = 5.5
     pub half_h: f32
 }
 
-pub fn Camera.new(at: math.Vec3, aspect: f32) -> Camera {
+/// `tall` is how many metres of water the screen shows from top to bottom, `VIEW_HEIGHT` as a rule.
+pub fn Camera.new(at: math.Vec3, aspect: f32, tall: f32) -> Camera {
     let s: f32 = 0.70710678
     let sp: f32 = 0.5
     let cp: f32 = 0.8660254
@@ -25,8 +26,8 @@ pub fn Camera.new(at: math.Vec3, aspect: f32) -> Camera {
         right: v3(s, 0.0, -s)
         up: v3(-sp * s, cp, -sp * s)
         back: v3(s * cp, sp, s * cp)
-        half_w: VIEW_HEIGHT * 0.5 * aspect
-        half_h: VIEW_HEIGHT * 0.5
+        half_w: tall * 0.5 * aspect
+        half_h: tall * 0.5
     }
 }
 
@@ -86,6 +87,7 @@ pub struct View {
     targets: Targets
     screen: u32
     pub flesh: u32
+    pub swept: Swept
     pub globals: Vec<f32>
     /// Rows drawn, as a share of the screen's own. It drops when frames run slow.
     pub quality: f32
@@ -112,6 +114,8 @@ pub struct Moment {
     pub shade: (f32, f32)
     /// How far your lamp reaches, as a multiple of the usual.
     pub sight: f32
+    /// Whether rock and kelp stay whole, as on a page of the opening where they hide nobody.
+    pub whole: bool
 }
 
 pub fn View.open() -> View needs { Gpu } {
@@ -125,7 +129,7 @@ pub fn View.open() -> View needs { Gpu } {
         stipe: look("${ROPE}${STIPE_VS}", STIPE_FS)
         kelp: look("${ROPE}${KELP_VS}", BLADE_FS)
         weed: look(BLADE_VS, BLADE_FS)
-        flesh_look: look(FLESH_VS, FLESH_FS)
+        flesh_look: look(FLESH_VS, "${MATTER}${PELT}${HIDES}${CLOTHES}${FLESH_FS}")
         built: look(BUILT_VS, BUILT_FS)
         speck: Gpu.program("${HEAD}${NOISE}${TORCH}${SPECK_VS}", "${HEAD}${SPECK_FS}")
         bubble: Gpu.program("${HEAD}${BUBBLE_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${BUBBLE_FS}")
@@ -139,7 +143,8 @@ pub fn View.open() -> View needs { Gpu } {
         dots: noise_dots()
         targets: Targets { w: 0, h: 0, scene: 0, haze: 0, air: 0, small: 0, glow: 0, blur: 0 }
         screen
-        flesh: Gpu.mesh([3u8, 3, 3, 3, 1])
+        flesh: Gpu.mesh(FLESH)
+        swept: Swept.open()
         globals: []
         quality: 1.0
     }
@@ -213,7 +218,7 @@ fn View.set_globals(mut v: View, m: Moment, bed: f32) {
     v.row(c.at, m.mood.settled)
     v.row(math.Vec3.ZERO, 0.0)
     v.row(m.beast, if m.ashore { 1.0 } else { -m.parts })
-    v.row(v3(m.shade.0, m.shade.1, 0.0), 0.0)
+    v.row(v3(m.shade.0, m.shade.1, 0.0), if m.whole { 1.0 } else { 0.0 })
 }
 
 /// Sets `G[19]`, which only some passes read.
@@ -241,6 +246,8 @@ pub fn View.draw(
     let t = v.targets
     scenery.meadow.load()
     forest.load()
+    scenery.wild.load()
+    v.swept.lay()
 
     Gpu.state(false, true, true)
     Gpu.pass(v.shadow, 0.0, 0.0, 0.0)
@@ -251,11 +258,14 @@ pub fn View.draw(
     forest.draw_blades()
     Gpu.use_program(v.stipe.cast, v.globals)
     forest.draw_stipes()
+    Gpu.use_program(v.swept.look.cast, v.globals)
+    v.swept.draw()
     Gpu.use_program(v.flesh_look.cast, v.globals)
     Gpu.draw(v.flesh, 1)
     for c in creatures { c.draw_home() }
     Gpu.use_program(v.built.cast, v.globals)
     scenery.draw_built(m.camera)
+    scenery.wild.draw(v.globals, true)
 
     v.set_extra(0.0, 0.0, 0.0, 0.0)
     let deep = m.mood.color.scale(0.32)
@@ -263,11 +273,14 @@ pub fn View.draw(
     Gpu.texture(0, v.shadow, true)
     Gpu.texture(1, v.dots, false)
     // What hides most goes first, so little is lit that something else then covers.
+    Gpu.use_program(v.swept.look.seen, v.globals)
+    v.swept.draw()
     Gpu.use_program(v.flesh_look.seen, v.globals)
     Gpu.draw(v.flesh, 1)
     for c in creatures { c.draw_home() }
     Gpu.use_program(v.built.seen, v.globals)
     scenery.draw_built(m.camera)
+    scenery.wild.draw(v.globals, false)
     Gpu.use_program(v.kelp.seen, v.globals)
     forest.draw_blades()
     Gpu.use_program(v.weed.seen, v.globals)
@@ -283,6 +296,7 @@ pub fn View.draw(
     Gpu.use_program(v.speck, v.globals)
     plankton.draw()
     mud.draw(v.globals)
+    scenery.meadow.draw_surface(v.globals, m.camera)
     Gpu.use_program(v.bubble, v.globals)
     bubbles.draw()
     Gpu.use_program(shafts.program, v.globals)

@@ -29,7 +29,7 @@ fn Dive.both_want(mut d: Dive, reef: Reef, zone: Zone) { for i in 0u64..2 { d.ch
 test "another zone opens only once page one is worked out, and the trial reef only for checks" {
     let reef = Reef.cannery_row()
     let l = well_read()
-    let _ = l.board.verdicts.pop()?
+    l.board.verdicts.retain { v => v.question != .Ammonite }
     let d = Dive.new(reef, move l)
     d.seat(reef, 0, A)
     for zone in [Zone.Trial, Zone.ElkhornSlough] {

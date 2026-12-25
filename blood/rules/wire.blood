@@ -3,7 +3,7 @@
 namespace rules
 
 /// Raised when messages or rules change, so a page left open reloads instead of playing by the old ones.
-pub const WIRE: u8 = 25
+pub const WIRE: u8 = 29
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
@@ -221,6 +221,7 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
     for l in d.haul { p.loot(l) }
     p.byte(d.events.len().to_u8())
     for i in 0..d.events.len() { p.event(d.events[i]) }
+    for s in d.seals { s.write(mut p) }
     p.byte(if shelf { 1 } else { 0 })
     if shelf { p.shelf(d.shelf(seat)) }
     p.out
@@ -336,6 +337,7 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 50 { Event.Shooed { beast, by: who } }
             else { Event.Again })
     }
+    for s in mut d.seals { read_seal(mut r, mut s)? }
     let shelf = if r.u8()? == 1 { Option<Shelf>.Some(read_shelf(mut r)?) } else { Option<Shelf>.None }
     .Some(Told { seat, used, shelf: move shelf })
 }

@@ -1,0 +1,89 @@
+/// Shapes for machines. A body's tubes round everything off, but plate and forgings have flat faces and
+/// hard edges, and it is the edges, rubbed bare, that make steel look heavy.
+namespace client
+
+/// Steel, worn by the sea. `mottle` is how much of its paint is left, 0 to 1, in the skin's colour.
+const STEEL: f32 = 10.0
+
+fn steel(paint: u32, left: f32) -> Skin { Skin { color: rgb(paint), glow: math.Vec3.ZERO, mottle: left, stuff: STEEL } }
+
+/// Four corners, two and two across from each other, facing `out`.
+fn Mesh.facet(mut m: Mesh, f: Frame, corners: [math.Vec3; 4], out: math.Vec3, skin: Skin) {
+    let first = m.count
+    let n = f.turn(out).normalize_or_zero()
+    for c in corners { m.corner(f.out(c), n, skin, c) }
+    m.grid(first, 2, 2)
+}
+
+/// A box of plate, `half` its size each way, with its edges ground off and rubbed bare.
+fn Mesh.slab(mut m: Mesh, f: Frame, half: math.Vec3, skin: Skin) {
+    let cut = std.f32.min(std.f32.min(half.x, std.f32.min(half.y, half.z)) * 0.30, 0.022)
+    let bare = Skin { mottle: skin.mottle * 0.35, ..skin }
+    let axes = [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)]
+    let sizes = [half.x, half.y, half.z]
+    for i in 0u64..3 {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3)
+        for s in [-1.0f32, 1.0] {
+            let face = axes[i].scale(s * sizes[i])
+            let (a, b) = (axes[j].scale(sizes[j] - cut), axes[k].scale(sizes[k] - cut))
+            m.facet(f, [face.sub(a).sub(b), face.add(a).sub(b), face.sub(a).add(b), face.add(a).add(b)], axes[i].scale(s), skin)
+            // The edge this face shares with each of the next axis's two.
+            for t in [-1.0f32, 1.0] {
+                let near = face.add(axes[j].scale(t * (sizes[j] - cut)))
+                let far = axes[i].scale(s * (sizes[i] - cut)).add(axes[j].scale(t * sizes[j]))
+                m.facet(f, [near.sub(b), far.sub(b), near.add(b), far.add(b)], axes[i].scale(s).add(axes[j].scale(t)), bare)
+            }
+        }
+    }
+}
+
+/// An I-beam from `a` to `b`, `wide` across its flanges and `deep` between them, which face along `up`.
+fn Mesh.girder(mut m: Mesh, a: math.Vec3, b: math.Vec3, up: math.Vec3, wide: f32, deep: f32, skin: Skin) {
+    let ahead = b.sub(a).normalize_or_zero()
+    let side = up.cross(ahead).normalize_or_zero()
+    let f = Frame { at: a.lerp(b, 0.5), side, up: ahead.cross(side), ahead }
+    let long = b.sub(a).length() * 0.5
+    let thick = deep * 0.11
+    for s in [-1.0f32, 1.0] { m.slab(Frame { at: f.out(v3(0.0, s * (deep * 0.5 - thick), 0.0)), ..f }, v3(wide * 0.5, thick, long), skin) }
+    m.slab(f, v3(wide * 0.11, deep * 0.5 - thick, long), skin)
+    // Stiffeners across the web.
+    let n = std.num.max((long / 0.22).to_u32(), 1)
+    for i in 0..n {
+        let z = ((i.to_f32() + 0.5) / n.to_f32() * 2.0 - 1.0) * long
+        m.slab(Frame { at: f.out(v3(0.0, 0.0, z)), ..f }, v3(wide * 0.42, deep * 0.5 - thick, 0.012), skin)
+    }
+}
+
+/// Something turned on a lathe, or with few sides a nut: how wide it is at each height in a frame. Each
+/// step of the profile has an edge of its own, and those of under nine sides have flat faces.
+fn Mesh.turned(mut m: Mesh, f: Frame, profile: [(f32, f32)], sides: u32, skin: Skin) {
+    let flat = sides < 9
+    for i in 1..profile.len() {
+        let ((y0, r0), (y1, r1)) = (profile[i - 1], profile[i])
+        // Which way this step of the profile faces, out and up.
+        let (dr, dy) = (r1 - r0, y1 - y0)
+        let long = std.f32.max(std.f32.sqrt(dr * dr + dy * dy), 0.0001)
+        let (out, up) = (dy / long, -dr / long)
+        let first = m.count
+        for k in 0..sides {
+            for (j, at) in [(k, 0.0f32), (k + 1, 1.0)] {
+                if !flat && at > 0.5 && k + 1 < sides { continue }
+                let (s, c) = std.f32.sin_cos(j.to_f32() / sides.to_f32() * 6.2831853)
+                let (ns, nc) = if flat { std.f32.sin_cos((k.to_f32() + 0.5) / sides.to_f32() * 6.2831853) } else { (s, c) }
+                let n = f.turn(v3(ns * out, up, nc * out)).normalize_or_zero()
+                for (y, r) in [(y0, r0), (y1, r1)] { m.corner(f.out(v3(s * r, y, c * r)), n, skin, v3(s * r, y, c * r)) }
+            }
+        }
+        if flat { for k in 0..sides { m.grid(first + k * 4, 2, 2) } } else { m.grid(first, sides + 1, 2) }
+    }
+}
+
+/// A hose or a chain hanging from `a` to `b`, `slack` metres below the line between them.
+fn Mesh.slung(mut m: Mesh, a: math.Vec3, b: math.Vec3, slack: f32, r: f32, skin: Skin) {
+    let ribs: Vec<Rib> = []
+    for i in 0..=8 {
+        let k = i.to_f32() / 8.0
+        ribs.push(rib(a.lerp(b, k).sub(v3(0.0, slack * 4.0 * k * (1.0 - k), 0.0)), r, r))
+    }
+    m.tube(ribs, v3(0.31, 0.2, 0.93), skin)
+}

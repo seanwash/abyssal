@@ -72,6 +72,20 @@ test "a diver whose buddy holds the line swims straight through, and the valve t
     }
 }
 
+test "holding the key at the valve opens it in four seconds, however a diver glides in and whatever the surge does" {
+    let reef = Reef.cannery_row()
+    for beat in 0..14 {
+        for turn in 0..8 {
+            let d = at_gate(reef, false, beat.to_f64() * 0.5)
+            let way = turn.to_f64() * TURN / 8.0
+            let ahead = P3 { x: std.f64.sin(way), y: 0.0, z: std.f64.cos(way) }
+            d.divers[0].body = Body { at: VALVE.at_height(SWIM_BY).plus(ahead.times(1.9)), vel: ahead.times(3.0), yaw: way }
+            for _k in 0..((VALVE_TIME + 0.2) / DT).to_u64() { d.tick(reef, [Stroke { act: true }, Stroke {}]) }
+            assert d.gate.open == 1.0
+        }
+    }
+}
+
 /// A dive `clock` seconds in, with diver 1 out of air `off` metres along the gap from the middle piling
 /// and diver 0 `beside` metres from them, on the piling's side, as a medic if only a medic reaches that far.
 fn rescue(reef: Reef, clock: f64, off: f64, beside: f64) -> Dive {

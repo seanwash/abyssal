@@ -57,9 +57,7 @@ pub fn Shoal.step(mut s: Shoal, movers: [Mover], clock: f64, dt: f32) {
 
 /// One corner of a body too small to be worth a tube. All that is built each frame is sent each frame.
 fn Mesh.dot(mut m: Mesh, at: math.Vec3, out: math.Vec3, skin: Skin) {
-    for v in [at, out, skin.color, skin.glow] { m.v3(v) }
-    m.verts.push(skin.mottle)
-    m.count += 1
+    m.corner(at, out, skin, math.Vec3.ZERO)
 }
 
 pub fn Mesh.shoal(mut m: Mesh, s: Shoal) {

@@ -42,6 +42,8 @@ Kits go along too, and climbing out at any zone's exit lets a diver change their
 
 Then give it a line in each list in `rules/creatures.blood` and `client/creatures.blood`, and put it in its zone's animals. `read_mind` is the one list the compiler cannot check: it must read what `Mind.write` wrote. An animal's place in its zone's list is how messages and finds know it, so add new ones at the end.
 
+An animal that lives at the surface sets `afloat` in its `Nature`, and then moves itself, because no diver's body can go up there. The otter does, in `rules/otter.blood`. `client/cove.blood` lays glints and rings on the water over her, since this camera looks straight through the surface. An animal that should keep its finds for a while after it is calm says so in `Dive.keeps_back`, and hands them over later with `Dive.give_up`.
+
 A second zone's animals load their voices when the party first goes there. `checks/two.mjs` names only the sounds Cannery Row loads, so a new kind's sounds go by number there until you name them.
 
 ## A find
@@ -56,15 +58,31 @@ To put a hammer in another zone, give its `Place` a `Footing` in `hammers`: wher
 
 Another kind of machine needs a field of its own in `Dive`, in `Evening`, in both halves of `Dive.travel`, and in `Dive.write` and `Dive.read`. If it moves, it also needs a last body in `Dive.bodies`. A list with one entry for each that stands in the zone, as the hammers have, leaves it out of zones without one.
 
+## Wildlife
+
+Healthy animals that live in the background are not in `creatures.blood`. Nothing can aim at, hurt or bump into them, and they never glow, because a glow means a sick animal.
+
+Harbor seals come to look at divers, so the server moves them, in `rules/seal.blood`. To put one in another zone, give its `Place` a `Haunt` in `seals`: where it hauls out, and the places in the water it swims between. Keep it away from anything that needs a diver's attention.
+
+Fish, crabs, clams and shorebirds are in `client/wildlife.blood`, and their bodies and shader in `client/critters.blood`. Each browser works them out for itself, so what they do may depend only on the dive's clock and tide and on where divers and their lamps are. Then two divers see nearly the same thing without a message being sent. `Wildlife.settle` lists where each lives, for the slough only.
+
 ## A page of the case
 
-All of it is in `rules/case.blood`: a line in `CasePage` and its words, then its questions in `Question`, their page in `Question.page` and their puzzles. Saves hold questions and answers by name. Each question's figure goes in `client/board.blood`, in `place_in` and `Hud.figure`; draw it in a file of your own.
+All of it is in `rules/case.blood`: a line in `CasePage` and its words, then its questions in `Question`, their page in `Question.page` and their puzzles. Saves hold questions and answers by name. Each question's figure goes in `place_in` and `Hud.figure` in `client/board.blood`; draw it in a file of your own, as `client/page_two.blood` does.
 
-A page opens when every answerable question on the one before it is answered, and its clues wait loose until then. The board shows how to turn to it by itself. Page one's _Whose machine was it?_ has no answers on purpose, so it holds nothing up.
+A page opens when every question on the one before it is answered, and its clues wait loose until then. The board shows how to turn to it by itself.
+
+A question whose clues are not all in the game yet has no `answers`. It takes the clues there are, says its `close`, and keeps its page open. Page two has two of these. _Which water feeds the bloom?_ waits for samples from the slough's stops 6 to 8, and _Whose machine was it?_ for the company signs at stop 7. Give each its answers when the last of its clues is in. Page one also asks whose machine it was, from the first clue to it until page two opens.
+
+A clue can be added to a question at any time. A party that has already answered it keeps the answer, and can still pin the new clue.
 
 ## A hint for newcomers
 
 All of it is in `client/lessons.blood`: a line in `Lesson` at the end, where doing the thing teaches it, and what the plate or the station says until then. Each browser keeps what its diver has learned, and one that dived before there were hints knows them all. Open the page with `?new` to be a newcomer again; it changes no save.
+
+## The opening
+
+`client/opening.blood` holds the story a new diver sees first: `story` has its lines and when each is up, `CUTS` when each scene begins, and `Opening.eye` and `Game.set_scene` where the plate looks and where the divers are. The plate is the game itself, so new looks for divers, animals and kelp show there at once. It must give away nothing the case board asks. `?new` shows it again, and so does T at the station.
 
 ## Messages
 
