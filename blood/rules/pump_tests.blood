@@ -291,6 +291,20 @@ test "the way through the pump opens only once it has stopped, and ends at the g
     }
 }
 
+test "a diver whom a pile has pushed up onto the bank behind the pump can swim off it" {
+    let reef = Zone.ElkhornSlough.reef()
+    let at = uv(PUMP.u - 5.49, PUMP.v + 10.93).at_height(CEILING)
+    assert floor_limit(reef.ground, at.x, at.z, DIVER) > CEILING
+    let furthest = 0.0
+    for i in 0..12 {
+        let turn = i.to_f64() * std.f64.PI / 6.0
+        let s = Body { at, vel: P3.ZERO, yaw: 0.0 }
+        for _ in 0..60 { swim(reef, mut s, Stroke { x: std.f64.cos(turn), z: std.f64.sin(turn) }, 1.0, 0.0, P3.ZERO, DT) }
+        furthest = std.f64.max(furthest, s.at.less(at).length())
+    }
+    assert furthest > 2.0
+}
+
 test "the water at the pipe can be sampled only by a diver who swims through the stopped pump" {
     let reef = Zone.ElkhornSlough.reef()
     for stopped in [false, true] {
