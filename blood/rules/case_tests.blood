@@ -299,3 +299,44 @@ test "page two’s end is due once to each diver, and waits for one who was away
     back.seat(reef, 1, B)
     assert !back.shelf(0).ending && back.shelf(1).ending
 }
+
+/// Settles every question of both pages, with whoever is here in agreement.
+fn Dive.close_case(mut d: Dive, reef: Reef) {
+    for q in Question.values() {
+        d.pin_all(reef, q)
+        for who in 0u64..2 { if d.divers[who].here { d.choose(reef, who, .Mark { question: q, answer: right_answer(q) }) } }
+    }
+}
+
+test "page two’s end comes to whoever dived for the case, and never by itself to someone new" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    // B climbs out once with an empty bag, and is gone for good before the first answer.
+    d.seat(reef, 1, B)
+    d.climb(1)
+    d.leave(1)
+    d.hold(1, HOLD + 1.0)
+    d.close_case(reef)
+    d.seat(reef, 1, "newcomer")
+    assert d.shelf(0).ending && !d.shelf(1).ending && d.shelf(1).case.closed(.Two)
+    // Helping out later changes nothing, nor does a save.
+    d.climb(1)
+    d.log.learn("newcomer", "lingcod")
+    let back = Dive.new(reef, Log.read(d.log.write()) ?? Log.new())
+    back.seat(reef, 0, B)
+    back.seat(reef, 1, "newcomer")
+    assert back.shelf(0).ending && !back.shelf(1).ending
+}
+
+test "a case worked out before the log kept who was in on it still owes them its end" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.close_case(reef)
+    d.log.learn(B, "octopus")
+    let old = ""
+    for line in d.log.write().split("\n") { if line.len() > 0 && !line.starts_with("crew ") { old.push("$line\n") } }
+    let back = Dive.new(reef, Log.read(old) ?? Log.new())
+    back.seat(reef, 0, B)
+    back.seat(reef, 1, "newcomer")
+    assert back.shelf(0).ending && !back.shelf(1).ending
+}
