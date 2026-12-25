@@ -405,3 +405,24 @@ test "it lets a diver in the gate's surge go, until the valve has stilled the su
         assert (d.drone.prey == .Some(0u64)) == (open == 1.0)
     }
 }
+
+test "however late a diver who has yet to break one meets its second shock, there is more time to get clear of it" {
+    let reef = Reef.cannery_row()
+    let waits: Vec<f64> = []
+    for beaten in [true, false] {
+        let d = alone_by_the_drone(reef, .Medic)
+        if beaten { d.log.finds.push(Find { item: .DroneHousing, by: [d.who[0].clone()], trip: 1 }) }
+        for _i in 0..12 { let _ = d.next_charge(reef, false) }
+        d.drone.hull = 1.0
+        let _ = d.next_charge(reef, false)
+        let wait: f64 = 0.0
+        for _i in 0..120 {
+            d.fight(reef, DT)
+            wait += DT
+            if d.events.any({ e => e is .Shocked }) { break }
+        }
+        waits.push(wait)
+    }
+    assert near(waits[0], 1.0, 0.1)
+    assert waits[1] > waits[0] + 0.8
+}

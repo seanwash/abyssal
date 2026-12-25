@@ -33,6 +33,8 @@ const RESTS: f64 = 1.0
 /// with each charge. Twice as much goes with one whose shock everyone slips.
 const DALLIES: f64 = 1.2
 const SHORTENS: f64 = 0.12
+/// The least of it left for a second shock, which comes while they are still getting clear of the first.
+const SECOND_LEAST: f64 = 0.9
 /// Seconds it stays shut and keeps off once a section of its hull gives way.
 const REELS: f64 = 2.6
 
@@ -338,7 +340,7 @@ fn Dive.new_to_drones(d: Dive, i: u64) -> bool { d.drone.earlier == 0 && !(d.log
 fn Drone.wind_up(mut m: Drone, new: bool, second: bool) {
     let left = m.hull.ceil()
     let whole = if second { 1.0 } else if left >= 3.0 { 1.3 } else { 1.15 }
-    if new { whole += std.f64.max(0.0, DALLIES - SHORTENS * m.charges.to_f64()) }
+    if new { whole += std.f64.max(if second { SECOND_LEAST } else { 0.0 }, DALLIES - SHORTENS * m.charges.to_f64()) }
     if !second { m.charges += 1 }
     m.doing = .Charge { ready: 0.0, rate: 1.0 / whole, again: left <= 1.0 && !second }
 }
