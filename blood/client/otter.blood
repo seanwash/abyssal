@@ -21,7 +21,7 @@ fn long_hair(dry: f32) -> f32 { mix(0.022, 0.062, dry) }
 /// Wet fur: hairs clumped into points that lie back along the body, dark at the root and pale at the tip.
 /// `up` is how far up the hair this skin is, 0 to 1, and `how` how dry and fluffy it is.
 pub const PELT: str = r#"
-void sicken(vec3 q, float core, float ill, inout Matter m);
+void sicken(vec3 q, vec2 at, float core, float ill, inout Matter m);
 void pelt(vec3 q, float dots, float how, float up, float ill, vec3 n, inout Matter m) {
   float long_ = mix(0.022, 0.062, how), r = length(q.xy);
   // Back down the hair to its root: out from the skin, and swept toward the tail.
@@ -37,7 +37,7 @@ void pelt(vec3 q, float dots, float how, float up, float ill, vec3 n, inout Matt
   m.high = (point * 0.010 + hair * 0.004) * (1.0 - up * 0.5);
   m.gloss = mix(0.42, 0.08, how); m.sheen = mix(0.13, 0.03, how) * up; m.rim = 0.5 + 0.5 * how;
   // It is her skin that is sick, and her fur half hides it.
-  sicken(q * vec3(6.5, 6.5, 4.2), 0.66, ill, m);
+  sicken(q * vec3(4.8, 4.8, 3.2), vec2(atan(q.x, q.y) * 0.95, q.z * 3.0), 0.52, ill, m);
   m.lit *= 0.42 - 0.14 * up;
 }
 "#
