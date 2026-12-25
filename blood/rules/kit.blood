@@ -15,6 +15,8 @@ pub const REEL: f64 = 6.0
 /// song. For anyone else it is back before the harpoon has reeled in.
 const TURNED: f64 = 4.0
 const SPARES: f64 = 2.0
+/// The most a stronger harpoon adds to that, as a share, or it would never come back at all.
+const COWS: f64 = 0.4
 /// How fast it shies from the bolt, in metres a second.
 const SHY: f64 = 6.5
 pub const PING_REACH: f64 = 15.0
@@ -112,7 +114,7 @@ fn Dive.turn_aside(mut d: Dive, i: u64, by: u64) {
     if !d.fire(by, REEL) { return }
     // A strike that never came leaves a newcomer as much warning of the next.
     if d.beasts[i].strikes > 0 { d.beasts[i].strikes -= 1 }
-    d.beasts[i].back_off((TURNED + d.beasts[i].lingers(SPARES, 0.0)) * (1.0 + d.divers[by].build.share(.Harpoon)))
+    d.beasts[i].back_off((TURNED + d.beasts[i].lingers(SPARES, 0.0)) * (1.0 + std.f64.min(COWS, d.divers[by].build.share(.Harpoon))))
     let away = d.beasts[i].body.at.less(d.divers[by].body.at)
     d.beasts[i].body.vel = P3 { x: away.x, y: away.y * 0.3, z: away.z }.unit().times(SHY)
     d.events.push(Event.Turned { beast: i, by })

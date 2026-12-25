@@ -196,7 +196,7 @@ fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     let s = Shelf {
         trips, yours: flags & 1 != 0, kept: if flags & 2 != 0 { .Saved } else if flags & 4 != 0 { .Failed } else { .Nowhere }, fresh: [], entries: []
         case: Case { pins: [], settled: [], marks: [] }, gear: Rack { hung: [], fresh: 0 }, zones: [], heading: [.None, .None]
-        outlook: Outlook { open: false, offers: [], asks: [.None, .None] }
+        outlook: Outlook { offers: [], asks: [.None, .None] }
     }
     for _i in 0..r.u8()? { s.fresh.push(Item.at(r.u8()?.to_u64())?) }
     for _i in 0..r.u8()? {

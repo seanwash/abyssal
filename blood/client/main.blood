@@ -738,8 +738,9 @@ fn sight(d: rules.Diver) -> f32 { (1.0 + d.build.share(.Light)).to_f32() }
 
 /// Rings out for rare and named gear the first time a lamp or a ping reaches it.
 fn Game.ring(mut g: Game, piece: rules.Piece) needs { Speaker } {
-    if piece.tier() == rules.Tier.Tuned || g.rung.any({ id => id == piece.id }) { return }
+    if !piece.fine() || g.rung.any({ id => id == piece.id }) { return }
     g.rung.push(piece.id)
+    if g.rung.len() == 1 && !g.shelf.gear.hung.any({ h => h.piece.fine() }) { g.hud.tell("The first ${if piece.tier() == rules.Tier.Named { "named" } else { "rare" }} piece you have found: ${piece.name()}. Bring it up to keep it.", tier_ink(piece.tier()), 7.0) }
     Speaker.play(if piece.tier() == rules.Tier.Named { g.voices.named } else { g.voices.rare }, 0.8, 1.0, 0.0)
 }
 
