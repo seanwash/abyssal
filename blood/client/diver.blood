@@ -503,7 +503,7 @@ fn Mesh.arm(mut m: Mesh, f: Frame, p: Pose, side: f32, carries: bool, o: Outfit)
 /// has to be pried. One who carries a tool keeps their right hand for it.
 fn both_hands(d: rules.Dive, i: u64) -> bool {
     d.divers[i].stroke.act && match d.target(i) {
-        .Hold { .. } | .Rung { .. } | .Wheel | .Valve | .Lever { .. } => true
+        .Hold { .. } | .Rung { .. } | .Wheel | .Valve | .Lever { .. } | .Frond => true
         .Bolt { by_hand, .. } | .Rope { by_hand, .. } => by_hand
         .Works => true
         .Bag { find } => d.haul[find].thing.pry()
@@ -530,6 +530,7 @@ fn Game.reaches_for(g: Game, i: u64) -> Option<math.Vec3> {
         .Rope { rope, .. } => .Some(to_v3(rules.rope_at(rope)))
         .Works => .Some(to_v3(rules.works_at()))
         .Mite { mite } => .Some(to_v3(d.pump.mites[mite].body.at))
+        .Frond => .Some(grasps_at(d.divers[i].body))
         .Climb | .Nothing => .None
     }
 }

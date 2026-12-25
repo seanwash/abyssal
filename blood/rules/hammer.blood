@@ -191,12 +191,12 @@ fn Dive.hammer_near(d: Dive, me: u64) -> Option<(Target, f64)> {
 }
 
 /// What diver `i` has a grip on at a hammer while they hold the key and swim nowhere. A blow shakes
-/// every hand off a bolt for a moment.
+/// every hand off a bolt for a moment, but for one who is dug in.
 fn Dive.hammer_grip(d: Dive, i: u64, stroke: Stroke) -> Option<P3> {
     if !stroke.act || stroke.x != 0.0 || stroke.y != 0.0 || stroke.z != 0.0 { return .None }
     match d.target(i) {
         .Lever { hammer } => .Some(d.hammers[hammer].lever_at())
-        .Bolt { hammer, bolt, by_hand } => if by_hand && d.hammers[hammer].since >= JOLT { .Some(d.hammers[hammer].bolt_at(bolt)) } else { .None }
+        .Bolt { hammer, bolt, by_hand } => if by_hand && !d.jolted(i, hammer) { .Some(d.hammers[hammer].bolt_at(bolt)) } else { .None }
         _ => .None
     }
 }
@@ -216,9 +216,12 @@ fn Dive.hammer_answers(d: Dive, me: u64, h: u64) -> bool {
     v.reload <= 0.0 && (v.carries(.Harpoon) || v.carries(.Sonar) && !d.hammers[h].sounded)
 }
 
+/// Whether hammer `h` has just shaken diver `i`'s hands off its bolts.
+fn Dive.jolted(d: Dive, i: u64, h: u64) -> bool { d.hammers[h].since < JOLT && !d.divers[i].dug_in() }
+
 /// Diver `by` works at a bolt with their hands for a step.
 fn Dive.work_bolt(mut d: Dive, h: u64, bolt: u64, by: u64, dt: f64) {
-    if d.hammers[h].since < JOLT { return }
+    if d.jolted(by, h) { return }
     d.turn_bolt(h, bolt, by, dt / BOLT_WORK * (if d.divers[by].carries(.Medic) { SHEARS } else { 1.0 }))
 }
 
@@ -361,10 +364,10 @@ fn Dive.run_ring(mut d: Dive, h: u64) {
         d.hammers[h].ringed[i] = true
         if !d.divers[i].swimming() || !d.hammers[h].low(d.divers[i].body.at) { continue }
         let out = P3 { x: to.x, y: 0.0, z: to.z }.unit().times(HEAVE * (1.0 - 0.6 * far / RING_REACH))
-        d.divers[i].body.vel = d.divers[i].body.vel.plus(out).plus(P3 { x: 0.0, y: 1.0, z: 0.0 })
+        d.shove(i, out.plus(P3 { x: 0.0, y: 1.0, z: 0.0 }))
         if far > RING_HURTS { continue }
         d.events.push(Event.Bite { who: i })
-        d.divers[i].air -= RING_AIR * d.divers[i].build.felt()
+        d.divers[i].air -= RING_AIR * d.divers[i].felt()
         if d.divers[i].air <= 0.0 { let _ = d.go_down(i) }
     }
 }

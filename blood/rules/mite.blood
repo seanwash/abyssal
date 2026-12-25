@@ -187,7 +187,7 @@ fn Dive.mite_shocks(mut d: Dive, n: u64) {
     for i in 0u64..2 {
         let to = d.divers[i].body.at.less(from)
         if !d.divers[i].swimming() || to.length() > MITE_REACH { continue }
-        d.divers[i].body.vel = d.divers[i].body.vel.plus(to.unit().times(MITE_THROW))
+        d.shove(i, to.unit().times(MITE_THROW))
         d.pump_hurts(i, MITE_AIR, .Mite)
     }
 }

@@ -510,7 +510,7 @@ fn Dive.ray_step(mut d: Dive, mut b: Beast, was: Ray, reef: Reef, dt: f64) {
             if touched {
                 r.tailed = TAIL_RESTS
                 b.mind = .Ray(r)
-                d.divers[who].body.vel = d.divers[who].body.vel.plus(P3 { y: 0.0, ..to }.unit().times(3.0))
+                d.shove(who, P3 { y: 0.0, ..to }.unit().times(3.0))
                 d.wound(mut b, who, TAIL_AIR)
             }
             if touched || now >= REARS && near {

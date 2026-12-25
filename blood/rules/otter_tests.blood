@@ -130,7 +130,7 @@ test "however far a diver tries to take the otter’s pup, it stays in the bend,
     }
 }
 
-test "the otter leaves her serum once her pup is back with her, and not before" {
+test "the otter leaves her serum and Otter's Raft once her pup is back with her, and not before" {
     let reef = Zone.ElkhornSlough.reef()
     let d = at_the_bend(reef, .Sonar, 30.0)
     let wait: f64 = 0.0
@@ -141,6 +141,7 @@ test "the otter leaves her serum once her pup is back with her, and not before" 
         let serum = d.haul.any({ x => x.thing is .Find { item } && item == Item.OtterSerum && x.lot != Lot.Away })
         if b.calm && !(o.pup is .Home { .. }) { parted = true }
         if serum {
+            assert d.haul.any({ x => x.lot == Lot.Lying && x.thing is .Gear { piece } && piece.title == (Title.Named { power: .Raft }) })
             assert parted && b.calm && o.pup is .Home { .. }
             return
         }

@@ -10,7 +10,7 @@ namespace rules
 @derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Stat { Air, Depth, Guard, Swim, Calm, Reload, Harpoon, Ping, Medic, Light, Luck, Bag, Aura }
 
 /// The rule of the dive that a named piece changes.
-@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Power { ElephantSeal, Siphonophore, Killdeer, Mola, Midshipman, Dolphin, Otter, Oystercatcher, Octopus, LeopardShark }
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Power { ElephantSeal, Siphonophore, Killdeer, Mola, Midshipman, Dolphin, Otter, Oystercatcher, Octopus, LeopardShark, HarborSeal, Innkeeper, Raft }
 
 /// One line on a piece: percent of a stat, or whole bag slots.
 @derive(Copy, Eq) pub struct Perk { pub stat: Stat, pub amount: i32 }
@@ -38,7 +38,10 @@ fn Stat.facts(s: Stat) -> StatFacts {
 }
 
 /// Whether only calming its own animal or stopping the pump gives it, and never chance.
-fn Power.given(p: Power) -> bool { p is .Octopus | .LeopardShark }
+fn Power.given(p: Power) -> bool { p is .Octopus | .LeopardShark | .Raft }
+
+/// Whether it comes from the slough.
+fn Power.of_slough(p: Power) -> bool { p is .LeopardShark | .HarborSeal | .Innkeeper | .Raft }
 
 /// The line in words, such as "12% faster calming".
 pub fn Perk.words(p: Perk) -> str {
@@ -139,6 +142,25 @@ pub fn Power.facts(p: Power) -> PowerFacts {
             note: "Leopard sharks ride the flood into the slough to feed over the mud, and leave with the ebb."
             lost: "currents push you back again"
         }
+        .HarborSeal => PowerFacts {
+            name: "Harbor Seal’s Whisker", slot: .Lamp, perks: [Perk { stat: .Light, amount: 10 }, Perk { stat: .Luck, amount: 15 }]
+            power: "Animals and machines leave a glowing trail as they move. You see it even through murk."
+            note: "A blindfolded harbor seal can follow the wake of something that swam by half a minute before, by its whiskers alone."
+            lost: "animals and machines leave no trail"
+        }
+        .Innkeeper => PowerFacts {
+            name: "Innkeeper’s Burrow", slot: .Rig, perks: [Perk { stat: .Guard, amount: 10 }, Perk { stat: .Calm, amount: 10 }]
+            power: "Stay still on the bottom and you dig in. Nothing can shove you or break your grip, but hits cost you half as much air again."
+            note: "The fat innkeeper worm lives in a burrow it digs in the mud, and shares it with crabs, clams and small fish."
+            lost: "you no longer dig in on the bottom"
+            toll: .Some(Toll { on: "hits cost half as much again while you’re dug in", off: "hits cost no more on the bottom" })
+        }
+        .Raft => PowerFacts {
+            name: "Otter’s Raft", slot: .Tank, perks: [Perk { stat: .Air, amount: 8 }, Perk { stat: .Medic, amount: 20 }]
+            power: "Hold on to kelp or eelgrass and you use almost no air."
+            note: "Sea otters wrap themselves in kelp or eelgrass to rest, so that they don’t drift away. A group of them at rest is called a raft."
+            lost: "kelp and eelgrass no longer spare your air"
+        }
     }
 }
 
@@ -206,23 +228,14 @@ fn Rng.perk(mut r: Rng, stat: Stat) -> Perk {
 }
 
 /// A new piece, without its id. `luck` raises the odds of the finer tiers, as a share of the usual
-/// ones, and a `fine` one, such as a machine's salvage, is never tuned. A named piece is one the
-/// party does not have, by `owned`, until it has them all.
-fn roll(mut rng: Rng, luck: f64, fine: bool, owned: [bool; 10]) -> Piece {
+/// ones, and a `fine` one, such as a machine's salvage, is never tuned. A named piece is one of `pool`.
+fn roll(mut rng: Rng, luck: f64, fine: bool, pool: [Power]) -> Piece {
     let better = 1.0 + std.f64.max(luck, 0.0)
     let most = std.f64.min(MOST_FINE, FINE_CHANCE * better)
     // Rolling only among the tiers allowed keeps named against rare at the same odds.
     let r = rng.next() * (if fine { most } else { 1.0 })
     if r < std.f64.min(MOST_NAMED, NAMED_CHANCE * better) {
-        let left: Vec<Power> = []
-        let all: Vec<Power> = []
-        for p in Power.values() {
-            if p.given() { continue }
-            all.push(p)
-            if !owned[p.tag()] { left.push(p) }
-        }
-        let power = if left.len() > 0 { left[rng.below(left.len())] } else { all[rng.below(all.len())] }
-        return power.piece(rng.below(3))
+        return pool[rng.below(pool.len())].piece(rng.below(3))
     }
     let slot = Slot.values()[rng.below(4)]
     let facts = slot.facts()
@@ -259,7 +272,7 @@ pub fn Family.found(f: Family, logged: [Item]) -> u64 {
 }
 
 /// Everything a diver wears and the party's boons, added up.
-@derive(Copy) pub struct Build { sums: [i32; 13] = [0; 13], powers: [bool; 10] = [false; 10] }
+@derive(Copy) pub struct Build { sums: [i32; 13] = [0; 13], powers: [bool; 13] = [false; 13] }
 
 fn Build.add(mut b: Build, p: Perk) { b.sums[p.stat.tag()] += p.amount }
 fn Build.put_on(mut b: Build, p: Piece) {
@@ -361,7 +374,7 @@ fn Dive.air_used(d: Dive, i: u64) -> f64 {
     let v = d.divers[i]
     let deep = if v.build.has(.ElephantSeal) { 0.0 } else { 1.0 - std.f64.min(0.8, v.build.share(.Depth)) }
     let buddys = if d.together() { d.divers[1 - i].build.share(.Aura) } else { 0.0 }
-    (0.75 + std.f64.max(0.0, -v.body.at.y) * 0.06 * deep) * spared(v.build.share(.Air) + buddys)
+    (0.75 + std.f64.max(0.0, -v.body.at.y) * 0.06 * deep) * spared(v.build.share(.Air) + buddys) * (if d.rafts(i) { RAFTED } else { 1.0 })
 }
 
 fn Dive.together(d: Dive) -> bool { d.divers[0].swimming() && d.divers[1].swimming() && d.divers[0].body.at.dist(d.divers[1].body.at) < TOGETHER }
@@ -401,17 +414,28 @@ fn Dive.luck(d: Dive) -> f64 {
     best
 }
 
+/// The named pieces chance could bring here: those the party does not have, by `owned`, until it has them
+/// all. The slough's own come first there, and turn up elsewhere once the party may dive in the slough.
+fn Dive.pool(d: Dive, owned: [bool; 13]) -> Vec<Power> {
+    let here = d.place.zone == Zone.ElkhornSlough
+    let known = here || d.log.opens(.ElkhornSlough)
+    let all = [p for p in Power.values() if !p.given() && (known || !p.of_slough())]
+    let left = [p for p in all if !owned[p.tag()]]
+    let first = [p for p in left if here && p.of_slough()]
+    if first.len() > 0 { first } else if left.len() > 0 { left } else { all }
+}
+
 /// Rolls a piece this party has no other of, or makes the one that `reward` names. A party that has
 /// that one already gets a `fine` roll.
 fn Dive.roll_piece(mut d: Dive, luck: f64, fine: bool, reward: Option<Power>) -> Piece {
     let had: Vec<Piece> = []
     for p in d.log.locker.pieces { had.push(p) }
     for l in d.haul { if l.thing is .Gear { piece } && l.lot != Lot.Away { had.push(piece) } }
-    let owned: [bool; 10] = [false; 10]
+    let owned: [bool; 13] = [false; 13]
     for p in had { if p.title is .Named { power } { owned[power.tag()] = true } }
     let piece = match reward {
         .Some(p) if !owned[p.tag()] => p.piece(d.chance.below(3))
-        _ => roll(mut d.chance, luck, fine || reward.is_some(), owned)
+        _ => roll(mut d.chance, luck, fine || reward.is_some(), d.pool(owned))
     }
     let id: u16 = 0
     while id == 0 || had.any({ p => p.id == id }) { id = d.chance.below(65536).to_u16() }
@@ -463,6 +487,14 @@ fn Dive.loosen(mut d: Dive, i: u64, by: u64, fine: bool, reward: Option<Power>) 
         d.haul[k] = Loot { thing: .Gear { piece }, lot: .Lying, at, home: at, fall: -0.2, fresh: SEEN, held_off: .Some(by), ..l }
         d.events.push(Event.Left { find: k })
     }
+}
+
+/// Puts the piece whose power is called `name` on diver `i`, for looking at what it does.
+pub fn Dive.lend(mut d: Dive, i: u64, name: str) {
+    let .Some(power) = Power.from_name(name) else { return }
+    let id = 60000 + power.tag().to_u16()
+    d.log.locker.pieces.push(Piece { id, ..power.piece(0) })
+    let _ = d.wear(i, id)
 }
 
 /// That diver `who` wears a piece.
@@ -639,7 +671,7 @@ fn read_piece(mut r: std.bytes.Reader) -> Option<Piece> {
     let tier = r.u8()?
     let first = r.u8()?.to_u64()
     let second = r.u8()?.to_u64()
-    if make > 2 || first > 11 || second > 11 { return .None }
+    if make > 2 || tier < 2 && (first > 11 || second > 11) { return .None }
     let p = Piece { id, slot, make, title: if tier == 0 { .Tuned } else if tier == 1 { .Rare { first, second } } else { .Named { power: Power.at(first)? } } }
     let count = r.u8()?.to_u64()
     if count > MOST_PERKS { return .None }

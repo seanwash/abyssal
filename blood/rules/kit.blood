@@ -84,7 +84,7 @@ pub fn Dive.kit_answers(d: Dive, me: u64) -> bool {
     if v.swimming() && v.carries(.Harpoon) && d.shark_near(me) { return true }
     match d.target(me) {
         .Calm { beast } => d.beasts[beast].deaf() && (v.carries(.Sonar) || v.carries(.Harpoon) && d.beasts[beast].turns())
-        .Nothing => v.swimming() && v.carries(.Sonar)
+        .Nothing | .Frond => v.swimming() && v.carries(.Sonar)
         _ => false
     }
 }

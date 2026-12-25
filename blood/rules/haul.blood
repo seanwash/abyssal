@@ -174,7 +174,7 @@ fn Dive.keep_hand(mut d: Dive, i: u64, dt: f64) {
         return
     }
     d.divers[i].hand_age += dt
-    if d.divers[i].stroke.act || !(target is .Nothing) || d.divers[i].hand_age > STALE { d.divers[i].hand = .None }
+    if d.divers[i].stroke.act || !(target is .Nothing | .Frond) || d.divers[i].hand_age > STALE { d.divers[i].hand = .None }
 }
 
 /// What a diver's last press of the key is doing about finds.
@@ -199,7 +199,7 @@ fn Dive.grabs(mut d: Dive, i: u64, pressed: bool, dt: f64) -> Option<u64> {
     let grasp = d.divers[i].grasp
     if pressed {
         // A find only just gone from reach still counts, though nothing is offered.
-        grasp = if target is .Nothing || target is .Bag { .. } { .Reaching { left: EARLY } } else { .Idle }
+        grasp = if target is .Nothing | .Frond || target is .Bag { .. } { .Reaching { left: EARLY } } else { .Idle }
         d.divers[i].grasp = grasp
         target = d.target(i)
     } else {

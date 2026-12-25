@@ -155,7 +155,7 @@ fn Beast.rouse(mut b: Beast, dt: f64) {
 /// animal backs off, `b` included, so check what it is doing again afterwards.
 fn Dive.wound(mut d: Dive, mut b: Beast, i: u64, air: f64) {
     d.events.push(Event.Bite { who: i })
-    d.divers[i].air -= air * d.divers[i].build.felt()
+    d.divers[i].air -= air * d.divers[i].felt()
     if d.divers[i].air <= 0.0 && d.go_down(i) { b.back_off(RESCUE_WINDOW) }
 }
 

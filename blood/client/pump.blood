@@ -474,6 +474,7 @@ fn pump_caption(d: rules.Dive, me: u64) -> Option<Caption> {
     let danger = match before { .Some(i) => under && k.vents(i), .None => false }
     let pulled = before == .Some(k.live) && under && k.breath == rules.Breath.Draws && out < 4.2
     let (act, stuck) = if danger { ("Red lamps: this mouth is about to blast. Get aside, or rise [K] above the corks", false) }
+        else if pulled && v.dug_in() && out > 1.8 { ("You’re dug in: it pulls, but it can’t have you", false) }
         else if pulled { ("It has hold of you: swim aside, or rise [K] above the corks", false) }
         else { pump_act(d, me, target) }
     // A diver short of air is told that first, unless their hands are on something that ends the danger.

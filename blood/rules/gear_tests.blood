@@ -50,13 +50,10 @@ test "rolls keep the odds luck gives them, and every line stays in its range" {
         let best: f64 = 0.0
         let good: f64 = 0.0
         for _i in 0..8000 {
-            let p = roll(mut rng, luck, fine, [false; 10])
+            let p = roll(mut rng, luck, fine, [Power.Mola])
             if p.tier() == Tier.Named { best += 1.0 }
             if p.tier() != Tier.Tuned { good += 1.0 }
-            if p.title is .Named { power } {
-                assert !power.given()
-                continue
-            }
+            if p.tier() == Tier.Named { continue }
             let lines = p.lines()
             assert lines.len() == (if p.tier() == Tier.Rare { 4u64 } else { 2 })
             for i in 0..lines.len() {
@@ -71,19 +68,50 @@ test "rolls keep the odds luck gives them, and every line stays in its range" {
 }
 
 test "a party finds every named piece once before any comes twice" {
-    let rng = Rng.new(4)
-    let owned: [bool; 10] = [false; 10]
+    let d = evening(Reef.cannery_row())
+    let owned: [bool; 13] = [false; 13]
     let found: u64 = 0
     while found < 7 {
-        if roll(mut rng, 9.0, true, owned).title is .Named { power } {
+        if d.roll_piece(9.0, true, .None).title is .Named { power } {
             assert !owned[power.tag()]
             owned[power.tag()] = true
+            d.log.locker.pieces.push(named(found.to_u16() + 1, power))
             found += 1
         }
     }
     let again = false
-    for _i in 0..100 { if roll(mut rng, 9.0, true, owned).title is .Named { .. } { again = true } }
+    for _i in 0..100 { if d.roll_piece(9.0, true, .None).title is .Named { .. } { again = true } }
     assert again
+}
+
+/// The named pieces that chance brings a party in `n` lucky rolls, by power, with none lying about.
+fn Dive.luck_brings(mut d: Dive, n: u64) -> [bool; 13] {
+    for l in mut d.haul { l.lot = .Away }
+    let got: [bool; 13] = [false; 13]
+    for _i in 0..n { if d.roll_piece(9.0, true, .None).title is .Named { power } { got[power.tag()] = true } }
+    got
+}
+
+test "the slough's gear comes first in the slough, and in Cannery Row only once the slough is open" {
+    let closed = evening(Reef.cannery_row())
+    let shut = closed.luck_brings(2000)
+    let open = evening(Reef.cannery_row())
+    open.log = well_read()
+    let row = open.luck_brings(2000)
+    let slough = Dive.new(Zone.ElkhornSlough.reef(), well_read())
+    let there = slough.luck_brings(2000)
+    for p in Power.values() {
+        let chance = p is .HarborSeal | .Innkeeper
+        let rewarded = p is .Octopus | .LeopardShark | .Raft
+        assert shut[p.tag()] == (!chance && !rewarded)
+        assert row[p.tag()] == !rewarded
+        assert there[p.tag()] == chance
+    }
+    // With both in the locker, the slough brings the rest.
+    slough.log.locker.pieces.push(named(1, .HarborSeal))
+    slough.log.locker.pieces.push(named(2, .Innkeeper))
+    let rest = slough.luck_brings(2000)
+    assert rest[Power.Mola.tag()] && !rest[Power.HarborSeal.tag()] && !rest[Power.Innkeeper.tag()]
 }
 
 /// Whether `at` is clear of every boulder, with room beside it for a diver whose key reaches it.
@@ -221,6 +249,12 @@ test "a log keeps gear and who wears it, and one damaged piece loses nothing els
     for bad in ["swim:six", "swim:101", "swim:4000000000", "swim:-2147483648"] {
         let hurt = Log.read(text.replace("swim:6", bad)) ?? Log.new()
         assert hurt.locker.pieces.len() == 2 && hurt.locker.wearer(300).is_none() && hurt.locker.wearer(7) == .Some(A)
+    }
+    for p in Power.values() {
+        let kept = Log.new()
+        kept.locker.pieces.push(named(9, p))
+        let read = Log.read(kept.write()) ?? Log.new()
+        assert read.locker.pieces.len() == 1 && read.locker.pieces[0].title == (Title.Named { power: p })
     }
     // 65836 is 300 once cut to the two bytes an id has.
     let far = Log.read(text.replace(" 300", " 65836")) ?? Log.new()
@@ -374,8 +408,6 @@ fn Dive.gear_of(d: Dive, i: u64) -> u64 {
 
 test "an animal's own reward comes once, never by chance, and a party that has it gets a finer roll" {
     let reef = Reef.cannery_row()
-    let rng = Rng.new(5)
-    for _i in 0..4000 { assert !(roll(mut rng, 9.0, true, [false; 10]).title is .Named { power: .Octopus }) }
     let d = evening(reef)
     for i in 0u64..3 {
         d.free_reward(i, 0, .Octopus)

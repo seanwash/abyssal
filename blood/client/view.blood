@@ -253,7 +253,7 @@ fn View.full(v: View, program: u32) needs { Gpu } {
 
 pub fn View.draw(
     mut v: View, m: Moment, reef: rules.Reef, mut scenery: Scenery, forest: Forest, plankton: Plankton,
-    bubbles: Bubbles, mud: Mud, shafts: Shafts, creatures: [Creature], w: u32, h: u32,
+    bubbles: Bubbles, mud: Mud, shafts: Shafts, wakes: Wakes, creatures: [Creature], w: u32, h: u32,
 ) needs { Gpu } {
     v.fit(
         std.num.max((w.to_f32() * v.quality).to_u32(), 64),
@@ -332,6 +332,7 @@ pub fn View.draw(
     bubbles.draw()
     Gpu.use_program(shafts.program, v.globals)
     shafts.draw()
+    wakes.draw(v.globals)
 
     Gpu.state(false, false, false)
     Gpu.pass(t.haze, 0.0, 0.0, 0.0)
