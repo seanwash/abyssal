@@ -200,7 +200,7 @@ fn Dive.nearest_pit(d: Dive, p: P3) -> u64 {
 }
 
 /// The pit diver `i` is over or in.
-fn Dive.over_pit(d: Dive, i: u64) -> Option<u64> {
+pub fn Dive.over_pit(d: Dive, i: u64) -> Option<u64> {
     let at = d.divers[i].body.at
     let pit = d.nearest_pit(at)
     if d.off_pit(pit, at) < PIT_ROUND { .Some(pit) } else { .None }

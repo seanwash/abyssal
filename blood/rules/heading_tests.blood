@@ -37,7 +37,7 @@ test "a diver who swims at the mark comes to every clue from every line, whateve
             for line in 0..zone.place().lines.len() {
                 for since in [5.0f64, 80.0] {
                     let d = at_line(reef, line, since)
-                    assert d.heads_for(reef, g.at, if g.near == HIDING { HIDING } else { std.f64.min(g.near, 6.0) }, y)
+                    assert d.heads_for(reef, g.at, std.f64.min(g.near, 6.0), y)
                 }
             }
         }
