@@ -37,8 +37,22 @@ pub fn Beast.nature(b: Beast) -> Nature {
     }
 }
 
-/// Its song, the same every time you meet one.
-pub fn Beast.notes(b: Beast) -> Vec<Note> {
+/// Its song, the same every time you meet one but on a restless evening.
+pub fn Beast.notes(b: Beast) -> Vec<Note> { b.notes_with(b.turned) }
+
+/// Its song with note `turned` changed from a tap to a hold or back. The octopus's last verse has a change of its own.
+fn Beast.notes_with(b: Beast, turned: Option<u64>) -> Vec<Note> {
+    let notes = b.own_notes()
+    if b.mind is .Octopus(o) && o.verse == 2 { return notes }
+    if turned is .Some(i) { if i < notes.len() { notes[i].beat = if notes[i].beat == Beat.Long { Beat.Short } else { Beat.Long } } }
+    notes
+}
+
+/// Its song as it is heard now. While it sings a finished one back, that is the one the divers finished, though
+/// it may want another next.
+pub fn Beast.heard_notes(b: Beast) -> Vec<Note> { if b.was.is_some() && b.song.listening > LISTENS { b.notes_with(b.was) } else { b.notes() } }
+
+fn Beast.own_notes(b: Beast) -> Vec<Note> {
     match b.mind {
         .Lingcod(_) => lingcod_song()
         .Cabezon(_) => cabezon_song()
@@ -55,7 +69,7 @@ pub fn Beast.sounding_notes(b: Beast) -> Vec<Note> {
     if b.mind is .Ray(r) && b.song.listening > LISTENS && !r.echoes {
         return batray_phrase((r.phrase + PHRASES - 1) % PHRASES)
     }
-    b.notes()
+    b.heard_notes()
 }
 
 /// Its kind's name in a party's log, which keeps whose songs each diver knows.

@@ -1,0 +1,45 @@
+/// A night dive: moonlit water, lamps that sink to an ember while their diver holds still and flare as they
+/// swim, and the light that living things give off, which a flaring lamp drowns. `Dive.flares` says who is
+/// swimming, so each browser works out both lamps alike.
+namespace client
+
+/// How bright an ember is beside a lamp in full flare.
+const BANKED: f32 = 0.05
+/// How fast a lamp flares and how fast it sinks, a second.
+const FLARES: f32 = 5.0
+const SINKS: f32 = 2.6
+
+@derive(Copy) pub struct Lights {
+    /// How far night has fallen, and how far each lamp has flared, 0 to 1.
+    pub night: f32 = 0.0
+    flare: [f32; 2] = [0.0, 0.0]
+    /// Seconds each lamp still dazzles animals.
+    glare: [f64; 2] = [0.0, 0.0]
+}
+
+/// Night falls and lifts as an evening begins, and each lamp follows its diver's keys.
+pub fn Lights.step(mut l: Lights, d: rules.Dive, dt: f32) {
+    l.night += ((if d.tonight.night { 1.0 } else { 0.0 }) - l.night) * (1.0 - std.f32.exp(-1.5 * dt))
+    if !d.tonight.night && l.night < 0.01 { l.night = 0.0 }
+    for i in 0u64..2 {
+        let swims = d.flares(i)
+        l.glare[i] = d.glare(i, l.glare[i], dt.to_f64())
+        l.flare[i] += ((if swims { 1.0 } else { 0.0 }) - l.flare[i]) * (1.0 - std.f32.exp(-(if swims { FLARES } else { SINKS }) * dt))
+    }
+}
+
+/// Whether animals are too dazzled by diver `i`'s lamp to hear a note.
+pub fn Lights.dazzles(l: Lights, i: u64) -> bool { l.glare[i] > 0.0 }
+
+/// How bright diver `i`'s lamp is, as a share of what it is by day.
+pub fn Lights.lamp(l: Lights, i: u64) -> f32 { 1.0 - l.night * (1.0 - BANKED) * (1.0 - l.flare[i]) }
+/// How strongly what lives shows its own light to diver `me`. An animal is never lost altogether.
+pub fn Lights.living(l: Lights, me: u64) -> f32 { l.night * (1.0 - 0.6 * l.flare[me]) }
+/// How strongly diver `i`'s ember lights what is under them. It never goes out.
+pub fn Lights.ember(l: Lights, i: u64) -> f32 { l.night * (1.0 - 0.5 * l.flare[i]) }
+
+/// The same water with night `k` fallen over it: bluer, and lit only by the moon.
+pub fn Mood.darkened(m: Mood, k: f32) -> Mood {
+    let deep = m.color.scale(0.25).add(v3(0.006, 0.024, 0.062))
+    Mood { color: m.color.lerp(deep, k), dark: m.dark + (0.95 - m.dark) * k, reach: m.reach, sun: m.sun * (1.0 - 0.86 * k), settled: m.settled }
+}

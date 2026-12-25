@@ -54,9 +54,11 @@ fn Dive.climb(mut d: Dive, i: u64) {
     let finds: Vec<Find> = []
     let trip = d.log.trips + 1
     let gear: u64 = 0
+    let prize = d.prize_mark()
     for l in mut d.haul {
         if l.lot != (Lot.Bagged { by: i }) { continue }
         l.lot = .Away
+        if l.from.is_some() { d.begun = true }
         match l.thing {
             .Find { item } => {
                 let by: Vec<str> = [d.who[i].clone()]
@@ -66,6 +68,7 @@ fn Dive.climb(mut d: Dive, i: u64) {
             .Gear { piece } => {
                 d.log.locker.pieces.push(piece)
                 gear += 1
+                if l.from == .Some(prize) { d.log.prizes += 1 }
             }
         }
     }
@@ -85,6 +88,7 @@ fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
     d.divers[i].kept = true
     d.uncover(reef, i)
     d.want(i, .None)
+    d.asking(i, .None)
     d.events.push(Event.Dived { who: i })
 }
 
@@ -104,10 +108,14 @@ fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
     GiveAway { piece: u16 },
     /// Dive in this zone next, once your buddy wants to as well.
     Travel { zone: Zone },
+    /// Have an evening like this, once your buddy wants to as well.
+    Tonight { sky: Sky },
+    /// Break up piece `spare` to move its line `line` onto piece `keep`, in the place of `over` if it has no room.
+    Rerig { keep: u16, spare: u16, line: u64, over: u64 },
 }
 
 /// Why the station would not do it.
-@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Refusal { InWater, StillSick, NoPiece, Worn, KitKept, KitTaken }
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Refusal { InWater, StillSick, NoPiece, Worn, KitKept, KitTaken, PrizeWaits }
 
 /// Does what the diver in seat `who` chose, or says why not. Only a diver at the station can choose.
 pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
@@ -120,19 +128,35 @@ pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
         .Wear { piece } => d.wear(who, piece)
         .GiveAway { piece } => d.give_away(piece)
         .Travel { zone } => d.head_for(who, zone)
+        .Tonight { sky } => d.ask_for(who, sky)
+        .Rerig { keep, spare, line, over } => d.rerig(who, keep, spare, line, over)
     }
     if refused is .Some(why) { d.events.push(Event.Refused { who, why }) }
+    d.take_up(reef)
 }
 
-/// What a new evening waits for: everyone out of the water, then every animal calm.
+/// What a new evening waits for: everyone out of the water, then a prize that has come loose, then every animal calm.
 pub fn Dive.evening_waits(d: Dive) -> Option<Refusal> {
     for i in 0u64..2 { if d.stays(i) && !d.divers[i].aboard { return .Some(.InWater) } }
+    if d.prize_waits() { return .Some(.PrizeWaits) }
     if d.all_calm() { .None } else { .Some(.StillSick) }
 }
 
-/// Begins a new evening, unless it must wait: the animals are sick again, and the reef has its finds back.
+/// Begins a new calm evening, unless it must wait.
 fn Dive.renew(mut d: Dive, reef: Reef) -> Option<Refusal> {
     if d.evening_waits() is .Some(why) { return .Some(why) }
+    let prize = d.prize
+    d.begin(reef, Sky {}, prize)
+    .None
+}
+
+/// Begins an evening: the animals are sick again, and the reef has its finds back.
+fn Dive.begin(mut d: Dive, reef: Reef, sky: Sky, prize: Slot) {
+    d.tonight = sky
+    d.prize = prize
+    d.begun = false
+    d.won = false
+    for i in 0u64..2 { d.asking(i, .None) }
     let eased = d.eased()
     for b in mut d.beasts { b = b.anew() }
     d.drone = d.place.drone(0)
@@ -144,7 +168,7 @@ fn Dive.renew(mut d: Dive, reef: Reef) -> Option<Refusal> {
     d.tide = d.place.water_turns()
     d.lay_out(reef)
     for i in eased { d.make_well(i, reef) }
+    d.unsettle()
     d.clear_line()
     d.events.push(Event.Evening)
-    .None
 }

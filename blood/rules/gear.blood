@@ -182,6 +182,8 @@ const NO_PERK: Perk = Perk { stat: Stat.Air, amount: 0 }
     pub title: Title = Title.Tuned
     perks: [Perk; 4] = [NO_PERK; 4]
     count: u64 = 0
+    /// Whether a line of another piece has been moved onto it.
+    moved: bool = false
 }
 
 pub fn Piece.tier(p: Piece) -> Tier { match p.title { .Tuned => .Tuned, .Rare { .. } => .Rare, .Named { .. } => .Named } }
@@ -238,8 +240,13 @@ fn roll(mut rng: Rng, luck: f64, fine: bool, pool: [Power]) -> Piece {
         return pool[rng.below(pool.len())].piece(rng.below(3))
     }
     let slot = Slot.values()[rng.below(4)]
+    rng.fill(slot, r < most)
+}
+
+/// A new rare or tuned piece for `slot`, without its id.
+fn Rng.fill(mut rng: Rng, slot: Slot, rare: bool) -> Piece {
     let facts = slot.facts()
-    let p = Piece { slot, make: rng.below(3), title: if r < most { .Rare { first: rng.below(12), second: rng.below(12) } } else { .Tuned } }
+    let p = Piece { slot, make: rng.below(3), title: if rare { .Rare { first: rng.below(12), second: rng.below(12) } } else { .Tuned } }
     p.with(rng.perk(facts.main))
     let left = facts.extra.clone()
     for _i in 0..(if p.title is .Tuned { 1u64 } else { 3 }) {
@@ -405,6 +412,7 @@ fn Dive.lay_gear(mut d: Dive, left: [Loot]) {
     if d.drone.here { d.haul.push(Loot { from: .Some(d.beasts.len()), ..none }) }
     for h in 0..d.hammers.len() { d.haul.push(Loot { from: .Some(d.hammer_mark(h)), ..none }) }
     if d.pump.here { d.haul.push(Loot { from: .Some(d.pump_mark()), ..none }) }
+    if d.place.zone == Zone.CanneryRow { d.haul.push(Loot { from: .Some(d.prize_mark()), ..none }) }
 }
 
 /// The better finds of the luckier diver.
@@ -428,18 +436,30 @@ fn Dive.pool(d: Dive, owned: [bool; 13]) -> Vec<Power> {
 /// Rolls a piece this party has no other of, or makes the one that `reward` names. A party that has
 /// that one already gets a `fine` roll.
 fn Dive.roll_piece(mut d: Dive, luck: f64, fine: bool, reward: Option<Power>) -> Piece {
-    let had: Vec<Piece> = []
-    for p in d.log.locker.pieces { had.push(p) }
-    for l in d.haul { if l.thing is .Gear { piece } && l.lot != Lot.Away { had.push(piece) } }
+    let had = d.all_gear()
     let owned: [bool; 13] = [false; 13]
     for p in had { if p.title is .Named { power } { owned[power.tag()] = true } }
     let piece = match reward {
         .Some(p) if !owned[p.tag()] => p.piece(d.chance.below(3))
         _ => roll(mut d.chance, luck, fine || reward.is_some(), d.pool(owned))
     }
+    Piece { id: d.new_id(), ..piece }
+}
+
+/// Every piece the party has, and every one out on the reef.
+fn Dive.all_gear(d: Dive) -> Vec<Piece> {
+    let all: Vec<Piece> = []
+    for p in d.log.locker.pieces { all.push(p) }
+    for l in d.haul { if l.thing is .Gear { piece } && l.lot != Lot.Away { all.push(piece) } }
+    all
+}
+
+/// An id that none of them has.
+fn Dive.new_id(mut d: Dive) -> u16 {
+    let had = d.all_gear()
     let id: u16 = 0
     while id == 0 || had.any({ p => p.id == id }) { id = d.chance.below(65536).to_u16() }
-    Piece { id, ..piece }
+    id
 }
 
 /// Where gear uncovered at `place` rests: on the floor, or on the boulder over it.
@@ -473,6 +493,7 @@ fn Dive.free_gear(mut d: Dive, i: u64, by: u64, fine: bool) { d.loosen(i, by, fi
 fn Dive.free_reward(mut d: Dive, i: u64, by: u64, power: Power) { d.loosen(i, by, true, .Some(power)) }
 
 fn Dive.loosen(mut d: Dive, i: u64, by: u64, fine: bool, reward: Option<Power>) {
+    d.begun = true
     for k in 0..d.haul.len() {
         let l = d.haul[k]
         if l.from != .Some(i) || !(l.thing is .Gear { .. }) || l.lot != Lot.Away { continue }
@@ -598,6 +619,8 @@ fn Locker.write(l: Locker, mut out: str) {
         out.push("gear ${p.id} ${p.slot.name()} ${p.kind().replace(" ", "_")} $title")
         for k in p.lines() { out.push(" ${k.stat.name()}:${k.amount}") }
         out.push("\n")
+        // A line of its own, so that a game from before re-rigging still reads the piece.
+        if p.moved { out.push("rerigged ${p.id}\n") }
     }
     for w in l.worn { out.push("wears ${w.who} ${w.id}\n") }
 }
@@ -643,6 +666,14 @@ fn Locker.read_line(mut l: Locker, words: [str]) -> bool {
         l.pieces.push(p)
         return true
     }
+    if words[0] == "rerigged" && words.len() == 2 {
+        let known = false
+        for p in mut l.pieces { if "${p.id}" == words[1] {
+            p.moved = true
+            known = true
+        } }
+        return known
+    }
     if words[0] != "wears" || words.len() != 3 { return false }
     let .Some(id) = count_of(words[2]) else { return false }
     let .Some(p) = l.find(id.to_u16()) else { return false }
@@ -658,7 +689,7 @@ const OFFSET: i32 = 100
 fn Piece.write(p: Piece, mut pen: Pen) {
     let (first, second) = match p.title { .Tuned => (0u64, 0u64), .Rare { first, second } => (first, second), .Named { power } => (power.tag(), 0u64) }
     let tier: u8 = match p.tier() { .Tuned => 0, .Rare => 1, .Named => 2 }
-    for b in [(p.id / 256).to_u8(), (p.id % 256).to_u8(), p.slot.tag().to_u8(), p.make.to_u8(), tier, first.to_u8(), second.to_u8(), p.count.to_u8()] { pen.byte(b) }
+    for b in [(p.id / 256).to_u8(), (p.id % 256).to_u8(), p.slot.tag().to_u8(), p.make.to_u8(), tier, first.to_u8(), second.to_u8(), p.count.to_u8() + (if p.moved { 128u8 } else { 0 })] { pen.byte(b) }
     for k in p.lines() {
         pen.byte(k.stat.tag().to_u8())
         pen.byte((k.amount + OFFSET).to_u8())
@@ -674,6 +705,8 @@ fn read_piece(mut r: std.bytes.Reader) -> Option<Piece> {
     if make > 2 || tier < 2 && (first > 11 || second > 11) { return .None }
     let p = Piece { id, slot, make, title: if tier == 0 { .Tuned } else if tier == 1 { .Rare { first, second } } else { .Named { power: Power.at(first)? } } }
     let count = r.u8()?.to_u64()
+    p.moved = count >= 128
+    count %= 128
     if count > MOST_PERKS { return .None }
     for _i in 0..count { p.with(Perk { stat: Stat.at(r.u8()?.to_u64())?, amount: r.u8()?.to_i32() - OFFSET }) }
     .Some(p)

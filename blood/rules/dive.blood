@@ -124,6 +124,9 @@ pub fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
     Choked { by: u64 },
     PartBroken { by: u64, left: u64 },
     PumpStopped { by: u64 },
+    /// The prize of a rough evening came loose, and the party called a rough evening off.
+    Won { find: u64 },
+    CalledOff,
     /// Diver `by`'s harpoon cut at a rope, a rope parted, and a net sank with no mouth drawing on it.
     Sliced { rope: u64, by: u64 },
     RopeCut { rope: u64, by: u64 },
@@ -157,6 +160,16 @@ pub struct Dive {
     /// The evenings of the other zones the party has been to, and where each diver wants to go next.
     evenings: Vec<Evening>
     heading: [Option<Zone>; 2]
+    /// What this evening is like, the slot its prize is for, and whether that has come loose.
+    pub tonight: Sky
+    pub prize: Slot
+    pub won: bool
+    /// Whether an animal or a machine has given anything up this evening.
+    pub begun: bool
+    /// Seconds each diver's lamp still dazzles animals.
+    glares: [f64; 2]
+    /// The evening each diver has asked for.
+    asks: [Option<Sky>; 2]
     /// The area each diver last ran out of air in, as the zone lists them.
     fell: [u64; 2]
     pub log: Log
@@ -197,6 +210,12 @@ pub fn Dive.new(reef: Reef, move log: Log) -> Dive {
         tide: place.water_turns()
         evenings: []
         heading: [.None, .None]
+        tonight: Sky {}
+        prize: .Lamp
+        won: false
+        begun: false
+        glares: [0.0, 0.0]
+        asks: [.None, .None]
         fell: [0, 0]
         log: move log
         who: ["", ""]
@@ -248,6 +267,7 @@ pub fn Dive.seat(mut d: Dive, reef: Reef, i: u64, who: str) {
     d.divers[i] = Diver { unswum: new, unsunk: new, unsurfaced: new, ..d.divers[i] }
     if !d.divers[i].aboard { d.uncover(reef, i) }
     d.want(i, .None)
+    d.asking(i, .None)
     d.recall_songs(i)
 }
 
@@ -269,6 +289,7 @@ pub fn Dive.leave(mut d: Dive, i: u64) {
     d.divers[i] = Diver { here: false, stroke: Stroke {}, held: false, spent: false, giving: false, ..d.divers[i] }
     d.holds[i] = HOLD
     d.want(i, .None)
+    d.asking(i, .None)
 }
 
 /// Whether diver `i` is in the dive, or may still come back to it.
@@ -536,6 +557,7 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
     }
     d.clock += dt
     for i in 0u64..2 { if d.divers[i].swimming() { d.breathe(i, dt) } }
+    for i in 0u64..2 { d.glares[i] = d.glare(i, d.glares[i], dt) }
     d.even_out(dt)
     let on = d.act(reef, dt)
     d.gather(reef, on, dt)
@@ -546,6 +568,7 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
     d.live_pump(reef, dt)
     d.live_seals(reef, dt)
     d.pass_lines()
+    d.take_up(reef)
     let out = d.divers[0].here && d.divers[0].down || d.divers[1].here && d.divers[1].down
     if out && !d.divers[0].swimming() && !d.divers[1].swimming() {
         d.wiped = WIPE_RESET
@@ -639,7 +662,7 @@ fn Dive.act(mut d: Dive, reef: Reef, dt: f64) -> [Option<u64>; 2] {
             .Bag { find } => if stroke.act && d.haul[find].thing.pry() { on[i] = .Some(find) }
             // One press climbs out, so a key still held does not dive straight back in.
             .Climb => if stroke.beat != Beat.Rest { d.climb(i) }
-            .Calm { beast } => if stroke.beat != Beat.Rest { d.answer(beast, i, stroke.beat) }
+            .Calm { beast } => if stroke.beat != Beat.Rest && !d.dazzling(i) { d.answer(beast, i, stroke.beat) }
             .Share { who } => if stroke.act { d.share_air(who, i, dt) }
             .Buddy { who } => if stroke.act {
                 reviving[who] = true

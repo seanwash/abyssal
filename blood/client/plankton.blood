@@ -7,7 +7,11 @@ const BOX: math.Vec3 = math.Vec3 { x: 26.0, y: 12.0, z: 26.0 }
 
 @derive(Copy) struct Speck { at: math.Vec3, vel: math.Vec3, size: f32, glow: f32 }
 
-pub struct Plankton { specks: Vec<Speck>, mesh: u32, data: Vec<f32> }
+/// `next` is the speck a diver stirs alight next, and `owed` how much of one the last step left over.
+pub struct Plankton { specks: Vec<Speck>, mesh: u32, data: Vec<f32>, next: u64, owed: f32 }
+
+/// Specks a second that a hand or a fin stirs alight by night.
+const SPARKS: f32 = 14.0
 
 pub fn Plankton.new() -> Plankton needs { Gpu } {
     let rng = rules.Rng.new(17)
@@ -24,7 +28,23 @@ pub fn Plankton.new() -> Plankton needs { Gpu } {
     let corners: [f32; 8] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0]
     let index: [u32; 6] = [0, 1, 2, 1, 3, 2]
     Gpu.fill(mesh, corners, index)
-    Plankton { specks, mesh, data: [] }
+    Plankton { specks, mesh, data: [], next: 0, owed: 0.0 }
+}
+
+/// Has the hands and fins at `from`, moving at `vel`, leave sparks behind them. Each is a speck from elsewhere in
+/// the water, so there are never more to draw.
+pub fn Plankton.trail(mut p: Plankton, from: [math.Vec3], vel: math.Vec3, dt: f32) {
+    p.owed += SPARKS * std.f32.min(vel.length() / 2.0, 1.0) * dt
+    while p.owed >= 1.0 {
+        p.owed -= 1.0
+        for at in from {
+            // An odd stride, so that they are taken from all over.
+            p.next = (p.next + 2654435) % SPECKS
+            let turn = p.next.to_f32() * 2.399
+            let off = v3(std.f32.sin(turn), std.f32.sin(turn * 1.7), std.f32.cos(turn))
+            p.specks[p.next] = Speck { at: at.add(off.scale(0.12)), vel: vel.scale(0.18).add(off.scale(0.22)), size: 0.010 + 0.008 * std.f32.sin(turn * 3.1).abs(), glow: 1.0 }
+        }
+    }
 }
 
 fn wrap(x: f32, mid: f32, size: f32) -> f32 { x - ((x - mid) / size + 0.5).floor() * size }
