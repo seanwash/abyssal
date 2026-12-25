@@ -46,7 +46,7 @@ test "a hammer's blow costs a dug-in diver half as much air again, and neither m
         assert (d.hammers[0].bolts != bolts) == digs
     }
     // Breathing is in both.
-    assert costs[0] > 3.0 && near(costs[1] - costs[0], RING_AIR * 0.65 * 0.5, 0.05)
+    assert costs[0] > 3.0 && near(costs[1] - costs[0], RING_AIR * 0.7 * 0.5, 0.05)
 }
 
 test "no rope of the pump can be cut by hand from the bottom, where a dug-in diver is safe from its pull" {

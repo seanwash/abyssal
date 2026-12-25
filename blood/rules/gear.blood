@@ -24,9 +24,9 @@ fn Stat.facts(s: Stat) -> StatFacts {
     match s {
         .Air => StatFacts { prefix: "Unhurried", gain: "less air used", less: "more air used", low: 15, step: 5, most: 40, fair: 9 }
         .Depth => StatFacts { prefix: "Midnight", gain: "less extra air used by depth", less: "more extra air used by depth", low: 40, step: 10, most: 80, fair: 25 }
-        .Guard => StatFacts { prefix: "Barnacled", gain: "less air lost to bites and shocks", less: "more air lost to bites and shocks", low: 25, step: 10, most: 60, fair: 16 }
+        .Guard => StatFacts { prefix: "Barnacled", gain: "less air lost to bites and shocks", less: "more air lost to bites and shocks", low: 15, step: 10, most: 60, fair: 16 }
         .Swim => StatFacts { prefix: "Mackerel", gain: "faster swimming", less: "slower swimming", low: 10, step: 5, most: 50, fair: 6 }
-        .Calm => StatFacts { prefix: "Gentle", gain: "faster calming", less: "slower calming", low: 20, step: 10, most: 60, fair: 13 }
+        .Calm => StatFacts { prefix: "Gentle", gain: "faster calming", less: "slower calming", low: 20, step: 5, most: 60, fair: 13 }
         .Reload => StatFacts { prefix: "Quick", gain: "faster harpoon and sonar", less: "slower harpoon and sonar", low: 25, step: 10, most: 60, fair: 16 }
         .Harpoon => StatFacts { prefix: "Barbed", gain: "stronger harpoon", less: "weaker harpoon", low: 40, step: 15, most: 70, fair: 28 }
         .Ping => StatFacts { prefix: "Echoing", gain: "farther, longer sonar", less: "shorter sonar", low: 40, step: 15, most: 100, fair: 25 }
@@ -103,17 +103,21 @@ fn When.facts(w: When) -> WhenFacts {
 pub fn Knack.words(k: Knack) -> str { "${k.perk.words()} ${k.when.facts().words}" }
 fn Knack.needs(k: Knack) -> Needs { if k.when == When.Near { .Buddy } else { k.perk.stat.needs() } }
 
-struct SlotFacts { makes: [str; 3], main: Stat, extra: Vec<Stat> }
+struct SlotFacts { makes: [str; 3], main: Stat, extra: Vec<Stat>, rivals: Vec<(Stat, Stat)> = [] }
 
-/// Each slot's makes, its main stat, and the extra lines it can roll.
+/// Each slot's makes, its main stat, the extra lines it can roll, and those it has room for only one of. A diver has to
+/// give something up for a stat that two slots or more can have, so few reach the most of it who don't set out to.
 fn Slot.facts(s: Slot) -> SlotFacts {
     match s {
-        .Tank => SlotFacts { makes: ["Steel 72", "Aluminum 80", "Twin 45s"], main: .Air, extra: [.Depth, .Guard, .Swim, .Medic, .Aura] }
-        .Fins => SlotFacts { makes: ["Rubber Fins", "Split Fins", "Long Blades"], main: .Swim, extra: [.Guard, .Reload, .Calm, .Aura] }
-        .Lamp => SlotFacts { makes: ["Dive Torch", "Canister Light", "Helmet Lamp"], main: .Light, extra: [.Calm, .Luck, .Ping, .Depth, .Aura] }
+        .Tank => SlotFacts { makes: ["Steel 72", "Aluminum 80", "Twin 45s"], main: .Air, extra: [.Depth, .Guard, .Swim, .Calm, .Medic, .Aura], rivals: [(.Depth, .Guard), (.Calm, .Swim)] }
+        .Fins => SlotFacts { makes: ["Rubber Fins", "Split Fins", "Long Blades"], main: .Swim, extra: [.Guard, .Reload, .Calm, .Luck, .Aura], rivals: [(.Calm, .Guard)] }
+        .Lamp => SlotFacts { makes: ["Dive Torch", "Canister Light", "Helmet Lamp"], main: .Light, extra: [.Luck, .Ping, .Depth, .Reload, .Aura] }
         .Rig => SlotFacts { makes: ["Harness", "Backplate", "Dive Vest"], main: .Guard, extra: [.Harpoon, .Reload, .Bag, .Medic, .Ping, .Luck] }
     }
 }
+
+/// Whether a piece for this slot has room for only one of these.
+fn Slot.rivals(s: Slot, a: Stat, b: Stat) -> bool { s.facts().rivals.any({ r => r == (a, b) || r == (b, a) }) }
 
 /// What a power costs its wearer, and what taking it off gives back. Some cost only a diver with a buddy.
 struct Toll { on: str, off: str, needs: Needs = Needs.Nothing }
@@ -153,7 +157,7 @@ pub fn Power.facts(p: Power) -> PowerFacts {
             toll: .Some(Toll { on: "a nearby buddy with less air draws on yours", off: "no buddy draws on your air", needs: .Buddy })
         }
         .Killdeer => PowerFacts {
-            name: "Killdeer’s Feint", slot: .Fins, perks: [Perk { stat: .Swim, amount: 15 }, Perk { stat: .Guard, amount: 35 }]
+            name: "Killdeer’s Feint", slot: .Fins, perks: [Perk { stat: .Swim, amount: 15 }, Perk { stat: .Guard, amount: 30 }]
             power: "Animals and machines go for you before your buddy, and their hits cost you a third less."
             note: "A killdeer drags a wing as if it were broken, to lead danger away from its nest."
             gain: "hits cost you a third less"
@@ -161,14 +165,14 @@ pub fn Power.facts(p: Power) -> PowerFacts {
             toll: .Some(Toll { on: "animals and machines go for you first", off: "animals and machines stop going for you first", needs: .Buddy })
         }
         .Mola => PowerFacts {
-            name: "Mola’s Bask", slot: .Fins, perks: [Perk { stat: .Swim, amount: 15 }, Perk { stat: .Calm, amount: 30 }]
+            name: "Mola’s Bask", slot: .Fins, perks: [Perk { stat: .Swim, amount: 15 }, Perk { stat: .Calm, amount: 20 }]
             power: "Surfacing fills your tank at once. Back below, you swim a third faster for 20 seconds."
             note: "Ocean sunfish lie at the surface to warm up again between dives into cold water."
             gain: "surfacing fills your tank at once, then speeds you up"
             lost: "no instant fill or burst of speed from surfacing"
         }
         .Midshipman => PowerFacts {
-            name: "Midshipman’s Hum", slot: .Lamp, perks: [Perk { stat: .Light, amount: 35 }, Perk { stat: .Calm, amount: 30 }]
+            name: "Midshipman’s Hum", slot: .Lamp, perks: [Perk { stat: .Light, amount: 35 }, Perk { stat: .Calm, amount: 20 }]
             power: "An animal you have been calming never slips back while it waits, and a wrong note costs half as much."
             note: "The plainfin midshipman wears rows of small lights. The male can hum for an hour at a stretch, and guards the eggs until they hatch."
             gain: "calm never slips back, and wrong notes cost half"
@@ -182,28 +186,28 @@ pub fn Power.facts(p: Power) -> PowerFacts {
             lost: "your pings no longer soothe animals"
         }
         .Otter => PowerFacts {
-            name: "Otter’s Pocket", slot: .Rig, perks: [Perk { stat: .Guard, amount: 35 }, Perk { stat: .Bag, amount: 5 }]
+            name: "Otter’s Pocket", slot: .Rig, perks: [Perk { stat: .Guard, amount: 30 }, Perk { stat: .Bag, amount: 5 }]
             power: "What you have bagged stays with you, even if you both run out of air."
             note: "A sea otter keeps food, and often a favourite rock, in the loose skin under its arm."
             gain: "nothing in your bag is lost if you run out of air"
             lost: "your bag is lost again if you both run out of air"
         }
         .Oystercatcher => PowerFacts {
-            name: "Oystercatcher’s Chisel", slot: .Rig, perks: [Perk { stat: .Guard, amount: 35 }, Perk { stat: .Harpoon, amount: 55 }]
+            name: "Oystercatcher’s Chisel", slot: .Rig, perks: [Perk { stat: .Guard, amount: 30 }, Perk { stat: .Harpoon, amount: 55 }]
             power: "Your harpoon goes through shut plating, but bites deeper where it’s open."
             note: "The black oystercatcher works the rocks at low tide, prying mussels open and knocking limpets loose with a bill like a chisel."
             gain: "your harpoon goes through shut plating"
             lost: "plating stops your harpoon again"
         }
         .Octopus => PowerFacts {
-            name: "Octopus’s Reach", slot: .Rig, perks: [Perk { stat: .Guard, amount: 35 }, Perk { stat: .Luck, amount: 60 }]
+            name: "Octopus’s Reach", slot: .Rig, perks: [Perk { stat: .Guard, amount: 30 }, Perk { stat: .Luck, amount: 60 }]
             power: "Bag and buddy-breathe from half as far again. Calm from farther, if the animal could still reach you."
             note: "A giant Pacific octopus can spread its arms more than four metres across, and tastes what its suckers touch."
             gain: "reach half as far again to calm, bag and buddy-breathe"
             lost: "less reach to calm, bag and buddy-breathe"
         }
         .LeopardShark => PowerFacts {
-            name: "Leopard Shark’s Tide", slot: .Fins, perks: [Perk { stat: .Swim, amount: 20 }, Perk { stat: .Calm, amount: 30 }]
+            name: "Leopard Shark’s Tide", slot: .Fins, perks: [Perk { stat: .Swim, amount: 20 }, Perk { stat: .Calm, amount: 20 }]
             power: "Currents carry you, but never push you back."
             note: "Leopard sharks ride the flood into the slough to feed over the mud, and leave with the ebb."
             gain: "currents never push you back"
@@ -217,7 +221,7 @@ pub fn Power.facts(p: Power) -> PowerFacts {
             lost: "animals and machines leave no trail"
         }
         .Innkeeper => PowerFacts {
-            name: "Innkeeper’s Burrow", slot: .Rig, perks: [Perk { stat: .Guard, amount: 35 }, Perk { stat: .Calm, amount: 30 }]
+            name: "Innkeeper’s Burrow", slot: .Rig, perks: [Perk { stat: .Guard, amount: 30 }, Perk { stat: .Calm, amount: 20 }]
             power: "Stay still on the bottom and you dig in. Nothing can shove you or break your grip, but hits cost you half as much air again."
             note: "The fat innkeeper worm lives in a burrow it digs in the mud, and shares it with crabs, clams and small fish."
             gain: "dig in on the bottom, and nothing shoves you"
@@ -376,7 +380,7 @@ fn Rng.fill(mut rng: Rng, slot: Slot, tier: Tier, o: Odds) -> Piece {
         let best = o.best(left, .None)
         let stat = best[rng.below(best.len())]
         p.with(rng.perk(stat, o.luck))
-        left.retain { s => s != stat }
+        left.retain { s => s != stat && !slot.rivals(s, stat) }
     }
     if p.tier() == Tier.Rare {
         // Its own lines come out of what a knack has room for.
@@ -918,16 +922,24 @@ fn read_gear(words: [str]) -> Option<Piece> {
     .Some(p.brought_up())
 }
 
+/// What a line in the log comes up to, for a piece of today's or an `old` one. Guard and calming rolled larger lines for a
+/// while, and an old piece still comes up to those.
+fn Stat.brought_up(s: Stat, amount: i32, old: bool) -> i32 {
+    let facts = s.facts()
+    let least = if old && s == Stat.Guard { 25 } else { facts.low }
+    if amount >= least { amount } else if amount < facts.fair { least } else if old && s is .Guard | .Calm { least + 10 } else { facts.low + facts.step }
+}
+
 /// This piece with nothing on it smaller than a line rolled today, for one from when lines were smaller. A good old line
 /// comes up to the middle of what it could be now, and any other to the least. A named piece gets the lines it would come
 /// with now, and keeps whatever else it had. So no old piece does less than it did.
 fn Piece.brought_up(p: Piece) -> Piece {
     let out = Piece { count: 0, ..p }
-    if p.title is .Named { power } { for k in power.facts().perks { out.with(k) } }
+    let old = p.lines().any({ k => k.amount < k.stat.facts().low })
+    if p.title is .Named { power } { for k in power.facts().perks { out.with(Perk { amount: if old { std.num.max(k.amount, k.stat.brought_up(k.stat.facts().fair, true)) } else { k.amount }, ..k }) } }
     for k in p.lines() {
         if k.amount <= 0 { continue }
-        let facts = k.stat.facts()
-        let amount = if k.amount >= facts.low { k.amount } else if k.amount >= facts.fair { facts.low + facts.step } else { facts.low }
+        let amount = k.stat.brought_up(k.amount, old)
         let at = out.count
         for i in 0..out.count { if out.perks[i].stat == k.stat { at = i } }
         if at == out.count { out.with(Perk { stat: k.stat, amount }) } else { out.perks[at].amount = std.num.max(out.perks[at].amount, amount) }

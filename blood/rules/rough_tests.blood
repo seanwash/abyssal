@@ -385,6 +385,23 @@ test "a moved line replaces a weaker one like it, or the one the diver gives up 
     assert full.with_line(lamp(3, .Tuned, [(.Light, 11), (.Calm, 8)]), 1, 2).is_none()
 }
 
+test "a line moved onto a piece takes the place of the one it has no room for beside it, but never of one a named piece came with" {
+    let tank = Piece { id: 1, slot: .Tank, title: KEPT }
+    for (stat, amount) in [(Stat.Air, 20i32), (.Swim, 10), (.Depth, 40)] { tank.with(Perk { stat, amount }) }
+    let spare = Piece { id: 2, slot: .Tank }
+    for (stat, amount) in [(Stat.Air, 15i32), (.Guard, 25), (.Calm, 20)] { spare.with(Perk { stat, amount }) }
+    let guarded = tank.with_line(spare, 1, 1) ?? tank
+    assert [l.stat for l in guarded.lines()] == [Stat.Air, Stat.Swim, Stat.Guard] && !tank.picks(spare.lines()[1])
+    let gentle = guarded.with_line(spare, 2, 1) ?? guarded
+    assert [l.stat for l in gentle.lines()] == [Stat.Air, Stat.Calm, Stat.Guard]
+    // One that has both keeps both as either is raised.
+    let both = tank
+    both.with(Perk { stat: .Guard, amount: 15 })
+    assert (both.with_line(spare, 1, 1) ?? both).lines() == [Perk { stat: .Air, amount: 20 }, Perk { stat: .Swim, amount: 10 }, Perk { stat: .Depth, amount: 40 }, Perk { stat: .Guard, amount: 25 }]
+    let raft = Power.Raft.piece(0)
+    assert raft.with_line(spare, 1, 1).is_none() && raft.with_line(spare, 2, 1).is_some()
+}
+
 test "a named or worn piece is never broken up, a line stays in its slot, and what it costs its wearer does not move" {
     let reef = Reef.cannery_row()
     let fins = Piece { id: 5, slot: .Fins }
