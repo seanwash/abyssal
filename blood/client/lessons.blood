@@ -131,8 +131,9 @@ fn Lessons.hint(l: Lessons, d: rules.Dive, me: u64) -> Option<Caption> {
         .Find { find } => {
             // Right over it, the plate says how to reach it.
             if d.find_past_reach(me).is_some() { return .None }
-            let down = at.y - d.haul[find].at.y
-            .Some(Caption { act: if down > 2.0 { "Swim to the marked find. It lies ${down.to_u32()} m below you: hold [J] to sink" } else { "Swim to the marked find" } })
+            let to = d.haul[find].at.less(at)
+            let down = -to.y
+            .Some(Caption { act: if down > 2.0 && down > rules.hyp2(to.x, to.z) { "Swim to the marked find. It lies ${down.to_u32()} m below you: hold [J] to sink" } else { "Swim to the marked find" } })
         }
         .Beast { .. } => .Some(Caption { act: "A sick animal is singing nearby. Swim to it, and you can calm it" })
     }

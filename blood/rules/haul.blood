@@ -227,14 +227,15 @@ pub fn Dive.foresee(mut d: Dive, i: u64, dt: f64) -> Option<u64> {
     if d.has_room(i, find) { .Some(find) } else { .None }
 }
 
-/// The nearest find above or below diver `me` but out of the key's reach, to tell them which way to go.
+/// The nearest find close by diver `me` but out of the key's reach, to tell them which way to go.
 pub fn Dive.find_past_reach(d: Dive, me: u64) -> Option<u64> {
     let at = d.divers[me].body.at
     let best = Option<u64>.None
-    let near: f64 = 4.5
+    // About as far as a find on the plate has its name written over it.
+    let near: f64 = 5.5
     for i in 0..d.haul.len() {
         let to = d.haul[i].at.less(at)
-        if d.haul[i].lot != Lot.Lying || hyp2(to.x, to.z) > d.divers[me].reach(FIND_REACH) || to.length() > near { continue }
+        if d.haul[i].lot != Lot.Lying || to.length() > near { continue }
         best = .Some(i)
         near = to.length()
     }

@@ -295,7 +295,7 @@ fn ray_hint(d: rules.Dive, me: u64) -> Option<str> {
     match d.ray_hint(me) {
         0 => .None
         1 => .Some("She shies from swimmers.")
-        _ => .Some("Settle in a pit and let go of the keys.")
+        _ => .Some(if d.divers[me].moves() { "Settle in a pit and let go of the keys." } else { "You are not in a pit here. Find a round hollow in the mud, and lie still in it." })
     }
 }
 

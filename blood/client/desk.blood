@@ -135,7 +135,7 @@ fn zone_words(d: rules.Dive, me: u64, s: rules.Shelf) -> str {
         return if s.heading[1].is_some() { "[F] Go to $to with your buddy, who wants to" } else { "[F] Go to $to" }
     }
     let buddy = d.divers[1 - me]
-    let waits = if !buddy.here { "your buddy’s dive is over" } else if !buddy.aboard { "your buddy climbs out" } else { "your buddy agrees" }
+    let waits = if !buddy.here { "your buddy’s place is given up, in up to 15 minutes" } else if !buddy.aboard { "your buddy climbs out" } else { "your buddy agrees" }
     "To ${mine.place().name} once $waits · [F] ${if next == d.place.zone { "Stay here" } else { "Go to $to" }}"
 }
 

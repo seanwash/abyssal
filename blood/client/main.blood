@@ -13,6 +13,8 @@ struct Game {
     shafts: Shafts
     /// The rare and named gear whose bell has rung, by id.
     rung: Vec<u16>
+    /// The kit the plate last said the use of.
+    briefed: Option<rules.Kit>
     takes: Takes
     surge: Surge
     shoal: Shoal
@@ -140,6 +142,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         bubbles
         shafts: Shafts.open()
         rung: []
+        briefed: .None
         takes: Takes.new()
         surge: Surge.open()
         shoal: Shoal.new()
@@ -203,6 +206,7 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Gpu, Speaker } {
     defer { std.hot.box_put<Game>(game, move g) }
     if rules.zone_of(bytes) is .Some(zone) { if zone != g.dive.place.zone { g.go_to(zone) } }
     let before = g.dive.divers[g.me]
+    let buddy = g.dive.divers[1 - g.me].here
     let fresh = !g.line.open
     let found = g.line.lost
     let had = found || g.line.before
@@ -220,6 +224,8 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Gpu, Speaker } {
         let shift = g.dive.divers[g.me].body.at.less(before.body.at)
         g.was[g.me].at = g.was[g.me].at.plus(shift)
         g.dive.divers[g.me].stroke = before.stroke
+        let here = g.dive.divers[1 - g.me].here
+        if here != buddy { g.hud.tell(if here { "Your buddy is here." } else { "Your buddy has left the dive." }, PAPER, 4.0) }
     }
     g.hear()
     g.weigh_takes(told.used)
@@ -418,12 +424,21 @@ fn Game.singing_to(g: Game) -> Option<u64> {
     }
 }
 
-/// The animal the plate speaks of: the one your key reaches, or else the nearest if it is near enough.
+/// The animal the plate speaks of: the one your key reaches, or else the nearest that is near enough, a sick one before a calm one.
 fn Game.spoken_to(g: Game) -> Option<u64> {
     if g.singing_to() is .Some(i) { return .Some(i) }
-    let i = g.dive.nearest(g.me)?
-    let b = g.dive.beasts[i]
-    if g.dive.away(g.me, b) < std.f64.max(g.dive.divers[g.me].reach(b.nature().earshot), 7.0) + 1.0 { .Some(i) } else { .None }
+    let best = Option<u64>.None
+    for i in 0..g.dive.beasts.len() {
+        let b = g.dive.beasts[i]
+        let far = g.dive.away(g.me, b)
+        if b.hidden() || far >= std.f64.max(g.dive.divers[g.me].reach(b.nature().earshot), 7.0) + 1.0 { continue }
+        if best is .Some(k) {
+            let other = g.dive.beasts[k]
+            if if b.calm == other.calm { far >= g.dive.away(g.me, other) } else { b.calm } { continue }
+        }
+        best = .Some(i)
+    }
+    best
 }
 
 /// How many notes of animal `i`'s song are given back, with those you have played that the server has
@@ -520,8 +535,13 @@ fn Game.listen(mut g: Game) needs { Speaker } {
     if g.machine.sing(g.dive.drone, loud, side) { g.hud.tell(if g.dive.drone.prey == .Some(g.me) { "A machine has seen you." } else { "A machine has seen your buddy." }, ALARM, 2.5) }
 }
 
-/// Says what your kit does as you go in. A newcomer has the keys, a find and an animal to come to first.
-fn Game.brief(mut g: Game) { if g.lessons.knows(.Sing) { g.hud.brief(g.dive.divers[g.me]) } }
+/// Says what your kit does the first time you go in with it. A newcomer has the keys, a find and an animal to come to first.
+fn Game.brief(mut g: Game) {
+    let kit = g.dive.divers[g.me].kit
+    if !g.lessons.knows(.Sing) || kit == g.briefed { return }
+    g.briefed = kit
+    g.hud.brief(g.dive.divers[g.me])
+}
 
 /// Turns what happened in the last step into words and effects.
 fn Game.hear(mut g: Game) needs { Speaker } {
@@ -582,7 +602,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 g.was = g.dive.bodies()
                 g.focus = to_v3(g.dive.divers[g.me].body.at)
                 g.brief()
-            } else {
+            } else if g.hud.news_left <= 0.0 {
                 g.hud.tell("Your buddy is diving again.", PAPER, 3.0)
             }
             .Passed { line } => g.hud.tell("${g.dive.place.lines[line].name}: from here on, you start again at this line.", PAPER, 4.0)
@@ -593,7 +613,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             }
             .Refused { who, why } => if who == g.me {
                 g.hud.tell(match why {
-                    .InWater => "A new evening waits until your buddy is out of the water."
+                    .InWater => if g.dive.divers[1 - g.me].here { "A new evening waits until your buddy is out of the water." } else { "Your buddy left while still in the water. A new evening waits up to 15 minutes for them to come back." }
                     .StillSick => "A new evening waits until every animal is calm."
                     .NoPiece => "That piece isn’t in the locker any more."
                     .Worn => "Your buddy is wearing that."

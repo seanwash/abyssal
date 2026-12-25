@@ -181,7 +181,7 @@ pub fn lingcod_words() -> Words {
     Words {
         latin: "Ophiodon elongatus", name: "Lingcod"
         found: ""
-        closer: "Swim closer to calm"
+        closer: "Swim closer to calm it"
         calm: "It settles over its eggs."
         busy: "It’s coiling: slip aside. It keeps your place in the song"
         sung: "Its song, whole. It settles back toward its eggs."

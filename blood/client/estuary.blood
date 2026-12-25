@@ -188,6 +188,15 @@ fn Mesh.loose_ropes(mut m: Mesh, run: f32, clock: f32) {
     }
 }
 
+/// When the Tide Gate opens, to the nearest ten seconds or so.
+fn opens_when(d: rules.Dive) -> str {
+    let now = d.tide.now(d.clock)
+    // It shuts as the ebb dies away, and then the next one is a whole turn after this one began.
+    let left = if now.run == rules.Run.Ebb && now.left < now.gone { rules.TIDE_TURN - now.gone } else { d.tide.ebbs_in(d.clock) }
+    if left <= 0.0 { return "The ebb is starting, and the gate opens with it." }
+    "The gate opens with the ebb, in about ${(left / 10.0).ceil().to_u64() * 10} seconds."
+}
+
 /// What the Tide Gate asks of a diver near it.
 fn flap_caption(d: rules.Dive, me: u64) -> Option<Caption> {
     if !d.tide.here { return .None }
@@ -202,9 +211,10 @@ fn flap_caption(d: rules.Dive, me: u64) -> Option<Caption> {
         return .Some(Caption { kick: "TIDE GATE", title: "The hand wheel", act: words.clone() })
     }
     let near = (at.u - rules.TUNNEL_U).abs() < 7.0 && (at.v - rules.FLAP).abs() < 7.0
+    if near && !shut && at.v < rules.FLAP && d.divers[1 - me].stroke.act && d.target(1 - me) is .Wheel { return .Some(Caption { act: "Your buddy is holding the gate up. Swim under it!" }) }
     if target is .Rung { .. } {
-        return .Some(Caption { act: if act { if shut { "The gate opens with the ebb." } else { "The gate is open. Let go, and the ebb takes you through." } } else if shut { "The gate opens with the ebb. Hold [Space] to hang on to a rung." } else { "Hold [Space] to hang on to a rung" } })
+        return .Some(Caption { act: if act { if shut { opens_when(d) } else { "The gate is open. Let go, and the ebb takes you through." } } else if shut { "${opens_when(d)} Hold [Space] to hang on to a rung." } else { "Hold [Space] to hang on to a rung" } })
     }
-    if near && shut { return .Some(Caption { act: "The gate opens with the ebb." }) }
+    if near && shut { return .Some(Caption { act: opens_when(d) }) }
     .None
 }
