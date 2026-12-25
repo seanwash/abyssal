@@ -11,7 +11,7 @@ const THICK: [f32; 16] = [0.0, 0.045, 0.09, 0.165, 0.24, 0.285, 0.278, 0.195, 0.
 const MIDDLE: u64 = 5
 const SKULL: u64 = 10
 
-@derive(Copy) pub struct Lion {
+pub struct Lion {
     body: Frame
     clock: f32
     /// How far through its breathing it is.
@@ -28,10 +28,12 @@ const SKULL: u64 = 10
     yaw: f32
     /// How far its head turns aside to look at a diver.
     looks: f32
+    /// A soft light as a seizure takes hold, before its flailing shows, 0 to 1.
+    pulse: f32
 }
 
 pub fn Lion.new(b: rules.Beast) -> Lion {
-    Lion { body: Frame.new(to_v3(b.body.at), b.body.yaw.to_f32(), 0.0, 0.0), clock: 0.0, breath: 0.0, fit: 0.0, rest: if b.calm { 1.0 } else { 0.0 }, swims: 0.0, stroke: 0.0, works: 0.0, pitch: 0.0, roll: 0.0, yaw: b.body.yaw.to_f32(), looks: 0.0 }
+    Lion { body: Frame.new(to_v3(b.body.at), b.body.yaw.to_f32(), 0.0, 0.0), clock: 0.0, breath: 0.0, fit: 0.0, rest: if b.calm { 1.0 } else { 0.0 }, swims: 0.0, stroke: 0.0, works: 0.0, pitch: 0.0, roll: 0.0, yaw: b.body.yaw.to_f32(), looks: 0.0, pulse: 0.0 }
 }
 
 /// A square-edged twitch, -1 to 1, like a convulsing muscle.
@@ -47,6 +49,8 @@ fn rise(from: f32, to: f32, x: f32) -> f32 {
 pub fn Lion.step(mut l: Lion, b: rules.Beast, doing: rules.Sealion, at: math.Vec3, dt: f32) -> f32 {
     l.clock += dt
     l.fit += (doing.fit().to_f32() - l.fit) * (1.0 - std.f32.exp(-12.0 * dt))
+    let gone = if doing is .Seize { left, .. } { (rules.BOUT - left).to_f32() } else { 9.0 }
+    l.pulse = rise(0.0, 0.2, gone) * (1.0 - rise(0.45, 1.25, gone))
     l.rest += ((if b.calm { 1.0f32 } else { 0.0 }) - l.rest) * (1.0 - std.f32.exp(-0.9 * dt))
     let out_ = doing is .Swims { .. }
     l.breath += dt * mix(4.2, 1.5, l.rest)
@@ -86,7 +90,7 @@ pub fn Mesh.lion(mut m: Mesh, l: Lion, health: Health) {
     let (body, t) = (l.body, l.clock)
     let hard = l.fit * l.fit
     // Its glow lies lightly on it, so that its fur still shows.
-    let glow = health.signs(0.0).scale(0.36).add(rgb(0xb08a90).scale(l.fit * 0.10)).add(v3(0.75, 0.50, 0.26).scale(l.rest * (0.16 - 0.10 * l.swims)))
+    let glow = health.signs(0.0).scale(0.36).add(rgb(0xb08a90).scale(l.fit * 0.10)).add(rgb(0xffc4b4).scale(l.pulse * 0.42)).add(v3(0.75, 0.50, 0.26).scale(l.rest * (0.16 - 0.10 * l.swims)))
     // Its fur dries to gold in the sun as it rests.
     let fur = Skin { color: rgb(0x6a4426).lerp(rgb(0xa87c4c), l.rest * (1.0 - 0.45 * l.swims)), glow, stuff: COAT, ill: health.ill() }
     let leather = Skin { color: rgb(0x2c221b), glow: glow.scale(0.6), stuff: LEATHER, ill: health.ill() }
