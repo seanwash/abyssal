@@ -157,8 +157,9 @@ fn Traffic.sound(mut t: Traffic, d: rules.Dive, me: u64, dt: f32) needs { Speake
     t.axles.retain { a => a.0 > 0.0 }
     t.next -= dt
     if t.next > 0.0 { return }
-    let lorry = t.rng.next() < 0.22
-    let rate: f32 = if lorry { 0.72 } else { 0.92 + t.rng.next().to_f32() * 0.26 }
+    let vehicle = t.rng.next()
+    let lorry = vehicle < 0.22
+    let rate: f32 = if lorry { 0.665 + vehicle.to_f32() * 0.5 } else { 0.92 + t.rng.next().to_f32() * 0.26 }
     if loud > 0.01 { Speaker.play(t.tyres, loud * (if lorry { 1.0f32 } else { 0.7 }), rate, 0.0) }
     t.cars[if t.rng.next() < 0.5 { 0u64 } else { 1 }] = (0.0, rate)
     // Each axle strikes the joint at the near side of the deck, then the one at the far side.

@@ -16,7 +16,19 @@ const gl = canvas.getContext("webgl2", {
  */
 const ears = new AudioContext({ sinkId: { type: "none" } });
 const master = ears.createGain();
-master.connect(ears.destination);
+// A WaveShaper only sees -1 to 1. Fit peaks up to twice full scale into that
+// range, then restore unity up to 0.7. Round off peaks between samples too,
+// leaving headroom above the curve's 0.88 ceiling for the return to device rate.
+// With no release time, a blow cannot turn down the next note or breath.
+const curve = Float32Array.from({ length: 4097 }, (_, i) => {
+  const x = (i - 2048) / 1024;
+  const over = Math.abs(x) - 0.7;
+  return over <= 0 ? x : Math.sign(x) * (0.7 + 0.18 * Math.tanh(over / 0.18));
+});
+master
+  .connect(new GainNode(ears, { gain: 0.5 }))
+  .connect(new WaveShaperNode(ears, { curve, oversample: "4x" }))
+  .connect(ears.destination);
 const sounds = [];
 /** The sound that lasts until it is let go. */
 let held;
