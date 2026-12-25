@@ -8,15 +8,14 @@ namespace rules
 /// A place to look for a clue: what the plate calls it, where it is, and how near it the mark goes out.
 pub struct Goal { pub item: Item, pub name: str, pub at: Uv, pub near: f64 }
 
-/// How near a place its mark goes out: a small find, an animal or a machine, something still in hiding, and
-/// something that a curious diver should find for themselves.
-const AT_HAND: f64 = 3.0
-pub const BULKY: f64 = 10.0
-const HIDING: f64 = 20.0
-const TUCKED: f64 = 10.0
+/// Whether a diver has to lie in a pit there.
+pub fn Goal.to_pit(g: Goal) -> bool { g.item is .BatRaySwab | .HeartbeatRecording }
 
-/// Where the middle of the ruins is.
-const RUINS: Uv = Uv { u: -98.0, v: -4.0 }
+/// How near a place its mark goes out at the latest: a small find, an animal or a machine, and something that a
+/// curious diver should find for themselves. A find that lies there keeps its mark until its name shows.
+const AT_HAND: f64 = 3.0
+pub const BULKY: f64 = 6.0
+const TUCKED: f64 = 10.0
 
 /// Where in its zone a clue comes from, whether it lies there or something there gives it up.
 fn Item.sought_at(i: Item, place: Place) -> Option<Uv> {
@@ -24,7 +23,7 @@ fn Item.sought_at(i: Item, place: Place) -> Option<Uv> {
         .LingcodSwab => return .Some(LINGCOD_NEST)
         .CabezonSwab => return .Some(CABEZON_NEST)
         .SealionSwab => return .Some(LEDGE)
-        .ShudderRecording | .BrokenSensor => return .Some(RUINS)
+        .ShudderRecording | .BrokenSensor => return .Some(DEN.b)
         .BatRaySwab | .HeartbeatRecording => return .Some(PITS[4].at)
         .OtterSerum => return .Some(RAFT)
         .HammerPlate | .RidgeCore => return .Some(HAMMER)
@@ -42,9 +41,9 @@ fn Dive.goal_of(d: Dive, i: Item) -> Option<Goal> {
     let .Some(at) = i.sought_at(place) else { return .None }
     let p = at.at_height(0.0)
     let near = match i {
-        .ShudderRecording | .BrokenSensor => HIDING
         .Ammonite => TUCKED
-        .LingcodSwab | .CabezonSwab | .SealionSwab | .BatRaySwab | .HeartbeatRecording | .OtterSerum | .HammerPlate | .RidgeCore => BULKY
+        .BatRaySwab | .HeartbeatRecording => PIT_ROUND
+        .ShudderRecording | .BrokenSensor | .LingcodSwab | .CabezonSwab | .SealionSwab | .OtterSerum | .HammerPlate | .RidgeCore => BULKY
         _ => AT_HAND
     }
     let name = if i == .NitratePipe && !d.log.stilled { "Past the Docks" } else { place.areas[area_at(place.areas, p.x, p.z)].name.clone() }
@@ -133,7 +132,7 @@ pub fn Shelf.goal(s: Shelf, d: Dive) -> Option<(Goal, P3)> {
         }
         if d.strays(at) >= least { continue }
         least = d.strays(at)
-        best = .Some((Goal { at: to_map(at.x, at.z), near: if lies && i != .Ammonite { AT_HAND } else { g.near }, ..g }, at))
+        best = .Some((Goal { at: to_map(at.x, at.z), near: if lies && i != .Ammonite { 0.0 } else { g.near }, ..g }, at))
     }
     best
 }
