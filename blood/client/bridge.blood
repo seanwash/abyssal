@@ -1,0 +1,170 @@
+/// The Highway 1 Bridge: two rows of piers with a deck over each, what has fallen off the road, and what
+/// drives over it. The decks are above the plate, so only their shade shows, in `decks` in shaders.blood.
+namespace client
+
+/// How far each deck's middle lies from the bridge's, and half how wide a deck is. The shader has the second too.
+const DECKS_APART: f64 = 6.6
+const DECK_HALF: f64 = 3.9
+/// How far along the slough the traffic is heard.
+const TYRES_CARRY: f64 = 34.0
+/// How fast the traffic goes, and the middle of the slough under the bridge. A car is there as its first axle strikes a joint.
+const DRIVES: f32 = 13.0
+const MIDSTREAM: f32 = 64.0
+
+/// Farther along the slough than this from the bridge, none of it is on the plate.
+const DECKS_SEEN: f64 = 45.0
+/// Where the decks lie, for the shaders. They skip the work of it for a diver too far off to see any.
+fn decks_over(zone: rules.Zone, at: rules.P3) -> (f32, f32) { if zone == rules.Zone.ElkhornSlough && (rules.to_map(at.x, at.z).u - rules.BRIDGE_U).abs() < DECKS_SEEN { (rules.BRIDGE_U.to_f32(), DECKS_APART.to_f32()) } else { (0.0, 0.0) } }
+
+/// An eight-sided pier from the floor through the surface, on a footing the current has scoured bare.
+fn Mesh.pier_leg(mut m: Mesh, foot: math.Vec3, mut rng: rules.Rng) {
+    let r = rules.PILE_R.to_f32()
+    let f = Frame.new(foot, 0.0, 0.0, 0.0)
+    let top = 0.45 - foot.y
+    m.turned(f, [(-0.5, r * 2.0), (0.22, r * 2.0), (0.34, r * 1.85), (0.40, r)], 8, made_of(0x8e9088, PIER))
+    let steps: Vec<(f32, f32)> = []
+    for i in 0..=6 { steps.push((0.40 + (top - 0.40) * i.to_f32() / 6.0, r)) }
+    m.turned(f, steps, 8, made_of(0x9a9c92, PIER))
+    // Below the mussels plumose anemones crowd it, thickest low down in the shade.
+    for _i in 0..20 {
+        let k = 0.10 + rng.next().to_f32() * 0.50
+        let (s, c) = std.f32.sin_cos(rng.next().to_f32() * 6.283)
+        m.anemone(foot.add(v3(s * r * 0.92, top * k, c * r * 0.92)), v3(s, 0.0, c), 0.13 + rng.next().to_f32() * 0.17, rng.next() < 0.28)
+    }
+}
+
+/// A worn tyre lying on the floor at `at`, with the mud over one side of it.
+fn Mesh.tyre(mut m: Mesh, at: math.Vec3, yaw: f32, tip: f32) {
+    let f = Frame.new(at, yaw, tip, 0.0)
+    let ring: Vec<Rib> = []
+    for k in 0..=16 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 0.3926991)
+        ring.push(rib(f.out(v3(c * 0.27, 0.0, s * 0.27)), 0.085, 0.11))
+    }
+    m.tube(ring, f.up, made_of(0x24262a, SOFT_THING))
+}
+
+/// A flat plate cut to the outline of California's route marker, a miner's spade.
+fn Mesh.spade(mut m: Mesh, f: Frame, size: f32, off: f32, color: u32) {
+    let skin = Skin { color: rgb(color), glow: rgb(color).scale(0.05), mottle: SOFT_THING }
+    let first = m.count
+    let shape: [(f32, f32); 9] = [(1.0, 0.10), (0.90, 0.48), (0.78, 0.62), (0.45, 0.82), (0.05, 0.90), (-0.35, 0.80), (-0.68, 0.52), (-0.90, 0.22), (-1.0, 0.0)]
+    for (y, x) in shape { for side in [-1.0f32, 1.0] { m.corner(f.out(v3(side * x * size, y * size, off)), f.ahead, skin, v3(side * x, y, 0.0)) } }
+    m.grid(first, 9, 2)
+}
+
+/// The road's own marker, down off the deck and leaning in the mud where a diver comes in under it.
+fn Built.shield(mut b: Built, reef: rules.Reef) needs { Gpu } {
+    let foot = to_v3(reef.floor_at(rules.uv(-101.6, 62.4)))
+    let m = Mesh.new()
+    let f = Frame.new(foot.add(v3(0.0, 2.0, 0.0)), 0.7854, 0.0, 0.16)
+    m.bar(f.out(v3(0.0, -2.4, -0.06)), f.out(v3(0.0, 0.7, -0.06)), 0.05, made_of(0x8a9094, IRON))
+    m.spade(f, 0.86, 0.0, 0xe8ecdc)
+    m.spade(f, 0.78, 0.02, 0x1f7a4c)
+    let white = Skin { color: rgb(0xf0f2e4), glow: rgb(0xf0f2e4).scale(0.06), mottle: SOFT_THING }
+    m.block(Frame { at: f.out(v3(0.03, -0.06, 0.04)), ..f }, v3(0.085, 0.40, 0.01), white)
+    m.block(Frame { at: f.out(v3(-0.09, 0.24, 0.04)), ..f }, v3(0.07, 0.06, 0.01), white)
+    b.keep(m, f.at, 2.8)
+}
+
+fn Built.bridge(mut b: Built, reef: rules.Reef, mut rng: rules.Rng) needs { Gpu } {
+    for u in rules.BENTS {
+        let feet: Vec<math.Vec3> = []
+        for v in rules.PILE_V { feet.push(to_v3(reef.floor_at(rules.uv(u, v)))) }
+        for foot in feet {
+            if foot.y > -1.0 { continue }
+            let m = Mesh.new()
+            m.pier_leg(foot, mut rng)
+            b.keep(m, v3(foot.x, foot.y * 0.5, foot.z), 4.5)
+        }
+        // The beam that ties a row together, just under the surface.
+        let (from, to) = (to_v3(rules.uv(u, 46.0).at_height(-0.55)), to_v3(rules.uv(u, 79.0).at_height(-0.55)))
+        let way = to.sub(from)
+        for i in 0..11 {
+            let tie = Mesh.new()
+            let mid = from.lerp(to, (i.to_f32() + 0.5) / 11.0)
+            tie.block(Frame.new(mid, std.f32.atan2(way.x, way.z), 0.0, 0.0), v3(0.26, 0.24, way.length() / 22.0), made_of(0x868880, PIER))
+            b.keep(tie, mid, 2.0)
+        }
+    }
+    // A crosshead over each pair of piers.
+    for n in 0u64..2 {
+        for v in rules.PILE_V {
+            let (from, to) = (to_v3(rules.uv(rules.BENTS[n * 2] + 0.9, v).at_height(-0.45)), to_v3(rules.uv(rules.BENTS[n * 2 + 1] - 0.9, v).at_height(-0.45)))
+            let way = to.sub(from)
+            let head = Mesh.new()
+            head.block(Frame.new(from.lerp(to, 0.5), std.f32.atan2(way.x, way.z), 0.0, 0.0), v3(0.50, 0.38, way.length() * 0.5), made_of(0x9a9c92, PIER))
+            b.keep(head, from.lerp(to, 0.5), 2.6)
+        }
+    }
+    b.shield(reef)
+    // What the road has shed.
+    let litter = Mesh.new()
+    for (u, v, yaw, tip) in [(-107.6f64, 57.2f64, 0.4f32, 0.12f32), (-106.9, 57.9, 1.9, 0.9), (-117.0, 61.3, 2.6, -0.10), (-119.9, 75.0, 0.9, 0.2)] {
+        litter.tyre(to_v3(reef.floor_at(rules.uv(u, v))).add(v3(0.0, 0.07 + tip.abs() * 0.18, 0.0)), yaw, tip)
+    }
+    let cone = Frame.new(to_v3(reef.floor_at(rules.uv(-104.0, 63.6))).add(v3(0.0, 0.12, 0.0)), 0.7, 1.25, 0.0)
+    let orange = Skin { color: rgb(0xd8622a), glow: math.Vec3.ZERO, mottle: SOFT_THING }
+    litter.turned(cone, [(-0.02, 0.24), (0.03, 0.24), (0.04, 0.16), (0.30, 0.10)], 14, orange)
+    litter.turned(cone, [(0.30, 0.10), (0.42, 0.075)], 14, Skin { color: rgb(0xd8d6c8), ..orange })
+    litter.turned(cone, [(0.42, 0.075), (0.62, 0.03), (0.63, 0.0)], 14, orange)
+    b.keep(litter, to_v3(reef.floor_at(rules.uv(-111.0, 65.0))), 16.0)
+}
+
+/// Wheels crossing the joints in the road, heard through the piers.
+pub struct Traffic { here: bool, joint: u32, tyres: u32, next: f32, rng: rules.Rng, axles: Vec<(f32, f32, f32)> = [], cars: [(f32, f32); 2], dim: f32 = 0.0 }
+
+fn Traffic.open(zone: rules.Zone) -> Traffic needs { Speaker } {
+    let t = Traffic { here: false, joint: 0, tyres: 0, next: 1.0, rng: rules.Rng.new(131), cars: [(9.0, 1.0); 2] }
+    if zone != rules.Zone.ElkhornSlough { return t }
+    // Higher and shorter than a hammer's blow, so that neither is taken for the other.
+    let joint = Tape.new(0.22)
+    joint.tone(0.0, 0.18, 205.0, 128.0, 0.30, 0.5, 0.0, Swell { attack: 0.003, fade: 26.0 })
+    joint.hiss(0.0, 0.07, 0.02, 0.16, 0.45, 0.6)
+    let tyres = Tape.new(3.4)
+    tyres.hiss(0.0, 3.4, 0.012, 0.06, 1.7, 2.6)
+    tyres.tone(0.0, 3.4, 104.0, 88.0, 0.045, 0.7, 0.01, Swell { attack: 1.5, hold: 1.7, fade: 2.4 })
+    t.here = true
+    t.joint = Speaker.load(joint.s, false)
+    t.tyres = Speaker.load(tyres.s, false)
+    t
+}
+
+/// The headlights on each deck, for the shaders: how far along it, and how bright. The decks run opposite ways.
+fn Traffic.lights(t: Traffic) -> [f32; 4] {
+    let out: [f32; 4] = [0.0; 4]
+    for i in 0u64..2 {
+        let (age, rate) = t.cars[i]
+        let past = (age * rate - 1.25) * DRIVES
+        out[i * 2] = MIDSTREAM + (if i == 0 { -past } else { past })
+        out[i * 2 + 1] = if t.here { t.dim * rise(0.0, 0.3, age) * (1.0 - rise(16.0, 30.0, past)) } else { 0.0 }
+    }
+    out
+}
+
+/// Sends cars and now and then a lorry over, as loud as diver `me` is near the bridge. They keep under the machines' own sounds.
+fn Traffic.sound(mut t: Traffic, d: rules.Dive, me: u64, dt: f32) needs { Speaker } {
+    if !t.here || d.divers[me].aboard { return }
+    let at = d.divers[me].body.at
+    let off = (rules.to_map(at.x, at.z).u - rules.BRIDGE_U).abs()
+    let near = std.f64.clamp(1.12 - off / TYRES_CARRY, 0.0, 1.0).to_f32()
+    let works = d.hammers.any({ h => !h.wrecked() && h.foot.dist(at) < 40.0 })
+    let loud = near * near * (if works { 0.34f32 } else { 0.62 })
+    t.dim = near_to(t.dim, if works { 0.45 } else { 1.0 }, 1.0, dt)
+    for c in mut t.cars { c.0 += dt }
+    for a in mut t.axles { a.0 -= dt }
+    for a in t.axles { if a.0 <= 0.0 && loud > 0.01 { Speaker.play(t.joint, loud * a.1, a.2, 0.0) } }
+    t.axles.retain { a => a.0 > 0.0 }
+    t.next -= dt
+    if t.next > 0.0 { return }
+    let vehicle = t.rng.next()
+    let lorry = vehicle < 0.22
+    let rate: f32 = if lorry { 0.665 + vehicle.to_f32() * 0.5 } else { 0.92 + t.rng.next().to_f32() * 0.26 }
+    if loud > 0.01 { Speaker.play(t.tyres, loud * (if lorry { 1.0f32 } else { 0.7 }), rate, 0.0) }
+    t.cars[if t.rng.next() < 0.5 { 0u64 } else { 1 }] = (0.0, rate)
+    // Each axle strikes the joint at the near side of the deck, then the one at the far side.
+    let apart: f32 = if lorry { 0.21 } else { 0.13 + t.rng.next().to_f32() * 0.03 }
+    let axles: u32 = if lorry { 4 } else { 2 }
+    for joint in 0..2 { for axle in 0..axles { t.axles.push((1.25 / rate + joint.to_f32() * 0.55 + axle.to_f32() * apart, if lorry { 1.0f32 } else { 0.7 }, rate)) } }
+    t.next = 2.6 + t.rng.next().to_f32() * 5.5
+}

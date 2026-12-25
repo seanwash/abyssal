@@ -54,7 +54,7 @@ const REST_HEIGHT: f64 = 0.08
     starter: Option<u64> = Option<u64>.None
     /// Both divers had a hand in it.
     both: bool = false
-    /// The animal that leaves it once calm, or one past the last of them for the drone, then one for each hammer.
+    /// The animal that leaves it once calm, or one past the last of them for the drone, then one for each hammer and the pump.
     pub from: Option<u64> = Option<u64>.None
     /// Who has to let go of the key before it reaches this: they were holding it as this came loose.
     held_off: Option<u64> = Option<u64>.None
@@ -62,7 +62,7 @@ const REST_HEIGHT: f64 = 0.08
     fresh: f64 = 0.0
 }
 
-/// Lays an evening's finds out on the reef, without those the party has found for good. Gear the
+/// Lays an evening's finds out on the reef, without those the party has found for good or has no use for yet. Gear the
 /// tide has uncovered stays where it is.
 fn Dive.lay_out(mut d: Dive, reef: Reef) {
     let left: Vec<Loot> = []
@@ -70,7 +70,7 @@ fn Dive.lay_out(mut d: Dive, reef: Reef) {
     d.haul.clear()
     for s in d.place.spots {
         let at = reef.floor_at(s.at).plus(P3 { x: 0.0, y: REST_HEIGHT, z: 0.0 })
-        d.haul.push(Loot { thing: .Find { item: s.item }, lot: if d.log.done_with(s.item) { .Away } else { .Lying }, at, home: at })
+        d.haul.push(Loot { thing: .Find { item: s.item }, lot: if d.log.lies(s.item) { .Lying } else { .Away }, at, home: at })
     }
     for i in 0..d.beasts.len() {
         for item in d.beasts[i].leaves() { d.haul.push(Loot { thing: .Find { item }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(i) }) }
@@ -79,6 +79,7 @@ fn Dive.lay_out(mut d: Dive, reef: Reef) {
     for h in 0..d.hammers.len() {
         for item in d.place.hammers[h].leaves { d.haul.push(Loot { thing: .Find { item }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(d.hammer_mark(h)) }) }
     }
+    if d.pump.here { d.haul.push(Loot { thing: .Find { item: .BlackGrit }, lot: .Away, at: P3.ZERO, home: P3.ZERO, from: .Some(d.pump_mark()) }) }
     d.lay_gear(left)
 }
 
@@ -173,7 +174,7 @@ fn Dive.keep_hand(mut d: Dive, i: u64, dt: f64) {
         return
     }
     d.divers[i].hand_age += dt
-    if d.divers[i].stroke.act || !(target is .Nothing) || d.divers[i].hand_age > STALE { d.divers[i].hand = .None }
+    if d.divers[i].stroke.act || !(target is .Nothing | .Frond) || d.divers[i].hand_age > STALE { d.divers[i].hand = .None }
 }
 
 /// What a diver's last press of the key is doing about finds.
@@ -198,7 +199,7 @@ fn Dive.grabs(mut d: Dive, i: u64, pressed: bool, dt: f64) -> Option<u64> {
     let grasp = d.divers[i].grasp
     if pressed {
         // A find only just gone from reach still counts, though nothing is offered.
-        grasp = if target is .Nothing || target is .Bag { .. } { .Reaching { left: EARLY } } else { .Idle }
+        grasp = if target is .Nothing | .Frond || target is .Bag { .. } { .Reaching { left: EARLY } } else { .Idle }
         d.divers[i].grasp = grasp
         target = d.target(i)
     } else {
@@ -226,14 +227,15 @@ pub fn Dive.foresee(mut d: Dive, i: u64, dt: f64) -> Option<u64> {
     if d.has_room(i, find) { .Some(find) } else { .None }
 }
 
-/// The nearest find above or below diver `me` but out of the key's reach, to tell them which way to go.
+/// The nearest find close by diver `me` but out of the key's reach, to tell them which way to go.
 pub fn Dive.find_past_reach(d: Dive, me: u64) -> Option<u64> {
     let at = d.divers[me].body.at
     let best = Option<u64>.None
-    let near: f64 = 4.5
+    // About as far as a find on the plate has its name written over it.
+    let near: f64 = 5.5
     for i in 0..d.haul.len() {
         let to = d.haul[i].at.less(at)
-        if d.haul[i].lot != Lot.Lying || hyp2(to.x, to.z) > d.divers[me].reach(FIND_REACH) || to.length() > near { continue }
+        if d.haul[i].lot != Lot.Lying || to.length() > near { continue }
         best = .Some(i)
         near = to.length()
     }
@@ -325,6 +327,9 @@ fn Dive.work_loose(mut d: Dive, i: u64, on: [bool; 2], dt: f64) {
     }
     d.haul[i] = l
 }
+
+/// Whether running out of air for good would cost diver `i` what is in their bag. Otter's Pocket keeps it.
+pub fn Dive.spills(d: Dive, i: u64) -> bool { d.bag(i).len() > 0 && !d.divers[i].build.has(.Otter) }
 
 /// Sends what is in diver `i`'s bag back where it was found.
 fn Dive.give_back(mut d: Dive, i: u64) {

@@ -1,7 +1,9 @@
-/// The slough's small life, which goes about its day and minds the divers in it. Topsmelt school in the
+/// Small life, which goes about its day and minds the divers in it. In Cannery Row it is only there once the row
+/// has healed: anchovies along the Anchovy Line, and blue rockfish hanging in the kelp. Until then the line has only
+/// the dying ones in drift.blood. The rest is the slough's. Topsmelt school in the
 /// channel and wait at the Tide Gate for the ebb, shiner perch pick over the eelgrass, rock crabs forage on
 /// the boat ramp and the old wall, clams put their siphons up out of the mud, and seals and godwits keep to
-/// the banks. None of it can be touched, and none of it glows, as only sick animals do.
+/// the banks. None of it can be touched, and none of it glows or bruises, as only sick animals do.
 ///
 /// Every browser works this out by itself, from the dive's clock and tide and from where everyone is, so
 /// two divers see the same school part for the same lamp. The seals that swim over to look are the server's,
@@ -29,6 +31,8 @@ const PERCH: u64 = 2
 const CRAB: u64 = 3
 const SIPHON: u64 = 4
 const GODWIT: u64 = 5
+const ANCHOVY: u64 = 6
+const ROCKFISH: u64 = 7
 
 /// What there is to be afraid of: divers and seals, and the divers' lamps.
 struct Alarm { divers: Vec<math.Vec3>, seals: Vec<math.Vec3>, lamps: [Lamp; 2] }
@@ -36,10 +40,11 @@ struct Alarm { divers: Vec<math.Vec3>, seals: Vec<math.Vec3>, lamps: [Lamp; 2] }
 /// `slot` is where it belongs among the others, each way from -1 to 1, and `faces` the way it points.
 @derive(Copy) struct Minnow { at: math.Vec3, vel: math.Vec3, faces: math.Vec3, slot: math.Vec3, beat: f32, fright: f32 = 0.0, size: f32 }
 
-@derive(Copy, Eq) enum Haven { Channel, Gate }
-struct School { haven: Haven, all: Vec<Minnow> }
+@derive(Copy, Eq) enum Haven { Channel, Gate, Jetty, Line, Kelp }
+/// `home` is where a school that stays in one place hangs, and `wide` how much room it takes, as a multiple of the usual.
+struct School { haven: Haven, all: Vec<Minnow>, home: math.Vec3 = math.Vec3.ZERO, wide: f32 = 1.0, kind: u64 = 1 }
 
-/// Perch that live round one tuft of eelgrass.
+/// Perch that live round one tuft of eelgrass, or the foot of a pier.
 struct Nook { floor: math.Vec3, all: Vec<Minnow> }
 
 /// A crab on a flat face `half` long each way from the middle of `on`. `x` and `z` are where on it.
@@ -70,6 +75,8 @@ pub struct Wildlife {
     edges: Vec<Vec<math.Vec3>> = []
     sleepers: Vec<Sleeper> = []
     swimmers: Vec<Swimmer> = []
+    /// Where the dying fish in view are, along the Anchovy Line.
+    sinking: Vec<math.Vec3> = []
 }
 
 /// A number from 0 to 1 that every browser draws alike, the `n`th for `seed`.
@@ -79,19 +86,20 @@ fn lot(seed: f32, n: f64) -> f32 {
 }
 
 fn Wildlife.settle(reef: rules.Reef) -> Wildlife needs { Gpu } {
+    if reef.zone == rules.Zone.CanneryRow { return settle_row(reef) }
     if reef.zone != rules.Zone.ElkhornSlough { return Wildlife { here: false, shader: Look { seen: 0, cast: 0 } } }
     let w = Wildlife {
         here: true, shader: look(CRITTER_VS, CRITTER_FS)
         troops: [Troop.of(seal_body(), SWIMMER), Troop.of(topsmelt_body(), SWIMMER), Troop.of(perch_body(), SWIMMER), Troop.of(crab_body(), WALKER), Troop.of(siphon_body(), BURROWER), Troop.of(wader_body(), WADER)]
     }
     let rng = rules.Rng.new(88)
-    for (haven, n) in [(Haven.Channel, 34u64), (Haven.Gate, 26)] {
+    for (haven, n) in [(Haven.Channel, 34u64), (Haven.Gate, 26), (Haven.Jetty, 40)] {
         let s = School { haven, all: [] }
         for _i in 0..n { s.all.push(Minnow.new(math.Vec3.ZERO, 0.29 + rng.next().to_f32() * 0.09, mut rng)) }
         w.schools.push(move s)
     }
     // In the thick of the grass, and well clear of the bat ray's pits. Nothing lives by the hammer.
-    for (u, v) in [(147.0f64, 9.5f64), (97.0, -11.5), (43.0, 27.5), (2.0, 19.0), (-37.0, 57.5), (-53.0, 62.5), (-67.0, 60.0)] {
+    for (u, v) in [(147.0f64, 9.5f64), (97.0, -11.5), (43.0, 27.5), (2.0, 19.0), (-37.0, 57.5), (-53.0, 62.5), (-67.0, 60.0), (-104.6, 54.6), (-119.4, 77.4)] {
         let floor = to_v3(reef.floor_at(rules.uv(u, v)))
         let k = Nook { floor, all: [] }
         for _i in 0..5 { k.all.push(Minnow.new(floor, 0.25 + rng.next().to_f32() * 0.09, mut rng)) }
@@ -109,6 +117,34 @@ fn Wildlife.settle(reef: rules.Reef) -> Wildlife needs { Gpu } {
     }
     w.dig_in(reef, mut rng)
     for (u, seals) in [(136.5f64, 3u64), (90.0, 3), (-58.5, 3)] { w.line_shore(reef, u, seals, mut rng) }
+    w
+}
+
+/// How far up the Anchovy Line its school goes each way, on the chart.
+const LINE_ENDS: [rules.Uv; 2] = [rules.Uv { u: 77.0, v: 25.0 }, rules.Uv { u: 99.0, v: 49.0 }]
+
+/// The fish of Cannery Row.
+fn settle_row(reef: rules.Reef) -> Wildlife needs { Gpu } {
+    let none = Mesh.new()
+    none.sweep([rib(math.Vec3.ZERO, 0.0, 0.0), rib(v3(0.0, 0.0, 0.01), 0.0, 0.0)], math.Vec3.Y, hue(0, BARE), 3)
+    let w = Wildlife { here: true, shader: look(CRITTER_VS, CRITTER_FS), troops: [] }
+    // Nothing of the slough's swims here, so its kinds keep their numbers with nothing to draw.
+    for _i in 0..ANCHOVY { w.troops.push(Troop.of(none, SWIMMER)) }
+    w.troops.push(Troop.of(anchovy_body(), SWIMMER))
+    w.troops.push(Troop.of(rockfish_body(), SWIMMER))
+    let rng = rules.Rng.new(1213)
+    let line = School { haven: .Line, all: [], wide: 2.3, kind: ANCHOVY }
+    for _i in 0..220 { line.all.push(Minnow.new(math.Vec3.ZERO, 0.32 + rng.next().to_f32() * 0.07, mut rng)) }
+    w.schools.push(move line)
+    // Beside the ways divers take through the kelp, over the tops of the boulders.
+    for (u, v) in [(108.0f64, 6.0f64), (88.0, -3.0), (70.0, 1.0), (52.0, 1.0), (38.0, 2.0), (22.0, 7.0), (6.0, 4.0), (-14.0, 13.0)] {
+        let at = rules.uv(u, v).at_height(0.0)
+        let top = reef.surface_at(at.x, at.z, rules.SURFACE_Y).to_f32()
+        let home = v3(at.x.to_f32(), std.f32.min(top + 3.3, -2.0), at.z.to_f32())
+        let s = School { haven: .Kelp, all: [], home, wide: 1.6, kind: ROCKFISH }
+        for _i in 0..11 { s.all.push(Minnow.new(home, 0.46 + rng.next().to_f32() * 0.20, mut rng)) }
+        w.schools.push(move s)
+    }
     w
 }
 
@@ -209,12 +245,27 @@ fn Minnow.stance(f: Minnow, through: f32) -> Stance {
 }
 
 /// Where the middle of a school is, which way it is strung out, and how much room it has there, 0 to 1.
-fn School.place(s: School, d: rules.Dive, clock: f64) -> (math.Vec3, math.Vec3, f32) {
+fn School.place(s: School, d: rules.Dive, reef: rules.Reef, clock: f64) -> (math.Vec3, math.Vec3, f32) {
+    if s.haven == Haven.Kelp { return (s.home.add(v3(0.0, std.f64.sin(clock * 0.21 + s.home.x.to_f64()).to_f32() * 0.35, 0.0)), v3(0.7071, 0.0, 0.7071), 1.0) }
+    if s.haven == Haven.Line {
+        // Out to the dark end of it and back, at the depth divers cross it.
+        let k = 0.5 - 0.5 * std.f64.cos(clock * 0.034)
+        let (a, b) = (LINE_ENDS[0], LINE_ENDS[1])
+        let at = rules.uv(a.u + (b.u - a.u) * k + std.f64.sin(clock * 0.11) * 1.5, a.v + (b.v - a.v) * k).at_height(0.0)
+        let deep = std.f64.max(reef.ground.height_at(at.x, at.z) + 3.0, -6.8) + std.f64.sin(clock * 0.17) * 0.6
+        return (v3(at.x.to_f32(), deep.to_f32(), at.z.to_f32()), to_v3(rules.uv(b.u - a.u, b.v - a.v).at_height(0.0)).normalize_or_zero(), 1.0)
+    }
     if s.haven == Haven.Channel {
         // It wanders up and down one bend.
         let u = 124.0 + std.f64.sin(clock * 0.045) * 5.0
         let at = rules.uv(u, 7.4 + std.f64.sin(clock * 0.07) * 0.8)
         return (to_v3(at.at_height(-3.7 + std.f64.sin(clock * 0.11) * 0.4)), to_v3(rules.ebb_at(at).0.at_height(0.0)), 1.0)
+    }
+    if s.haven == Haven.Jetty {
+        // Nothing swims here until the pump is still. Then they come in from the harbour, the first in a long time.
+        let back = if d.quiet() { rules.smooth(10.0, 26.0, d.pump.gone) } else { 0.0 }
+        let out_ = if back > 0.0 { 24.0 - 17.5 * back } else { 90.0 }
+        return (to_v3(rules.by_pump(std.f64.sin(clock * 0.09) * 5.5 * back, out_ + std.f64.sin(clock * 0.13) * 1.5, 3.0 + std.f64.sin(clock * 0.17) * 0.6)), to_v3(rules.uv(0.0, 1.0).at_height(0.0)), 1.0)
     }
     // It waits in the pool before the flap, goes out as the ebb opens it, and is back before the flood shuts it.
     let now = d.tide.now(clock)
@@ -230,19 +281,20 @@ fn School.place(s: School, d: rules.Dive, clock: f64) -> (math.Vec3, math.Vec3, 
 }
 
 fn School.step(mut s: School, d: rules.Dive, reef: rules.Reef, alarm: Alarm, clock: f64, dt: f32) {
-    let (mid, way, room) = s.place(d, clock)
+    let (mid, way, room) = s.place(d, reef, clock)
+    let hangs = s.haven == Haven.Kelp
     let near = alarm.within(mid, ALIVE)
     let runs = rise(0.05, 0.45, (d.tide.speed(clock)).abs().to_f32())
     let stream = water_at(d, mid, clock)
     let gated = s.haven == Haven.Gate
     // At slack it goes round and round. Whole turns are dropped while the number is exact.
-    let round = clock * 0.30 / TAU
+    let round = clock * (if hangs { 0.07 } else { 0.30 }) / TAU
     let turn = ((round - round.floor()) * TAU).to_f32()
     let across = v3(way.z, 0.0, -way.x)
     for f in mut s.all {
         let (sin, cos) = std.f32.sin_cos(turn + f.slot.z * 3.1416)
-        let r = (1.25 + f.slot.x * 0.75) * room
-        let mills = v3(cos * r, f.slot.y * 0.55 * room, sin * r)
+        let r = (1.25 + f.slot.x * 0.75) * room * s.wide
+        let mills = v3(cos * r, f.slot.y * 0.55 * room * s.wide, sin * r)
         let holds = way.scale(f.slot.z * 2.3).add(across.scale(f.slot.x * 1.15 * room)).add(v3(0.0, f.slot.y * 0.60 * room, 0.0))
         let goal = mid.add(mills.lerp(holds, std.f32.max(runs, 1.0 - room)))
         if !near || goal.sub(f.at).length() > 14.0 {
@@ -251,7 +303,10 @@ fn School.step(mut s: School, d: rules.Dive, reef: rules.Reef, alarm: Alarm, clo
             continue
         }
         let was = f.at
-        f.swim(goal, alarm.away(f.at).add(flinch(d, f.at)), stream.scale(runs), reef, dt)
+        // Rockfish hardly mind a lamp, and only give way.
+        f.swim(goal, alarm.away(f.at).scale(if hangs { 0.30 } else { 1.0 }).add(flinch(d, f.at)), stream.scale(runs), reef, dt)
+        // They hang level, however they drift up or down.
+        if hangs { f.faces = v3(f.faces.x, std.f32.clamp(f.faces.y, -0.2, 0.2), f.faces.z).normalize_or_zero() }
         if gated { f.at = shut_out(d, was, f.at, clock) }
     }
 }
@@ -468,6 +523,7 @@ fn Wildlife.pose_seals(mut w: Wildlife, d: rules.Dive, bodies: [rules.Body], ala
 /// Moves everything on by `dt` and lays out what is in view. `bodies` is where everyone is drawn, as `Dive.bodies` lists them.
 pub fn Wildlife.step(mut w: Wildlife, d: rules.Dive, reef: rules.Reef, bodies: [rules.Body], lamps: [Lamp; 2], mut bubbles: Bubbles, cam: Camera, clock: f64, dt: f32) {
     if !w.here { return }
+    let row = d.place.zone == rules.Zone.CanneryRow
     let alarm = Alarm { divers: [], seals: [], lamps }
     for i in 0u64..2 { if d.divers[i].swimming() { alarm.divers.push(to_v3(bodies[i].at)) } }
     for i in 0..d.seals.len() { if !d.seals[i].ashore() { alarm.seals.push(to_v3(bodies[3 + d.beasts.len() + i].at)) } }
@@ -486,10 +542,12 @@ pub fn Wildlife.step(mut w: Wildlife, d: rules.Dive, reef: rules.Reef, bodies: [
     w.walk_godwits(alarm, cam, clock, dt)
     // One too small to see goes with every frame, so that the first has the shader ready.
     let nobody = Stance { f: Frame { at: cam.at, ..plain() }, how: [0.0, 0.0, 0.0, 0.0], size: 0.0 }
-    w.troops[SMELT].add(nobody)
+    w.troops[if row { ANCHOVY } else { SMELT }].add(nobody)
+    if row { w.sinking = w.troops[ANCHOVY].strands(d, reef, cam, clock) }
+    if row && !d.healed() { return }
     for s in mut w.schools {
         s.step(d, reef, alarm, clock, dt)
-        for f in s.all { if cam.sees(f.at, 0.3) { w.troops[SMELT].add(f.stance(f.vel.length() + run)) } }
+        for f in s.all { if cam.sees(f.at, 0.3) { w.troops[s.kind].add(f.stance(f.vel.length() + run)) } }
     }
     for k in mut w.nooks {
         k.step(d, reef, alarm, clock, dt)

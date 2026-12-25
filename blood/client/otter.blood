@@ -21,7 +21,7 @@ fn long_hair(dry: f32) -> f32 { mix(0.022, 0.062, dry) }
 /// Wet fur: hairs clumped into points that lie back along the body, dark at the root and pale at the tip.
 /// `up` is how far up the hair this skin is, 0 to 1, and `how` how dry and fluffy it is.
 pub const PELT: str = r#"
-void sicken(vec3 q, float core, float ill, inout Matter m);
+void sicken(vec3 q, vec2 at, float core, float ill, inout Matter m);
 void pelt(vec3 q, float dots, float how, float up, float ill, vec3 n, inout Matter m) {
   float long_ = mix(0.022, 0.062, how), r = length(q.xy);
   // Back down the hair to its root: out from the skin, and swept toward the tail.
@@ -37,7 +37,7 @@ void pelt(vec3 q, float dots, float how, float up, float ill, vec3 n, inout Matt
   m.high = (point * 0.010 + hair * 0.004) * (1.0 - up * 0.5);
   m.gloss = mix(0.42, 0.08, how); m.sheen = mix(0.13, 0.03, how) * up; m.rim = 0.5 + 0.5 * how;
   // It is her skin that is sick, and her fur half hides it.
-  sicken(q * vec3(6.5, 6.5, 4.2), 0.66, ill, m);
+  sicken(q * vec3(4.8, 4.8, 3.2), vec2(atan(q.x, q.y) * 0.95, q.z * 3.0), 0.52, ill, m);
   m.lit *= 0.42 - 0.14 * up;
 }
 "#
@@ -178,12 +178,14 @@ pub fn Mesh.otter(mut m: Mesh, f: Frame, l: Lie, glow: math.Vec3, ache: math.Vec
     /// How far she has rolled onto her belly to swim, and how well she is, 0 to 1.
     prone: f32
     well: f32
+    /// How sick she looks, which goes only once she has her pup back, however long she takes to unwind it.
+    sick: f32
     /// How far she holds her pup, and leans to groom it.
     clasp: f32
 }
 
 pub fn Mother.new(b: rules.Beast) -> Mother {
-    Mother { body: Frame.new(to_v3(b.body.at), b.body.yaw.to_f32(), 0.0, 0.0), lie: Lie { size: GROWN, fluff: 0.0 }, yaw: b.body.yaw.to_f32(), prone: 0.0, well: if b.calm { 1.0 } else { 0.0 }, clasp: 0.0 }
+    Mother { body: Frame.new(to_v3(b.body.at), b.body.yaw.to_f32(), 0.0, 0.0), lie: Lie { size: GROWN, fluff: 0.0 }, yaw: b.body.yaw.to_f32(), prone: 0.0, well: if b.calm { 1.0 } else { 0.0 }, sick: if b.calm { 0.0 } else { 1.0 }, clasp: 0.0 }
 }
 
 /// How far a face turns aside so that the camera sees it, for a body that lies as `f` does.
@@ -201,6 +203,7 @@ pub fn Mother.step(mut w: Mother, b: rules.Beast, o: rules.Otter, at: math.Vec3,
     l.clock += dt
     w.well = near_to(w.well, if b.calm { 1.0 } else { 0.0 }, 0.8, dt)
     let has = o.pup is .Home { .. }
+    if !b.calm { w.sick = near_to(w.sick, 1.0 - b.meter.to_f32() * 0.7, 4.0, dt) } else if has { w.sick = near_to(w.sick, 0.0, 1.2, dt) }
     let shakes = o.shakes().to_f32()
     let pace = std.f32.min(rules.hyp2(b.body.vel.x, b.body.vel.z).to_f32(), 2.6)
     // She swims on her belly, and rolls onto her back to rest, to listen and to hold her pup.
@@ -223,14 +226,14 @@ pub fn Mother.step(mut w: Mother, b: rules.Beast, o: rules.Otter, at: math.Vec3,
     let head = v3(std.f32.sin(w.yaw), 0.0, std.f32.cos(w.yaw))
     let left = v3(head.z, 0.0, -head.x)
     // Groomed, the pup is licked from end to end in slow strokes, with rests between.
-    let licks = if has { w.well * rise(0.1, 0.6, std.f32.sin(l.clock * 0.55)) } else { 0.0 }
+    let licks = if has && o.way.is_none() { w.well * rise(0.1, 0.6, std.f32.sin(l.clock * 0.55)) } else { 0.0 }
     let level = std.f32.sqrt(to.x * to.x + to.z * to.z)
     let aside = if has || level < 0.3 { 0.0 } else { std.f32.clamp(to.dot(left) / level * 0.9, -0.9, 0.9) }
     l.turn = near_to(l.turn, std.f32.clamp(aside * 0.7 + to_camera(w.body), -1.0, 1.0) * (1.0 - w.prone) + std.f32.sin(l.clock * 2.6) * 0.22 * licks, 4.0, dt)
     let lies = if has { mix(-0.62, -1.02 + std.f32.sin(l.clock * 5.2) * 0.12, licks) } else { mix(-0.25, 0.20, sings) }
     l.gaze = near_to(l.gaze, mix(lies, 1.75, w.prone), 5.0, dt)
     l.curl = near_to(l.curl, mix(0.55 + licks * 0.25, -0.62, w.prone), 3.0, dt)
-    l.eyes = near_to(l.eyes, if has && b.calm { mix(0.55, 0.14, rise(0.2, 0.9, std.f32.sin(l.clock * 0.23))) } else { 0.85 }, 2.5, dt)
+    l.eyes = near_to(l.eyes, if o.way.is_some() { 0.85 } else if has && b.calm { mix(0.55, 0.14, rise(0.2, 0.9, std.f32.sin(l.clock * 0.23))) } else { 0.85 }, 2.5, dt)
     l.fluff = 0.0
     let (up, pitch, roll) = bob(at, l.clock)
     let tremble = v3(jerk(l.clock * 24.0), jerk(l.clock * 29.0 + 1.0) * 0.5, jerk(l.clock * 19.0 + 2.0)).scale(0.010 * l.shake)
@@ -259,12 +262,14 @@ pub fn Mother.lap(w: Mother) -> Frame {
 
 /// The light on her fur: the note she sings, and gold once she is well.
 fn otter_glow(h: Health, well: f32) -> math.Vec3 { h.signs(0.0).scale(0.16).add(v3(0.95, 0.66, 0.34).scale(well * 0.03)) }
-/// It shows in her paws, and flares when they shake.
-fn Mother.ache(w: Mother, h: Health) -> math.Vec3 { rgb(0x9b5cff).scale(h.sick * (0.08 + 0.42 * w.lie.shake)) }
+/// Her sickness shows in her paws, the plum of her bruises, and flares when they shake.
+fn Mother.ache(w: Mother) -> math.Vec3 { rgb(0xc44bb0).scale(w.sick * (0.08 + 0.42 * w.lie.shake)) }
 
 pub fn Mesh.mother(mut m: Mesh, w: Mother, health: Health) {
     m.near = true
-    m.otter(w.body, w.lie, otter_glow(health, w.well), w.ache(health), health.ill())
+    // Hers fades slower than `Health.ill`, to last through every song.
+    let ill = w.sick * (2.0 - w.sick) * (1.0 - health.relief * 0.3)
+    m.otter(w.body, w.lie, otter_glow(health, w.well), w.ache(), ill)
     m.near = false
 }
 

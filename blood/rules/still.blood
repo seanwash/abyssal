@@ -1,0 +1,94 @@
+/// What two pieces of gear do for a diver who keeps still. Innkeeper's Burrow digs them in on the bottom,
+/// where nothing can shove them or break their grip. With Otter's Raft they hold on to kelp or eelgrass and hardly breathe.
+/// Both end as soon as they swim.
+namespace rules
+
+/// Seconds a diver takes to dig in, and how far off the bottom they can be to begin.
+const DIGS_IN: f64 = 0.6
+const ON_BOTTOM: f64 = 0.5
+/// How much more air a hit costs one who does not give way to it.
+const BRACED: f64 = 0.5
+/// The share of the usual air a diver uses while they hold on to kelp or eelgrass.
+const RAFTED: f64 = 0.1
+/// How far off a kelp plant they can take hold of it, how high over the floor eelgrass reaches their hands, and how thick
+/// it has to be.
+const KELP_GRASP: f64 = 1.6
+const GRASS_GRASP: f64 = 1.7
+const GRASS_ENOUGH: f64 = 0.35
+/// How far from a pit's rim the grass grows thick.
+const RING: f64 = 1.3
+/// How far to each side of the highway's middle its shade keeps grass from rooting, at the least.
+const SHADED: f64 = 12.0
+
+/// How thick eelgrass grows at a map point in the slough where the floor lies at `y`, 0 to 1.
+pub fn eelgrass(p: Uv, y: f64) -> f64 {
+    if y > -1.6 || at_jetty(p) || hyp2(p.u - HAMMER.u, p.v - HAMMER.v) < HAMMER_PATCH { return 0.0 }
+    if (p.u - TUNNEL_U).abs() < 4.0 && p.v > DIKE[0] - 2.5 && p.v < DIKE[1] + 2.0 { return 0.0 }
+    // None roots in the highway's shade, nor in the gravel between its decks.
+    if (p.u - BRIDGE_U).abs() < SHADED + 2.0 * fbm(p.u * 0.3, p.v * 0.3, 2, 17) { return 0.0 }
+    // Too little light comes through the docks' silt.
+    if hyp2((p.u - DOCKS.u) / 31.0, (p.v - DOCKS.v) / 21.0) < 1.0 { return 0.0 }
+    // Eelgrass needs salt, and the arm is nearly fresh.
+    if p.v < 46.0 && path_distance(p, SALINAS) < 9.0 { return 0.0 }
+    let clump = fbm(p.u * 0.16, p.v * 0.16, 3, 91)
+    // Little light reaches the channel's bed, and Seal Bend is where it grows best.
+    let bright = smooth(-7.1, -5.4, y)
+    let lush = smooth(40.0, 47.0, p.v) * smooth(-16.0, -22.0, p.u)
+    let k = smooth(0.45 - 0.14 * lush, 0.58 - 0.14 * lush, clump) * std.f64.max(bright, lush * 0.8)
+    for pit in PITS {
+        let rim = hyp2(p.u - pit.at.u, p.v - pit.at.v) - pit.r
+        if rim < 0.15 { return 0.0 }
+        if rim < RING { k = std.f64.max(k, 0.75) }
+    }
+    k
+}
+
+/// Whether the keys ask for no swimming.
+fn Stroke.rests(s: Stroke) -> bool { s.x == 0.0 && s.y == 0.0 && s.z == 0.0 }
+
+/// Whether nothing can shove this diver.
+pub fn Diver.dug_in(v: Diver) -> bool { v.dug >= 1.0 }
+
+/// The kelp or eelgrass that a diver whose body is `b` could take hold of.
+fn Reef.frond(r: Reef, b: Body) -> Option<P3> {
+    let near = KELP_GRASP
+    let best = Option<P3>.None
+    for k in r.kelp {
+        let far = hyp2(k.x - b.at.x, k.z - b.at.z)
+        if far >= near || b.at.y > k.floor + k.height { continue }
+        near = far
+        best = .Some(P3 { x: k.x, y: b.at.y, z: k.z })
+    }
+    if best.is_some() || r.zone != Zone.ElkhornSlough { return best }
+    let floor = r.ground.height_at(b.at.x, b.at.z)
+    if b.at.y - floor > GRASS_GRASP || eelgrass(to_map(b.at.x, b.at.z), floor) < GRASS_ENOUGH { return .None }
+    .Some(P3 { x: b.at.x + std.f64.sin(b.yaw) * 0.6, y: std.f64.min(b.at.y, floor + 0.7), z: b.at.z + std.f64.cos(b.yaw) * 0.6 })
+}
+
+/// Notes, before diver `i` moves for a step, how far they have dug in and what they could hold on to.
+fn Dive.keep_still(mut d: Dive, reef: Reef, i: u64) {
+    let v = d.divers[i]
+    let still = v.swimming() && v.stroke.rests() && d.held_by(i).is_none()
+    let digs = still && v.build.has(.Innkeeper) && v.body.at.y < floor_limit(reef.ground, v.body.at.x, v.body.at.z, DIVER) + ON_BOTTOM
+    d.divers[i].dug = if digs { std.f64.min(1.0, v.dug + DT / DIGS_IN) } else { 0.0 }
+    d.divers[i].frond = if still && v.build.has(.Raft) && !v.at_surface() { reef.frond(v.body) } else { .None }
+}
+
+/// Moves a diver who is dug in for a step: they sink the last of the way and stay there, turned to what they work at.
+fn Dive.sit_tight(mut d: Dive, reef: Reef, i: u64, stroke: Stroke) {
+    let on = if d.hammer_grip(i, stroke) is .Some(bolt) { Option.Some(bolt) } else { d.pump_grip(i, stroke) }
+    let b = d.divers[i].body
+    b.vel = P3.ZERO
+    b.at.y += (floor_limit(reef.ground, b.at.x, b.at.z, DIVER) - b.at.y) * ease(PULL_IN, DT)
+    if on is .Some(at) { b.yaw = wrap_angle(b.yaw + wrap_angle(std.f64.atan2(at.x - b.at.x, at.z - b.at.z) - b.yaw) * ease(TURN_RESPONSE, DT)) }
+    d.divers[i].body = b
+}
+
+/// Something throws diver `i` off at `push`, unless they are dug in.
+fn Dive.shove(mut d: Dive, i: u64, push: P3) { if !d.divers[i].dug_in() { d.divers[i].body.vel = d.divers[i].body.vel.plus(push) } }
+
+/// How much of the air a hit would cost diver `v` it still does.
+fn Diver.felt(v: Diver) -> f64 { v.build.felt() * (if v.dug_in() { 1.0 + BRACED } else { 1.0 }) }
+
+/// Whether diver `i` holds on to kelp or eelgrass.
+pub fn Dive.rafts(d: Dive, i: u64) -> bool { d.divers[i].swimming() && d.divers[i].stroke.act && d.target(i) is .Frond }

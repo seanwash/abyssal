@@ -3,7 +3,7 @@
 namespace rules
 
 /// Raised when messages or rules change, so a page left open reloads instead of playing by the old ones.
-pub const WIRE: u8 = 29
+pub const WIRE: u8 = 41
 const NO_ONE: u8 = 255
 
 /// One step of a diver's keys. `step` counts steps since the dive began.
@@ -36,8 +36,9 @@ fn beat_bits(b: Beat) -> u8 { match b { .Rest => 0, .Short => 1, .Long => 2 } }
 fn beat_of(bits: u8) -> Beat { if bits == 1 { Beat.Short } else if bits == 2 { Beat.Long } else { Beat.Rest } }
 
 /// A choice is a message of its own, told from an input by its length: which one, and two numbers
-/// that say what it is about.
+/// that say what it is about. Re-rigging takes four more.
 pub fn Choice.write(c: Choice) -> Vec<u8> {
+    if c is .Rerig { keep, spare, line, over } { return [WIRE, 6, (keep / 256).to_u8(), (keep % 256).to_u8(), (spare / 256).to_u8(), (spare % 256).to_u8(), line.to_u8(), over.to_u8()] }
     let row: [u64; 3] = match c {
         .Evening => [0, 0, 0]
         .Pin { item, question } => [1, item.tag(), question.tag()]
@@ -46,21 +47,35 @@ pub fn Choice.write(c: Choice) -> Vec<u8> {
         .GiveAway { piece } => [11, (piece / 256).to_u64(), (piece % 256).to_u64()]
         .Kit { kit } => [3, kit.tag(), 0]
         .Travel { zone } => [4, zone.tag(), 0]
+        .Tonight { sky } => [5, sky.bits().to_u64(), 0]
+        .Follow { question } => [7, question.tag(), 0]
+        .Line { line } => [8, line, 0]
+        .Rerig { .. } => [6, 0, 0]
+        .SawEnding => [12, 0, 0]
+        .GoOn => [9, 0, 0]
     }
     [WIRE, row[0].to_u8(), row[1].to_u8(), row[2].to_u8()]
 }
 
 /// A choice from bytes a browser sent, or nothing if they are not one.
 pub fn Choice.read(b: [u8]) -> Option<Choice> {
+    if b.len() == 8 && b[0] == WIRE && b[1] == 6 {
+        return .Some(.Rerig { keep: b[2].to_u16() * 256 + b[3].to_u16(), spare: b[4].to_u16() * 256 + b[5].to_u16(), line: b[6].to_u64(), over: b[7].to_u64() })
+    }
     if b.len() != 4 || b[0] != WIRE { return .None }
     match b[1] {
+        5 => .Some(.Tonight { sky: sky_of(b[2]) })
+        9 => .Some(.GoOn)
         0 => .Some(.Evening)
         1 => .Some(.Pin { item: Item.at(b[2].to_u64())?, question: Question.at(b[3].to_u64())? })
         2 => .Some(.Mark { question: Question.at(b[2].to_u64())?, answer: b[3].to_u64() })
         10 => .Some(.Wear { piece: b[2].to_u16() * 256 + b[3].to_u16() })
         11 => .Some(.GiveAway { piece: b[2].to_u16() * 256 + b[3].to_u16() })
+        12 => .Some(.SawEnding)
         3 => .Some(.Kit { kit: Kit.at(b[2].to_u64())? })
         4 => .Some(.Travel { zone: Zone.at(b[2].to_u64())? })
+        7 => .Some(.Follow { question: Question.at(b[2].to_u64())? })
+        8 => .Some(.Line { line: b[2].to_u64() })
         _ => .None
     }
 }
@@ -80,6 +95,8 @@ fn Pen.beast(mut p: Pen, b: Beast) {
     p.byte(b.song.answered.to_u8())
     p.byte((if b.calm { 1u8 } else { 0 }) + (if b.known[0] { 2u8 } else { 0 }) + (if b.known[1] { 4u8 } else { 0 }))
     p.byte(match b.prey { .Some(i) => i.to_u8(), .None => NO_ONE })
+    // The changed notes, each one higher so that 0 is none.
+    p.byte((match b.turned { .Some(i) => i + 1, .None => 0 }).to_u8() + (match b.was { .Some(i) => i + 1, .None => 0 }).to_u8() * 16)
     b.mind.write(mut p)
 }
 fn Pen.event(mut p: Pen, e: Event) {
@@ -118,7 +135,26 @@ fn Pen.event(mut p: Pen, e: Event) {
         .Toppled { hammer, by } => [44, by, hammer, 0]
         .BoltsFound { hammer, by } => [45, by, hammer, 0]
         .SongBroken { beast } => [46, 0, beast, 0]
+        .Shaken { hammer } => [47, 0, hammer, 0]
+        .Jarred { hammer } => [48, 0, hammer, 0]
         .Shooed { beast, by } => [50, by, beast, 0]
+        .PumpWoke => [60, 0, 0, 0]
+        .Choked { by } => [61, by, 0, 0]
+        .PartBroken { by, left } => [62, by, left, 0]
+        .PumpStopped { by } => [63, by, 0, 0]
+        .Sliced { rope, by } => [64, by, rope, 0]
+        .RopeCut { rope, by } => [65, by, rope, 0]
+        .NetSunk { net } => [66, 0, net, 0]
+        .MitesCalled => [67, 0, 0, 0]
+        .MiteShocked { mite } => [68, 0, mite, 0]
+        .MiteHit { mite, by } => [69, by, mite, 0]
+        .MiteWrecked { mite, by } => [70, by, mite, 0]
+        .Won { find } => [71, 0, find, 0]
+        .CalledOff => [72, 0, 0, 0]
+        .Followed { who, question } => [73, who, question.tag(), 0]
+        .Chosen { who, line } => [74, who, line, 0]
+        .GaveUp { who, finds } => [75, who, finds, 0]
+        .WentOn { who, finds } => [76, who, finds, 0]
     }
     for x in row { p.byte(x.to_u8()) }
 }
@@ -149,7 +185,7 @@ fn read_loot(mut r: std.bytes.Reader, mut l: Loot) -> Option<()> {
 
 fn Pen.shelf(mut p: Pen, s: Shelf) {
     p.out.push_u32_le(s.trips)
-    p.byte((if s.yours { 1u8 } else { 0 }) + (match s.kept { .Nowhere => 0u8, .Saved => 2, .Failed => 4 }))
+    p.byte((if s.yours { 1u8 } else { 0 }) + (match s.kept { .Nowhere => 0u8, .Saved => 2, .Failed => 4 }) + (if s.ending { 8u8 } else { 0 }))
     p.byte(s.fresh.len().to_u8())
     for i in s.fresh { p.byte(i.tag().to_u8()) }
     p.byte(s.entries.len().to_u8())
@@ -161,16 +197,20 @@ fn Pen.shelf(mut p: Pen, s: Shelf) {
     }
     s.case.write(mut p)
     s.gear.write(mut p)
+    p.byte(s.lines.len().to_u8())
+    for i in s.lines { p.byte(i.to_u8()) }
     p.byte(s.zones.len().to_u8())
     for z in s.zones { p.byte(z.tag().to_u8()) }
     for z in s.heading { p.byte(match z { .Some(it) => it.tag().to_u8(), .None => NO_ONE }) }
+    s.outlook.write(mut p)
 }
 fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     let trips = r.u32_le()?
     let flags = r.u8()?
     let s = Shelf {
         trips, yours: flags & 1 != 0, kept: if flags & 2 != 0 { .Saved } else if flags & 4 != 0 { .Failed } else { .Nowhere }, fresh: [], entries: []
-        case: Case { pins: [], settled: [], marks: [] }, gear: Rack { hung: [], fresh: 0 }, zones: [], heading: [.None, .None]
+        case: Case { pins: [], settled: [], marks: [], follow: .None }, gear: Rack { hung: [], fresh: 0 }, lines: [], zones: [], heading: [.None, .None]
+        outlook: Outlook { offers: [], asks: [.None, .None] }, ending: flags & 8 != 0
     }
     for _i in 0..r.u8()? { s.fresh.push(Item.at(r.u8()?.to_u64())?) }
     for _i in 0..r.u8()? {
@@ -182,8 +222,10 @@ fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     }
     s.case = read_case(mut r)?
     s.gear = read_rack(mut r)?
+    for _i in 0..r.u8()? { s.lines.push(r.u8()?.to_u64()) }
     for _i in 0..r.u8()? { s.zones.push(Zone.at(r.u8()?.to_u64())?) }
     for i in 0u64..2 { s.heading[i] = Zone.at(r.u8()?.to_u64()) }
+    s.outlook = read_outlook(mut r)?
     .Some(s)
 }
 
@@ -199,7 +241,7 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
     p.num(d.wiped)
     for i in 0u64..2 {
         let v = d.divers[i]
-        p.byte((if v.here { 1u8 } else { 0 }) + (if v.down { 2u8 } else { 0 }) + (if v.stroke.act { 4u8 } else { 0 }) + (if v.aboard { 8u8 } else { 0 }) + (if v.kept { 16u8 } else { 0 }) + (if v.giving { 32u8 } else { 0 }) + (if v.back { 64u8 } else { 0 }))
+        p.byte((if v.here { 1u8 } else { 0 }) + (if v.down { 2u8 } else { 0 }) + (if v.stroke.act { 4u8 } else { 0 }) + (if v.aboard { 8u8 } else { 0 }) + (if v.kept { 16u8 } else { 0 }) + (if v.giving { 32u8 } else { 0 }) + (if v.back { 64u8 } else { 0 }) + (if v.frond.is_some() { 128u8 } else { 0 }))
         p.body(v.body)
         p.p3(P3 { x: v.stroke.x, y: v.stroke.y, z: v.stroke.z })
         p.num(v.air)
@@ -208,11 +250,19 @@ pub fn Dive.write(d: Dive, seat: u64, used: u32, shelf: bool) -> Vec<u8> {
         p.num(v.reload)
         v.build.write(mut p)
         p.num(v.bask)
+        p.num(v.dug)
+        p.num(v.limp)
+        p.num(v.quits)
+        p.byte(v.aside.tag().to_u8() * 2 + (if v.let_up { 1u8 } else { 0 }))
+        p.num(d.holds[i])
     }
     p.byte(d.beasts.len().to_u8())
     for b in d.beasts { p.beast(b) }
     d.drone.write(mut p)
     for m in d.hammers { m.write(mut p) }
+    d.pump.write(mut p)
+    p.byte(if d.log.stilled { 1 } else { 0 })
+    d.write_tonight(mut p)
     p.byte(d.line.to_u8())
     p.num(d.gate.open)
     p.num(d.tide.began)
@@ -246,6 +296,9 @@ fn read_beast(mut r: std.bytes.Reader, mut b: Beast) -> Option<()> {
     b.known = [flags & 2 != 0, flags & 4 != 0]
     let prey = r.u8()?
     b.prey = if prey < 2 { .Some(prey.to_u64()) } else { .None }
+    let changed = r.u8()?.to_u64()
+    b.turned = if changed % 16 > 0 { .Some(changed % 16 - 1) } else { .None }
+    b.was = if changed / 16 > 0 { .Some(changed / 16 - 1) } else { .None }
     b.mind = read_mind(mut r, b.body.at)?
     // The server reports every step.
     b.rouse(DT)
@@ -274,14 +327,23 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             stroke: Stroke { x: s.x, y: s.y, z: s.z, act: flags & 4 != 0 }
             air: read_num(mut r)?, revive: read_num(mut r)?
             kit: Kit.at(r.u8()?.to_u64()), reload: read_num(mut r)?
-            build: read_build(mut r)?, bask: read_num(mut r)?
+            build: read_build(mut r)?, bask: read_num(mut r)?, dug: read_num(mut r)?, limp: read_num(mut r)?, quits: read_num(mut r)?
+            // Where it is matters only to whoever moves them, who works it out again.
+            frond: if flags & 128 != 0 { .Some(body.at) } else { .None }
             hand: d.divers[i].hand, hand_age: d.divers[i].hand_age, grasp: d.divers[i].grasp, held: d.divers[i].held
         }
+        let more = r.u8()?
+        d.divers[i].let_up = more & 1 != 0
+        d.divers[i].aside = Aside.at((more / 2).to_u64())?
+        d.holds[i] = read_num(mut r)?
     }
     if r.u8()?.to_u64() != d.beasts.len() { return .None }
     for b in mut d.beasts { read_beast(mut r, mut b)? }
     d.drone = read_drone(mut r)?
     for m in mut d.hammers { read_hammer(mut r, mut m)? }
+    d.pump = read_pump(mut r)?
+    d.log.stilled = r.u8()? == 1
+    d.read_tonight(mut r)?
     d.line = r.u8()?.to_u64()
     d.gate.open = read_num(mut r)?
     d.tide.began = read_num(mut r)?
@@ -334,7 +396,26 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 44 { Event.Toppled { hammer: beast, by: who } }
             else if kind == 45 { Event.BoltsFound { hammer: beast, by: who } }
             else if kind == 46 { Event.SongBroken { beast } }
+            else if kind == 47 { Event.Shaken { hammer: beast } }
+            else if kind == 48 { Event.Jarred { hammer: beast } }
             else if kind == 50 { Event.Shooed { beast, by: who } }
+            else if kind == 60 { Event.PumpWoke }
+            else if kind == 61 { Event.Choked { by: who } }
+            else if kind == 62 { Event.PartBroken { by: who, left: beast } }
+            else if kind == 63 { Event.PumpStopped { by: who } }
+            else if kind == 64 { Event.Sliced { rope: beast, by: who } }
+            else if kind == 65 { Event.RopeCut { rope: beast, by: who } }
+            else if kind == 66 { Event.NetSunk { net: beast } }
+            else if kind == 67 { Event.MitesCalled }
+            else if kind == 68 { Event.MiteShocked { mite: beast } }
+            else if kind == 69 { Event.MiteHit { mite: beast, by: who } }
+            else if kind == 70 { Event.MiteWrecked { mite: beast, by: who } }
+            else if kind == 71 { Event.Won { find: beast } }
+            else if kind == 72 { Event.CalledOff }
+            else if kind == 73 { Event.Followed { who, question: Question.at(beast)? } }
+            else if kind == 74 { Event.Chosen { who, line: beast } }
+            else if kind == 75 { Event.GaveUp { who, finds: beast } }
+            else if kind == 76 { Event.WentOn { who, finds: beast } }
             else { Event.Again })
     }
     for s in mut d.seals { read_seal(mut r, mut s)? }

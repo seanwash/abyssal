@@ -247,9 +247,10 @@ fn Mesh.loft(mut m: Mesh, s: Spine, rings: [Ring], cut: Cut, skin: Skin) {
 /// their colour, as on a real suit; the rest is black rubber and cloth, which is what a diver looks like down there.
 struct Outfit { suit: Skin, trim: Skin, blade: Skin, cloth: Skin, rubber: Skin, steel: Skin, dark: Skin, hose: Skin, glow: math.Vec3 }
 
-fn outfit(suit: u64, hurt: f32) -> Outfit {
+/// `edged` is how strongly their outline catches light in their own colour, for water too foul to see a dark suit in.
+fn outfit(suit: u64, hurt: f32, edged: f32) -> Outfit {
     let color = rgb(SUITS[suit])
-    let glow = v3(1.0, 0.25, 0.1).scale(hurt)
+    let glow = v3(1.0, 0.25, 0.1).scale(hurt).add(color.lerp(rgb(0xfff0d8), 0.12).scale(edged * 0.65))
     let trim = color.scale(0.92).lerp(rgb(0x55554c), 0.14)
     Outfit {
         suit: Skin { color: rgb(0x39424a), glow, stuff: NEOPRENE }
@@ -267,8 +268,8 @@ fn outfit(suit: u64, hurt: f32) -> Outfit {
 /// The same thing worn elsewhere on the body, so that no two limbs are creased alike.
 fn Skin.worn(s: Skin, at: f32) -> Skin { Skin { mottle: at, ..s } }
 
-pub fn Mesh.diver(mut m: Mesh, f: Frame, pose: Pose, v: rules.Diver, suit: u64, hurt: f32) {
-    let o = outfit(suit, hurt)
+pub fn Mesh.diver(mut m: Mesh, f: Frame, pose: Pose, v: rules.Diver, suit: u64, hurt: f32, edged: f32) {
+    let o = outfit(suit, hurt, edged)
     m.trunk(f, pose, o)
     m.back_gear(f, pose, o, v.carries(.Medic))
     m.masked_head(pose.head(f), o)
@@ -502,8 +503,9 @@ fn Mesh.arm(mut m: Mesh, f: Frame, p: Pose, side: f32, carries: bool, o: Outfit)
 /// has to be pried. One who carries a tool keeps their right hand for it.
 fn both_hands(d: rules.Dive, i: u64) -> bool {
     d.divers[i].stroke.act && match d.target(i) {
-        .Hold { .. } | .Rung { .. } | .Wheel | .Valve | .Lever { .. } => true
-        .Bolt { by_hand, .. } => by_hand
+        .Hold { .. } | .Rung { .. } | .Wheel | .Valve | .Lever { .. } | .Frond => true
+        .Bolt { by_hand, .. } | .Rope { by_hand, .. } => by_hand
+        .Works => true
         .Bag { find } => d.haul[find].thing.pry()
         _ => false
     }
@@ -525,6 +527,10 @@ fn Game.reaches_for(g: Game, i: u64) -> Option<math.Vec3> {
         .Bolt { hammer, bolt, .. } => .Some(to_v3(d.hammers[hammer].bolt_at(bolt)))
         .Lever { hammer } => .Some(to_v3(d.hammers[hammer].lever_at()))
         .Pup { .. } => .Some(g.cove.pup.at)
+        .Rope { rope, .. } => .Some(to_v3(rules.rope_at(rope)))
+        .Works => .Some(to_v3(rules.works_at()))
+        .Mite { mite } => .Some(to_v3(d.pump.mites[mite].body.at))
+        .Frond => .Some(grasps_at(d.divers[i].body))
         .Climb | .Nothing => .None
     }
 }

@@ -241,7 +241,7 @@ fn Dive.cabezon_bite(mut d: Dive, mut l: Beast) -> bool {
     let head = l.body.at.plus(P3 { x: std.f64.sin(l.body.yaw) * 0.6, y: 0.0, z: std.f64.cos(l.body.yaw) * 0.6 })
     for i in 0u64..2 {
         if !d.divers[i].swimming() || d.divers[i].body.at.dist(head) > 0.85 { continue }
-        d.divers[i].body.vel = d.divers[i].body.vel.plus(l.body.vel.unit().times(3.5))
+        d.shove(i, l.body.vel.unit().times(3.5))
         d.wound(mut l, i, CABEZON_AIR)
         return true
     }

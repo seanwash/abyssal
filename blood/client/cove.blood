@@ -73,7 +73,8 @@ float swell(vec2 q) { return sin(TIME * 1.15 + q.x * 0.7 + q.y * 0.4) * 0.045; }
 const SHIMMER_VS: str = r#"
 layout(location = 0) in vec3 at;
 out vec3 p;
-void main() { p = at + vec3(0.0, swell(at.xz), 0.0); gl_Position = project(p); }"#
+uniform highp sampler2D t3;
+void main() { vec2 mid = texelFetch(t3, ivec2(72, 0), 0).xy; p = at + vec3(mid.x, 0.0, mid.y); p.y += swell(p.xz); gl_Position = project(p); }"#
 
 /// The surface over the otters: one bright rippling skin, so that what floats is cut in two by it. It is
 /// greener and paler below the skin than above, light runs over it in a net, and foam gathers on whatever breaks it.
@@ -156,7 +157,7 @@ pub fn Tall.plant(reef: rules.Reef) -> Tall needs { Gpu } {
     Gpu.instances(blades, [3u8, 3, 4], data)
     let sheet = Gpu.mesh([3u8])
     let flat = Mesh.new()
-    for j in 0u32..=40 { for i in 0u32..=40 { flat.v3(to_v3(rules.uv(rules.RAFT.u + i.to_f64() * 0.65 - 13.0, rules.RAFT.v + j.to_f64() * 0.65 - 13.0).at_height(0.0))) } }
+    for j in 0u32..=40 { for i in 0u32..=40 { flat.v3(to_v3(rules.uv(i.to_f64() * 0.65 - 13.0, j.to_f64() * 0.65 - 13.0).at_height(0.0))) } }
     flat.grid(0, 41, 41)
     Gpu.fill(sheet, flat.verts, flat.index)
     Tall {
@@ -171,9 +172,9 @@ pub fn Tall.draw(t: Tall, globals: [f32], cam: Camera) needs { Gpu } {
     Gpu.draw(t.blades, t.count)
 }
 
-/// Lays the surface over everything under it.
-pub fn Tall.lay_surface(t: Tall, globals: [f32], cam: Camera) needs { Gpu } {
-    if !by_raft(cam) { return }
+/// Lays the surface over everything under it, round `mid`.
+pub fn Tall.lay_surface(t: Tall, globals: [f32], cam: Camera, mid: math.Vec3) needs { Gpu } {
+    if !cam.sees(mid, 11.0) { return }
     Gpu.use_program(t.shimmer, globals)
     Gpu.draw(t.sheet, 1)
 }
@@ -182,7 +183,7 @@ pub fn Tall.lay_surface(t: Tall, globals: [f32], cam: Camera) needs { Gpu } {
 @derive(Copy, Eq) enum Keeper { Nobody, Mother, Diver { i: u64 }, Grass { stand: u64 } }
 
 /// The pup and what is heard of it, as it was last drawn.
-@derive(Copy) pub struct Cove {
+pub struct Cove {
     pub pup: Frame
     pub lie: Lie
     keeper: Keeper
@@ -213,6 +214,10 @@ pub fn Tall.lay_surface(t: Tall, globals: [f32], cam: Camera) needs { Gpu } {
     /// keeps then, and which way it leans.
     close: f32 = 0.0
     share: f32 = 1.0
+    /// The air her fur leaves on the water behind her as she leads, and how old each bubble is.
+    wake: Vec<(math.Vec3, f32)> = []
+    dropped: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    waited: f32 = 0.0
     lean: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
     splash: u32
 }
@@ -277,6 +282,7 @@ pub fn Cove.step(mut c: Cove, d: rules.Dive, b: rules.Beast, o: rules.Otter, her
     let l = c.lie
     l.clock += dt
     c.since += dt
+    c.trail(o, b, heard, divers, dt)
     let told = to_v3(o.at)
     c.drifts = if c.fresh || told.sub(c.drifts).length() > 2.0 { told } else { c.drifts.lerp(told, 1.0 - std.f32.exp(-9.0 * dt)) }
     let keeper: Keeper = match o.pup {
@@ -343,14 +349,14 @@ pub fn Cove.step(mut c: Cove, d: rules.Dive, b: rules.Beast, o: rules.Otter, her
     c.next -= dt
     if keeper is .Nobody && c.next <= 0.0 && !b.calm {
         Speaker.play(c.cry, loud, 0.97 + 0.06 * std.f32.sin(l.clock * 7.0), side)
-        c.next = 2.7
+        c.next = 2.7 + 0.22 * std.f32.sin(l.clock * 1.6)
         c.since = 0.0
         c.called = c.pup.at
         c.replies = 1.45
     }
     if c.replies > 0.0 {
         c.replies -= dt
-        if c.replies <= 0.0 && keeper is .Nobody { Speaker.play(c.answer, loud * 0.8, 1.0, side) }
+        if c.replies <= 0.0 && keeper is .Nobody { Speaker.play(c.answer, loud * 0.8, 1.0 + 0.04 * std.f32.sin(l.clock * 2.9), side) }
     }
     let crying = if c.since < 0.5 || c.since > 0.7 && c.since < 1.35 { 1.0f32 } else { 0.0 }
     let sung = match b.song.pulse(b.notes()) { .Some(p) if b.notes()[p.0].beat == rules.Beat.Short => p.1.to_f32(), _ => 0.0 }
@@ -365,6 +371,50 @@ pub fn Cove.step(mut c: Cove, d: rules.Dive, b: rules.Beast, o: rules.Otter, her
     l.turn = near_to(l.turn, to_camera(c.pup) + std.f32.sin(l.clock * 1.7) * 0.4 * c.fear, 5.0, dt)
     l.curl = near_to(l.curl, if keeper is .Mother { 0.75 } else { 0.50 }, 3.0, dt)
     c.lie = l
+}
+
+/// Seconds her bubbles last on the water, and how far apart she leaves them.
+const BUBBLES_LAST: f32 = 22.0
+const BUBBLE_EVERY: f32 = 0.42
+
+/// Leaves silver bubbles behind her as she leads, and has her call to a diver she waits for.
+fn Cove.trail(mut c: Cove, o: rules.Otter, b: rules.Beast, heard: (f32, f32), divers: [rules.Body; 2], dt: f32) needs { Speaker } {
+    for w in mut c.wake { w.1 += dt }
+    c.wake.retain { w => w.1 < BUBBLES_LAST }
+    if o.way.is_none() { return }
+    let at = to_v3(b.body.at)
+    let gone = at.sub(c.dropped).length()
+    if gone > BUBBLE_EVERY {
+        // The first is where she began, or came to.
+        if gone < 3.0 { c.wake.push((at, 0.0)) }
+        c.dropped = at
+        c.waited = 0.0
+    }
+    c.waited += dt
+    let near = std.f64.min(divers[0].at.dist(b.body.at), divers[1].at.dist(b.body.at))
+    if c.waited > 4.5 && near > 6.5 && near < 24.0 {
+        Speaker.play(c.answer, heard.0 * 0.7, 1.12, heard.1)
+        c.waited = -2.0
+    }
+}
+
+/// Her bubbles on the water, winking out one by one.
+pub fn Mesh.wake(mut m: Mesh, c: Cove) {
+    let level = Frame.new(math.Vec3.ZERO, 0.0, 0.0, 0.0)
+    let i: u64 = 0
+    for (at, age) in c.wake {
+        i += 1
+        for k in 0u64..3 {
+            let odd = lot(i.to_f32() * 0.137, k.to_f64() + 1.0)
+            let left = 1.0 - rise(BUBBLES_LAST * (0.35 + 0.4 * odd), BUBBLES_LAST * (0.6 + 0.4 * odd), age)
+            if left <= 0.02 { continue }
+            let (s, co) = std.f32.sin_cos(odd * 40.0)
+            let out = 0.10 + odd * 0.30 + age * 0.012
+            let r = (0.028 + 0.045 * lot(odd, 3.0)) * left
+            let wink = 0.55 + 0.45 * std.f32.sin(age * 2.4 + odd * 30.0)
+            m.lump(level, at.add(v3(s * out, 0.02, co * out)), v3(r, r * 0.8, r), Skin { color: rgb(0xe8f4f4), glow: v3(0.80, 0.98, 1.0).scale(0.55 + wink * 0.9) })
+        }
+    }
 }
 
 pub fn Mesh.pup(mut m: Mesh, c: Cove, health: Health) {
@@ -392,7 +442,8 @@ pub fn Cove.cells(c: Cove, d: rules.Dive, o: rules.Otter, her: Mother) -> [f32; 
     let from = her.body.at
     for (i, x) in [(20u64, from.x), (21, from.y), (22, from.z), (23, 0.45 + her.lie.paddles * 0.8 + her.lie.shake * 0.6)] { out[i] = x }
     for (i, x) in [(24u64, c.called.x), (25, c.called.y), (26, c.called.z), (27, c.since)] { out[i] = x }
-    let mid = to_v3(rules.RAFT.at_height(0.0))
+    // Their own water, until she leads divers out of it.
+    let mid = if o.way.is_some() { from } else { to_v3(rules.RAFT.at_height(0.0)) }
     out[28] = mid.x
     out[29] = mid.z
     let level = v3(her.body.ahead.x, 0.0, her.body.ahead.z).normalize_or_zero()

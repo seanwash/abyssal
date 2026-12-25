@@ -1,0 +1,156 @@
+/// The end of page two: a page of the atlas on what the party changed, and on what it has not found out. It plays
+/// at the station once the page is worked out, for each diver of the party once, and T shows it again from the
+/// board. What it says comes from the party's own log. It gives away nothing of what comes after page two.
+namespace client
+
+/// Seconds to read the last answer before the page turns, and to look round for a diver who comes to it later.
+const SINKS_IN: f32 = 8.0
+const LOOKS_ROUND: f32 = 2.5
+/// Seconds the last answer has to itself, before the station holds still to build what the page shows.
+const LANDS: f32 = 1.5
+
+/// Who brought up find `item`, as a figure's name goes on.
+fn brought_by(s: rules.Shelf, item: rules.Item, what: str) -> str {
+    for e in s.entries { if e.item == item { return ". $what brought up by ${whose(e)}" } }
+    ""
+}
+
+/// Whether the party calmed the otter. One that answered page two before it asked about her may never have met her.
+fn met_otter(s: rules.Shelf) -> bool { s.entries.any({ e => e.item == .OtterSerum }) }
+
+fn ending_scenes(s: rules.Shelf) -> Vec<Shown> {
+    [
+        shown(.Lion, 0.0, "Zalophus californianus", "California sea lion${brought_by(s, .SealionSwab, "Serum")}"),
+        shown(.Den, 6.0, "Enteroctopus dofleini", "Giant Pacific octopus${brought_by(s, .ShudderRecording, "Recording")}"),
+        if met_otter(s) { shown(.Cove, 11.6, "Enhydra lutris nereis", "Southern sea otter and pup${brought_by(s, .OtterSerum, "Serum")}") }
+        else { shown(.Guard, 11.6, "Ophiodon elongatus", "Lingcod, on his eggs${brought_by(s, .LingcodSwab, "Swab")}") },
+        shown(.Clear, 17.0, "The Anchovy Line", "Open water beyond the kelp"),
+        shown(.Pipe, 24.0, "Behind the pump", "The pipe, at the grille"),
+        shown(.Rest, 33.0, "Macrocystis pyrifera", "Giant kelp"),
+    ]
+}
+
+/// Who worked out whose machines they were.
+fn solvers(s: rules.Shelf) -> str {
+    let .Some(it) = s.case.solved(.Machine) else { return "" }
+    if it.yours && it.theirs { "The two of you worked that out." } else if it.yours { "You worked that out yourself." } else { "Your buddy worked that out." }
+}
+
+/// `home` says whether the otter still had her pup when this diver last saw her. A new evening parts them.
+fn ending_lines(s: rules.Shelf, home: bool) -> Vec<Told> {
+    let all = [
+        Told { from: 0.5, to: 6.0, says: "The sea lion you found shaking is out swimming again." },
+        Told { from: 6.3, to: 11.6, says: "The ruins are quiet. The octopus has come out of her den." },
+    ]
+    if !met_otter(s) { all.push(Told { from: 11.9, to: 17.0, says: "The lingcod is still guarding his eggs." }) }
+    else if home { all.push(Told { from: 11.9, to: 17.0, says: "At Seal Bend, the otter has her pup back." }) }
+    else {
+        all.push(Told { from: 11.9, to: 14.3, says: "At Seal Bend, the otter got her pup back." })
+        all.push(Told { from: 14.5, to: 17.0, says: "Some evenings she still needs your help." })
+    }
+    for t in [
+        Told { from: 17.3, to: 20.2, says: "Past the kelp, the water is clearing." },
+        Told { from: 20.4, to: 24.0, says: "The machines were Thole & Marrow’s. ${solvers(s)}" },
+        Told { from: 24.6, to: 28.6, says: "But the pipe runs on into the dark, toward the canyon." },
+        Told { from: 28.9, to: 33.0, says: "What are they after down there?" },
+        Told { from: 33.6, to: 1.0e9, says: "The story rests here for now. The bay is still yours to dive." },
+        // The last page's columns.
+        Told { from: WORTH, to: 1.0e9, says: "" },
+    ] { all.push(Told { says: t.says.clone(), ..t }) }
+    all
+}
+
+/// When the last page adds what is still worth a dive.
+const WORTH: f32 = 36.0
+
+/// How many of the game's named pieces the party's locker lacks.
+fn unfound(s: rules.Shelf) -> u64 {
+    let n: u64 = 0
+    for p in rules.Power.values() { if !s.gear.hung.any({ it => it.piece.title == (rules.Title.Named { power: p }) }) { n += 1 } }
+    n
+}
+
+/// What is still worth diving for, in columns under the last line.
+fn worth(s: rules.Shelf) -> Vec<(str, str)> {
+    let left = unfound(s)
+    let all: Vec<(str, str)> = [
+        ("Cannery Row", "old friends are out swimming again"),
+        ("Rough evenings", "choose one at the station, for a prize"),
+        if left > 0 { ("Named gear", "${counted(left, "piece")} you haven’t found") } else { ("Named gear", "you have found every piece") },
+    ]
+    if !met_otter(s) { all.push(("Seal Bend", "an otter there still needs help")) }
+    all
+}
+
+fn Hud.worth(mut h: Hud, o: Story, p: Bounds, room: f32, ink: Ink) {
+    let seen = std.f32.clamp((o.clock - WORTH) / 0.8, 0.0, 1.0)
+    if seen <= 0.0 { return }
+    let all = o.worth
+    let wide = std.f32.min(p.right - p.left, 1040.0)
+    let n = all.len().to_f32()
+    for i in 0..all.len() {
+        let mid = h.w / 2.0 + (i.to_f32() + 0.5 - n / 2.0) * wide / n
+        let (name, says) = all[i].clone()
+        let _ = h.middle(name, mid, p.foot + room * 0.51, Set { size: 21.0, face: Face.Italic, ink: ink.fade(seen), flat: true })
+        h.spoken(says, mid, p.foot + room * 0.62, wide / n - 20.0, Set { size: 18.0, ink: ink.fade(0.8 * seen), flat: true })
+    }
+}
+
+/// Puts your own dive aside and starts the end of page two.
+fn Game.open_ending(mut g: Game) needs { Gpu, Speaker, Wire } {
+    Wire.hang_up()
+    let s = g.shelf.clone()
+    g.turn_to(.ElkhornSlough)
+    let d = rules.Dive.new(g.stage.reef, s.retold())
+    d.all_well()
+    d.all_wrecked()
+    // Your buddy is in it if you ever had one.
+    let paired = g.dive.divers[1 - g.me].here || s.entries.any({ e => e.theirs })
+    for i in 0u64..2 {
+        d.divers[i].here = i == g.me || paired
+        d.divers[i].kit = g.dive.divers[i].kit
+    }
+    g.begin_story(Story { tale: .Ending, begun: true, shown: ending_scenes(s), lines: ending_lines(s, g.dive.pup_home()), over: 45.0, worth: worth(s), ..Story.new() }, move d)
+}
+
+/// You have seen it, so it does not come by itself again. The station hears of that once the line is back.
+fn Game.saw_ending(mut g: Game) {
+    g.shelf.ending = false
+    g.ended = true
+    g.owes_word = true
+}
+
+/// Takes in the shelf as the station has it now. Once page two is worked out, its end is on its way.
+fn Game.take_shelf(mut g: Game, move s: rules.Shelf, arriving: bool) {
+    if s.ending && !g.shelf.ending { g.turning = if arriving { LOOKS_ROUND } else { SINKS_IN } }
+    g.shelf = move s
+    if g.ended { g.shelf.ending = false }
+}
+
+/// Builds the slough for the ending while its reader is at the station, so that the page turns without a halt.
+/// It takes a quarter of a second in all, and each call does one part.
+fn Game.ready_ending(mut g: Game) needs { Gpu, Speaker } {
+    if g.stage.reef.zone == .ElkhornSlough || g.turning > SINKS_IN - LANDS { return }
+    for s in mut g.stages {
+        if s.reef.zone != .ElkhornSlough { continue }
+        let all = s.reef.animals()
+        let n = s.creatures.len()
+        if n < all.len() { s.creatures.push(Creature.new(all[n], voice_among(all[n], g.stage.creatures))) }
+        return
+    }
+    if g.shelf.case.closed(.Two) { g.stages.push(Stage.build(.ElkhornSlough)) }
+}
+
+/// Tells the station you have seen the ending, or turns to it when it is time. Returns whether it did.
+fn Game.turn_page(mut g: Game, dt: f32) -> bool needs { Gpu, Speaker, Wire } {
+    if g.owes_word && !g.dive.waits {
+        g.owes_word = false
+        g.choose(.SawEnding)
+    }
+    g.ready_ending()
+    if !g.shelf.ending || g.dive.waits { return false }
+    g.turning -= dt
+    if g.turning > 0.0 { return false }
+    g.open_ending()
+    true
+}

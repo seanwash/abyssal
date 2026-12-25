@@ -85,6 +85,10 @@ pub const SHAKES: f64 = 1.6
     pub twist: u64 = 3
     /// Seconds until the shudder that is on its way has passed.
     pub quake: f64 = SHUDDERS
+    /// Whether she is well for good, in a row that has gone quiet.
+    pub at_ease: bool = false
+    /// Whether she has yet to set out what she has for the party this evening.
+    owes: bool = false
     /// Notes of its song it has heard.
     heard: u64 = 0
     /// Seconds since anyone was near.
@@ -201,13 +205,32 @@ fn Dive.send_arms(d: Dive, l: Beast, mut o: Octopus) -> bool {
     sent
 }
 
+/// How near a diver comes before she turns to look at them, at her ease.
+const LOOKS_UP: f64 = 6.0
+
+/// At her ease she comes round slowly to whoever is nearest, or to the water outside her door.
+fn Dive.turn_to_company(d: Dive, mut l: Beast, dt: f64) {
+    let way = uv(0.35, -0.94).at_height(0.0)
+    let near = LOOKS_UP
+    for v in d.divers {
+        let far = v.body.at.dist(l.body.at)
+        if v.swimming() && far < near {
+            near = far
+            way = P3 { y: 0.0, ..v.body.at.less(l.body.at) }
+        }
+    }
+    l.turn(way, 1.4, 0.7, dt)
+}
+
 /// One step of its mind.
 fn Dive.octopus_step(mut d: Dive, mut l: Beast, was: Octopus, reef: Reef, dt: f64) {
     let o = was
     if l.calm {
         l.body.at = seat_at(reef, 2)
-        o = Octopus { mood: .Doze, verse: 2, twist: o.twist }
+        o = Octopus { mood: .Doze, verse: 2, twist: o.twist, at_ease: d.healed() }
         l.mind = .Octopus(o)
+        if was.owes { for i in 0..d.beasts.len() { if d.beasts[i].mind is .Octopus(_) { d.set_out(i, reef.rest_at(GIFT)) } } }
+        if o.at_ease { d.turn_to_company(mut l, dt) }
         return
     }
     let near = d.nearest_diver(l.body.at)
@@ -241,7 +264,7 @@ fn Dive.octopus_step(mut d: Dive, mut l: Beast, was: Octopus, reef: Reef, dt: f6
     }
     o.alone = if near > LEFT_BE { o.alone + dt } else { 0.0 }
     if o.alone > LETS_BE {
-        l = Beast { known: l.known, green: l.green, ..octopus(l.home, false) }
+        l = Beast { known: l.known, green: l.green, turned: l.turned, ..octopus(l.home, false) }
         return
     }
     if sung {
@@ -250,14 +273,15 @@ fn Dive.octopus_step(mut d: Dive, mut l: Beast, was: Octopus, reef: Reef, dt: f6
     }
     for i in 0u64..2 {
         if o.arms[i] is .Round { grip, .. } {
-            d.divers[i].air -= HOLD_AIR * d.divers[i].build.felt() * dt
+            d.divers[i].air -= HOLD_AIR * d.divers[i].felt() * dt
             let left = grip - dt / HOLDS_ON
             o.arms[i] = if left <= 0.0 || !d.divers[i].swimming() { .Loose } else { .Round { grip: left, at: d.divers[i].body.at } }
         }
     }
     let holding = o.arms.any({ a => a is .Round { .. } })
     // It braces against a shudder it feels coming, and one shakes its arms loose.
-    if o.verse == 2 && !o.reaching() && !o.pouring() {
+    if d.healed() { o.quake = SHUDDERS }
+    else if o.verse == 2 && !o.reaching() && !o.pouring() {
         o.quake -= dt
         if o.shaking() { o.arms = [.Loose, .Loose] }
         if o.quake <= 0.0 { o.quake = SHUDDERS }
@@ -340,7 +364,7 @@ fn Octopus.write(o: Octopus, mut p: Pen) {
     p.byte(mood)
     p.num(left)
     p.num(whole)
-    p.byte((o.verse + o.twist * 4 + (if o.shown { 32u64 } else { 0 })).to_u8())
+    p.byte((o.verse + o.twist * 4 + (if o.shown { 32u64 } else { 0 }) + (if o.at_ease { 64u64 } else { 0 })).to_u8())
     p.num(o.quake)
     for a in o.arms {
         match a {
@@ -385,6 +409,6 @@ fn read_octopus(mut r: std.bytes.Reader) -> Option<Octopus> {
             4 => .Pour { gone: left }
             _ => return .None
         }
-        verse, twist, arms, quake, shown: flags >= 32
+        verse, twist, arms, quake, shown: flags & 32 != 0, at_ease: flags & 64 != 0
     })
 }

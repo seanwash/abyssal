@@ -51,6 +51,9 @@ const DRAW: f64 = 2.0
     sang: [f64; 2] = [0.0, 0.0]
     /// Seconds it has been too worked up to calm.
     roused: f64 = 0.0
+    /// The note of its song it has changed on a restless evening, and the one it had in the song it is singing back.
+    turned: Option<u64> = Option<u64>.None
+    was: Option<u64> = Option<u64>.None
 }
 
 /// Velocity toward `goal` at up to `speed`, bending round boulders, clear of the floor and under
@@ -155,7 +158,7 @@ fn Beast.rouse(mut b: Beast, dt: f64) {
 /// animal backs off, `b` included, so check what it is doing again afterwards.
 fn Dive.wound(mut d: Dive, mut b: Beast, i: u64, air: f64) {
     d.events.push(Event.Bite { who: i })
-    d.divers[i].air -= air * d.divers[i].build.felt()
+    d.divers[i].air -= air * d.divers[i].felt()
     if d.divers[i].air <= 0.0 && d.go_down(i) { b.back_off(RESCUE_WINDOW) }
 }
 
@@ -182,13 +185,14 @@ fn Beast.lingers(b: Beast, most: f64, less: f64) -> f64 {
 }
 
 /// The same animal as it was before anyone came, to divers who still know its song.
-fn Beast.anew(b: Beast) -> Beast { Beast { known: b.known, green: b.green, ..b.fresh() } }
+fn Beast.anew(b: Beast) -> Beast { Beast { known: b.known, green: b.green, turned: b.turned, ..b.fresh() } }
 
 fn Dive.calm_for_good(mut d: Dive, i: u64, by: u64) {
     d.beasts[i].calm = true
     d.beasts[i].prey = .None
     d.events.push(Event.Calmed { beast: i, by })
     if !d.keeps_back(i, by) { d.give_up(i, by) }
+    d.free_prize(i, by)
 }
 
 /// Animal `i`, calm for good, leaves its finds and the gear snagged on it.
@@ -248,6 +252,11 @@ fn Dive.answer(mut d: Dive, i: u64, by: u64, beat: Beat) {
         // An octopus pours itself away as its verse ends, and stays for no reply.
         b.song = Song { listening: if b.verse_ends().is_some() { SETTLED } else { LISTENS + REPLIES } }
         b.back_off(2.6)
+        if b.turned.is_some() {
+            let next = d.turns_to(b)
+            b.was = b.turned
+            b.turned = .Some(next)
+        }
         d.events.push(Event.Sung { beast: i, by })
     }
     b.meter = match b.verse_ends() {

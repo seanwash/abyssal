@@ -200,7 +200,7 @@ fn Dive.nearest_pit(d: Dive, p: P3) -> u64 {
 }
 
 /// The pit diver `i` is over or in.
-fn Dive.over_pit(d: Dive, i: u64) -> Option<u64> {
+pub fn Dive.over_pit(d: Dive, i: u64) -> Option<u64> {
     let at = d.divers[i].body.at
     let pit = d.nearest_pit(at)
     if d.off_pit(pit, at) < PIT_ROUND { .Some(pit) } else { .None }
@@ -510,7 +510,7 @@ fn Dive.ray_step(mut d: Dive, mut b: Beast, was: Ray, reef: Reef, dt: f64) {
             if touched {
                 r.tailed = TAIL_RESTS
                 b.mind = .Ray(r)
-                d.divers[who].body.vel = d.divers[who].body.vel.plus(P3 { y: 0.0, ..to }.unit().times(3.0))
+                d.shove(who, P3 { y: 0.0, ..to }.unit().times(3.0))
                 d.wound(mut b, who, TAIL_AIR)
             }
             if touched || now >= REARS && near {

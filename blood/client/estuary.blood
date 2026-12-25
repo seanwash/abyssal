@@ -33,14 +33,6 @@ fn Estuary.open(zone: rules.Zone) -> Estuary needs { Speaker } {
     if zone != rules.Zone.ElkhornSlough { return e }
     let rush = Tape.new(RUSH_LASTS.to_f64())
     rush.hiss(0.0, RUSH_LASTS.to_f64(), 0.006, 0.055, 2.4, 1.0)
-    // Snapping shrimp, near and far.
-    let shrimp = Tape.new(5.0)
-    for _i in 0..70 {
-        let at = shrimp.rng.next() * 4.9
-        let hz = 1900.0 + shrimp.rng.next() * 3600.0
-        let near = shrimp.rng.next()
-        shrimp.tone(at, 0.02, hz, hz * 0.7, 0.012 + 0.07 * near * near * near, 0.6, 0.0, Swell { attack: 0.0006, fade: 320.0 })
-    }
     let groan = Tape.new(3.6)
     groan.tone(0.0, 3.2, 74.0, 118.0, 0.20, 1.6, 0.05, Swell { attack: 0.5, hold: 1.8, fade: 2.0 })
     groan.tone(0.4, 2.8, 183.0, 262.0, 0.07, 1.9, 0.09, Swell { attack: 0.3, hold: 1.2, fade: 2.4 })
@@ -51,15 +43,27 @@ fn Estuary.open(zone: rules.Zone) -> Estuary needs { Speaker } {
     let knock = Tape.new(0.5)
     knock.tone(0.0, 0.4, 118.0, 84.0, 0.30, 0.6, 0.0, Swell { attack: 0.003, fade: 15.0 })
     Estuary {
-        here: true, rush: Speaker.load(rush.s, false), shrimp: Speaker.load(shrimp.s, false), groan: Speaker.load(groan.s, false)
+        here: true, rush: Speaker.load(rush.s, false), shrimp: Speaker.load(crackle().s, false), groan: Speaker.load(groan.s, false)
         slam: Speaker.load(slam.s, false), knock: Speaker.load(knock.s, false), ..e
     }
 }
 
-/// The water's light as the tide leaves it.
-fn Mood.tidal(m: Mood, t: rules.Tide, clock: f64) -> Mood {
+/// Five seconds of small lives snapping and scraping, near and far.
+fn crackle() -> Tape {
+    let t = Tape.new(5.0)
+    for _i in 0..70 {
+        let at = t.rng.next() * 4.9
+        let hz = 1900.0 + t.rng.next() * 3600.0
+        let near = t.rng.next()
+        t.tone(at, 0.02, hz, hz * 0.7, 0.012 + 0.07 * near * near * near, 0.6, 0.0, Swell { attack: 0.0006, fade: 320.0 })
+    }
+    t
+}
+
+/// The water's light as the tide leaves it, for water `murky` 0 to 1, less where it is `steady`.
+fn Mood.tidal(m: Mood, t: rules.Tide, murky: f64, steady: f64) -> Mood {
     if !t.here { return m }
-    let murk = t.murk(clock).to_f32()
+    let murk = 0.35 + (murky.to_f32() - 0.35) * (1.0 - steady.to_f32())
     let brown = std.f32.max(murk - 0.35, 0.0) / 0.65
     let clear = std.f32.max(0.35 - murk, 0.0) / 0.35
     Mood {
@@ -97,7 +101,8 @@ fn Estuary.sound(mut e: Estuary, d: rules.Dive, me: u64, dt: f32) needs { Speake
     if e.next_rush <= 0.0 && speed.abs() > 0.05 {
         // The ebb is a low rush, and the flood a lighter, higher one.
         let rate: f32 = if speed > 0.0 { 0.75 } else { 1.45 }
-        let loud = std.f32.min(speed.abs() * (0.30 + 0.25 * share), 0.7)
+        // Once the pump is stopped, the water can hardly be heard going by.
+        let loud = std.f32.min(speed.abs() * (0.30 + 0.25 * share), 0.7) * (if d.quiet() { 0.4 } else { 1.0 })
         Speaker.play(e.rush, loud, rate, 0.0)
         e.next_rush = RUSH_LASTS * 0.5 / rate
     }
@@ -183,6 +188,15 @@ fn Mesh.loose_ropes(mut m: Mesh, run: f32, clock: f32) {
     }
 }
 
+/// When the Tide Gate opens, to the nearest ten seconds or so.
+fn opens_when(d: rules.Dive) -> str {
+    let now = d.tide.now(d.clock)
+    // It shuts as the ebb dies away, and then the next one is a whole turn after this one began.
+    let left = if now.run == rules.Run.Ebb && now.left < now.gone { rules.TIDE_TURN - now.gone } else { d.tide.ebbs_in(d.clock) }
+    if left <= 0.0 { return "The ebb is starting, and the gate opens with it." }
+    "The gate opens with the ebb, in about ${(left / 10.0).ceil().to_u64() * 10} seconds."
+}
+
 /// What the Tide Gate asks of a diver near it.
 fn flap_caption(d: rules.Dive, me: u64) -> Option<Caption> {
     if !d.tide.here { return .None }
@@ -197,9 +211,10 @@ fn flap_caption(d: rules.Dive, me: u64) -> Option<Caption> {
         return .Some(Caption { kick: "TIDE GATE", title: "The hand wheel", act: words.clone() })
     }
     let near = (at.u - rules.TUNNEL_U).abs() < 7.0 && (at.v - rules.FLAP).abs() < 7.0
+    if near && !shut && at.v < rules.FLAP && d.divers[1 - me].stroke.act && d.target(1 - me) is .Wheel { return .Some(Caption { act: "Your buddy is holding the gate up. Swim under it!" }) }
     if target is .Rung { .. } {
-        return .Some(Caption { act: if act { if shut { "The gate opens with the ebb." } else { "The gate is open. Let go, and the ebb takes you through." } } else if shut { "The gate opens with the ebb. Hold [Space] to hang on to a rung." } else { "Hold [Space] to hang on to a rung" } })
+        return .Some(Caption { act: if act { if shut { opens_when(d) } else { "The gate is open. Let go, and the ebb takes you through." } } else if shut { "${opens_when(d)} Hold [Space] to hang on to a rung." } else { "Hold [Space] to hang on to a rung" } })
     }
-    if near && shut { return .Some(Caption { act: "The gate opens with the ebb." }) }
+    if near && shut { return .Some(Caption { act: opens_when(d) }) }
     .None
 }

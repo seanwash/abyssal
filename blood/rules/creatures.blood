@@ -37,8 +37,22 @@ pub fn Beast.nature(b: Beast) -> Nature {
     }
 }
 
-/// Its song, the same every time you meet one.
-pub fn Beast.notes(b: Beast) -> Vec<Note> {
+/// Its song, the same every time you meet one but on a restless evening.
+pub fn Beast.notes(b: Beast) -> Vec<Note> { b.notes_with(b.turned) }
+
+/// Its song with note `turned` changed from a tap to a hold or back. The octopus's last verse has a change of its own.
+fn Beast.notes_with(b: Beast, turned: Option<u64>) -> Vec<Note> {
+    let notes = b.own_notes()
+    if b.mind is .Octopus(o) && o.verse == 2 { return notes }
+    if turned is .Some(i) { if i < notes.len() { notes[i].beat = if notes[i].beat == Beat.Long { Beat.Short } else { Beat.Long } } }
+    notes
+}
+
+/// Its song as it is heard now. While it sings a finished one back, that is the one the divers finished, though
+/// it may want another next.
+pub fn Beast.heard_notes(b: Beast) -> Vec<Note> { if b.was.is_some() && b.song.listening > LISTENS { b.notes_with(b.was) } else { b.notes() } }
+
+fn Beast.own_notes(b: Beast) -> Vec<Note> {
     match b.mind {
         .Lingcod(_) => lingcod_song()
         .Cabezon(_) => cabezon_song()
@@ -55,7 +69,7 @@ pub fn Beast.sounding_notes(b: Beast) -> Vec<Note> {
     if b.mind is .Ray(r) && b.song.listening > LISTENS && !r.echoes {
         return batray_phrase((r.phrase + PHRASES - 1) % PHRASES)
     }
-    b.notes()
+    b.heard_notes()
 }
 
 /// Its kind's name in a party's log, which keeps whose songs each diver knows.
@@ -90,12 +104,15 @@ fn Beast.reward(b: Beast) -> Option<Power> {
         .Sealion(_) => .None
         .Octopus(_) => .Some(.Octopus)
         .Ray(_) => .None
-        .Otter(_) => .None
+        .Otter(_) => .Some(.Raft)
     }
 }
 
 /// Whether a new evening waits for it to be calm. The octopus is the hardest, and holds nobody up.
 fn Beast.awaited(b: Beast) -> bool { !(b.mind is .Octopus(_)) }
+
+/// Whether it lies out of the water now.
+pub fn Beast.ashore(b: Beast) -> bool { b.nature().ashore && !(b.mind is .Sealion(.Swims { .. })) }
 
 /// How calm it is once the song it is on is finished, for one whose every song counts the same
 /// whoever plays it and however well.
@@ -205,7 +222,7 @@ fn Dive.think(mut d: Dive, mut b: Beast, reef: Reef, prey: Option<P3>, dt: f64) 
     match b.mind {
         .Lingcod(doing) => d.lingcod_step(mut b, doing, reef, prey, dt)
         .Cabezon(c) => d.cabezon_step(mut b, c, reef, prey, dt)
-        .Sealion(doing) => d.sealion_step(mut b, doing, dt)
+        .Sealion(doing) => d.sealion_step(mut b, doing, reef, dt)
         .Octopus(o) => d.octopus_step(mut b, o, reef, dt)
         .Ray(r) => d.ray_step(mut b, r, reef, dt)
         .Otter(o) => d.otter_step(mut b, o, dt)
@@ -247,7 +264,7 @@ fn read_mind(mut r: std.bytes.Reader, at: P3) -> Option<Mind> {
     match r.u8()? {
         0 => .Some(.Lingcod(read_lingcod(mut r, at)?))
         1 => .Some(.Cabezon(read_cabezon(mut r, at)?))
-        2 => .Some(.Sealion(read_sealion(mut r)?))
+        2 => .Some(.Sealion(read_sealion(mut r, at)?))
         3 => .Some(.Octopus(read_octopus(mut r)?))
         4 => .Some(.Ray(read_batray(mut r)?))
         5 => .Some(.Otter(read_otter(mut r)?))

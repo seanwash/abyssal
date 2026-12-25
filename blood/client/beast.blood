@@ -9,6 +9,8 @@ namespace client
     pub relief: f32 = 0.0
     /// How strongly it is sounding a note.
     pub singing: f32 = 0.0
+    /// How strongly it is sounding the note it has changed, on a restless evening.
+    pub stirred: f32 = 0.0
     /// A wash of gold when its song is finished, 1 to 0.
     pub gold: f32 = 0.0
     meter: f32 = 0.0
@@ -17,8 +19,13 @@ namespace client
 /// `beat` is how far the animal is through its swimming, which the glow breathes with.
 fn Health.step(mut h: Health, b: rules.Beast, beat: f32, dt: f32) {
     let pulse: f32 = 0.0
-    if b.song.pulse(b.notes()) is .Some(p) { pulse = p.1.to_f32() }
+    let changed: f32 = 0.0
+    if b.song.pulse(b.heard_notes()) is .Some(p) {
+        pulse = p.1.to_f32()
+        if b.stands_out() == .Some(p.0) { changed = pulse }
+    }
     h.singing += (pulse - h.singing) * (1.0 - std.f32.exp(-28.0 * dt))
+    h.stirred += (changed - h.stirred) * (1.0 - std.f32.exp(-28.0 * dt))
     h.gold *= std.f32.exp(-0.9 * dt)
     let meter = b.meter.to_f32()
     let soothed = meter > h.meter + 0.00001
@@ -28,12 +35,13 @@ fn Health.step(mut h: Health, b: rules.Beast, beat: f32, dt: f32) {
     h.sick += ((if b.calm { 0.0 } else { 1.0 - meter * 0.7 }) - h.sick) * (1.0 - std.f32.exp(-(if b.calm { 0.8f32 } else { 4.0 }) * dt))
 }
 
-/// How strongly sickness shows in its veins, for `Skin.ill`. It sinks from sight as the animal is soothed.
-pub fn Health.ill(h: Health) -> f32 { h.sick * (1.0 - h.relief * 0.6) }
+/// How strongly sickness shows in its veins, for `Skin.ill`. It sinks from sight as the animal is
+/// soothed, and faster than `sick`, which its warnings are lit by.
+pub fn Health.ill(h: Health) -> f32 { std.f32.max(1.0 - (1.0 - h.sick) * 1.29, 0.0) * (1.0 - h.relief * 0.6) }
 
 /// The light its skin gives off beside its sickness. `flare` is how near it is to striking, 0 to 1.
 fn Health.signs(h: Health, flare: f32) -> math.Vec3 {
-    v3(1.0, 0.42, 0.14).scale(flare * 1.1).add(v3(0.75, 0.90, 1.0).scale(h.relief * 0.9 + h.singing * 0.55)).add(v3(1.0, 0.72, 0.30).scale(h.gold * 1.3))
+    v3(1.0, 0.42, 0.14).scale(flare * 1.1).add(v3(0.75, 0.90, 1.0).scale(h.relief * 0.9 + h.singing * (1.0 - h.stirred) * 0.55)).add(v3(1.0, 0.72, 0.30).scale(h.gold * 1.3)).add(v3(0.70, 0.36, 1.0).scale(h.stirred * 2.4))
 }
 
 /// An animal's own sounds, by number.
@@ -85,11 +93,13 @@ pub struct Creature {
     winding: bool
     holding: bool
     hidden: bool
+    /// Each diver's hand, if they hold still beside it.
+    pub near: [Option<math.Vec3>; 2] = [Option<math.Vec3>.None, Option<math.Vec3>.None]
 }
 
 /// `voice` is its kind's, if that is loaded already.
 pub fn Creature.new(b: rules.Beast, voice: Option<Voice>) -> Creature needs { Gpu, Speaker } {
-    Creature { health: Health {}, form: Form.new(b), voice: voice ?? voice_of(b), kind: b.kind(), humming: .None, winding: false, holding: false, hidden: b.hidden() }
+    Creature { health: Health { sick: if b.calm { 0.0 } else { 1.0 } }, form: Form.new(b), voice: voice ?? voice_of(b), kind: b.kind(), humming: .None, winding: false, holding: false, hidden: b.hidden() }
 }
 
 /// Moves its body to `at`, where it is drawn this frame.
@@ -125,7 +135,7 @@ pub fn Creature.sing(mut c: Creature, b: rules.Beast, loud: f32, side: f32) need
 
 /// Whether it has just come out of hiding.
 pub fn Creature.came_out(mut c: Creature, b: rules.Beast) -> bool {
-    let out = c.hidden && !b.hidden()
+    let out = c.hidden && !b.hidden() && !b.calm
     c.hidden = b.hidden()
     out
 }

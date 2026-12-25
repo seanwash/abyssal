@@ -1,0 +1,242 @@
+/// What Harbor Seal's Whisker shows its wearer: the swirl that each animal and machine leaves in the water, alive with
+/// stirred plankton and silt. It is narrow and clear close behind the body, and as it ages it spreads, winds up into
+/// eddies to either side, breaks apart and fades. Animals leave pearl, and machines ember, chopped by their screws.
+/// It only adds light, so murk that hides whatever made it does not hide the way it went.
+namespace client
+
+/// Seconds a wake lasts, and metres from one eddy in it to the next.
+const TRAIL_LASTS: f32 = 14.0
+/// A mite's goes sooner and is fainter, since the pump's own lamps have to be read through it.
+const MITE_TRAIL_LASTS: f32 = 6.0
+const EDDY_APART: f32 = 0.35
+/// How fast something has to go through the water around it to leave one.
+const STIRS_WATER: f32 = 0.35
+/// Farther than this from its last eddy, it did not swim here.
+const TOO_FAR_TO_JOIN: f32 = 2.5
+/// The share of the water's own way that a wake drifts. All of it would carry the wake off the way the body went.
+const DRIFTS: f32 = 0.3
+/// An eddy reads the water round it once in this many frames.
+const READS: u64 = 16
+/// How much of a wake is left where a machine's ring warns of a blow, and how far past the ring that reaches.
+const HUSHED: f32 = 0.12
+const PAST_RING: f32 = 1.5
+
+const WAKE_VS: str = r#"
+layout(location = 0) in vec3 at; layout(location = 1) in vec4 how; layout(location = 2) in vec4 tint;
+out vec4 q; out vec4 c;
+void main() { q = how; c = tint; gl_Position = project(at); }"#
+
+const WAKE_FS: str = r#"
+in vec4 q; in vec4 c; out vec4 color;
+// Points of light that the water carries, one to a cell at most.
+float motes(vec2 m, float size, float many) {
+  vec2 i = floor(m / size), f = m / size - i;
+  ivec3 cell = ivec3(i, 7);
+  float a = hash(cell), b = hash(cell + ivec3(0, 0, 11)), k = hash(cell + ivec3(0, 0, 23));
+  float r = 0.10 + 0.13 * k * k, d = length(f - vec2(0.27 + 0.46 * a, 0.27 + 0.46 * b));
+  float lit = 0.65 + 0.35 * sin(TIME * (1.0 + 2.0 * a) + b * 40.0);
+  return step(1.0 - many, hash(cell + ivec3(0, 0, 31))) * lit * (0.35 + k) * (smoothstep(r, r * 0.3, d) + 0.25 * smoothstep(r * 2.6, 0.0, d));
+}
+void main() {
+  // q is how far across it is, -1 to 1, how far along in metres, its age from 0 to 1, and how much of it is left.
+  // c is its colour, and half its width in metres.
+  if (q.w < 0.004) discard;
+  float old = q.z, wide = c.w, machine = step(c.g, c.r);
+  vec2 m = vec2(q.x * wide, q.y), was = m;
+  // Eddies lie to one side and then the other, none quite where the next would be. Each winds up what is in it.
+  float apart = 1.15, near = floor(q.y / apart - 0.5), curl = 0.0;
+  for (int i = 0; i < 2; i++) {
+    float n = near + float(i); ivec3 id = ivec3(int(n), 3, 5);
+    float side = mod(n, 2.0) < 0.5 ? 1.0 : -1.0;
+    vec2 mid = vec2(side * wide * (0.22 + 0.26 * hash(id)), (n + 0.5 + 0.5 * (hash(id.yxz) - 0.5)) * apart);
+    float r = (0.30 + 0.30 * hash(id.zyx)) * (0.55 + 0.65 * old) * (0.6 + 0.5 * wide), d = length(was - mid);
+    float in_it = exp(-d * d / (r * r));
+    float turn = side * in_it * (1.0 + 5.5 * sqrt(old)) * (1.0 - 0.65 * machine);
+    float s = sin(turn), k = cos(turn);
+    m = mid + mat2(k, s, -s, k) * (m - mid);
+    curl += in_it;
+  }
+  // Threads of stirred water, long the way it swam until an eddy winds them up.
+  float threads = noise(vec3(m.x * 5.2, m.y * 1.25, 3.0)) * 0.62 + noise(vec3(m.x * 11.0 + 9.0, m.y * 2.9, 8.0)) * 0.38;
+  float tear = noise(vec3(was * 1.7, 21.0 + TIME * 0.10));
+  float x = q.x + (tear - 0.5) * (0.5 + 0.7 * old);
+  float body = exp(-x * x * mix(6.5, 3.4, old)) * smoothstep(1.0, 0.45, abs(q.x));
+  float bare = mix(0.36, 0.52, old) + (0.5 - tear) * (0.25 + 0.45 * old) - 0.10 * min(curl, 1.0) * old;
+  float wisps = smoothstep(bare, bare + 0.42, threads);
+  // A screw chops its wake into beats.
+  float beats = mix(1.0, 0.25 + 0.95 * smoothstep(0.25, 0.85, 0.5 + 0.5 * sin(q.y * 11.0 - q.x * q.x * 2.4)), machine * (1.0 - 0.6 * old));
+  float glints = motes(m + 40.0, 0.105, 0.42) + 0.8 * motes(m + vec2(71.3, 19.7), 0.063, 0.26);
+  float veil = (wisps * 0.30 + 0.035 * (1.0 - old)) * beats;
+  color = vec4((c.rgb * veil + mix(c.rgb, vec3(dot(c.rgb, vec3(0.4))), 0.25) * glints * 3.4 * (0.30 + 0.70 * wisps)) * body * q.w, 0.0);
+}"#
+
+@derive(Copy) struct Eddy { at: math.Vec3, along: f32, age: f32, joins: bool, drift: math.Vec3 }
+
+/// Where a machine's ring warns of a blow, how far out it lies, and how much it quiets the wakes there, 0 to 1.
+@derive(Copy) struct Warning { at: math.Vec3, reach: f32, now: f32 }
+
+/// The wake of one body. `rests` once the body has slowed, so that the next eddy starts a new thread.
+struct Wake { eddies: Vec<Eddy>, rests: bool, wide: f32, lasts: f32, tint: math.Vec3 }
+
+pub struct Wakes { all: Vec<Wake>, warnings: Vec<Warning>, frame: u64, mesh: u32, program: u32, verts: Vec<f32>, index: Vec<u32>, count: u32 }
+
+pub fn Wakes.open() -> Wakes needs { Gpu } {
+    Wakes { all: [], warnings: [], frame: 0, mesh: Gpu.mesh([3u8, 4, 4]), program: Gpu.program("${HEAD}${WAKE_VS}", "${HEAD}${NOISE}${WAKE_FS}"), verts: [], index: [], count: 0 }
+}
+
+/// Body `n` is at `at` in a dive's water, `wide` metres across.
+fn Wakes.follow(mut w: Wakes, n: u64, d: rules.Dive, at: math.Vec3, vel: math.Vec3, wide: f32, machine: bool, clock: f64) {
+    while w.all.len() <= n { w.all.push(Wake { eddies: [], rests: true, wide: 0.0, lasts: TRAIL_LASTS, tint: math.Vec3.ZERO }) }
+    w.all[n].wide = wide
+    w.all[n].tint = if machine { v3(1.25, 0.36, 0.10) } else { v3(0.34, 0.80, 0.74) }
+    if vel.sub(water_at(d, at, clock)).length() < STIRS_WATER {
+        w.all[n].rests = true
+        return
+    }
+    let eddy = Eddy { at, along: n.to_f32() * 37.0, age: 0.0, joins: false, drift: math.Vec3.ZERO }
+    let many = w.all[n].eddies.len()
+    if many > 0 {
+        let last = w.all[n].eddies[many - 1]
+        let far = at.sub(last.at).length()
+        if far < EDDY_APART { return }
+        eddy.joins = !w.all[n].rests && far < TOO_FAR_TO_JOIN
+        eddy.along = last.along + far
+    }
+    w.all[n].rests = false
+    w.all[n].eddies.push(eddy)
+}
+
+/// Notes where everything that swims is this frame, and lays out what `me` sees of their wakes. `shark` is where it is drawn.
+pub fn Wakes.step(mut w: Wakes, d: rules.Dive, me: u64, bodies: [rules.Body], shark: Option<math.Vec3>, camera: Camera, clock: f64, dt: f32) {
+    w.verts.clear()
+    w.index.clear()
+    w.count = 0
+    // One too faint to see, so that the first frame has the shader ready.
+    let here = to_v3(bodies[me].at)
+    let none = Edge { at: here, side: math.Vec3.ZERO, along: 0.0, age: 0.0, left: 0.0 }
+    w.span(none, none, math.Vec3.ZERO)
+    if !d.divers[me].swimming() || !d.divers[me].build.has(.HarborSeal) {
+        w.all.clear()
+        w.warnings.clear()
+        return
+    }
+    let many = d.beasts.len()
+    for i in 0..many {
+        let b = d.beasts[i]
+        if b.ashore() { continue }
+        w.follow(i, d, to_v3(bodies[2 + i].at), to_v3(bodies[2 + i].vel), b.nature().hull.r.to_f32(), false, clock)
+    }
+    let hull = bodies[2 + many]
+    if d.drone.here && !d.drone.wrecked() { w.follow(many, d, to_v3(hull.at), to_v3(hull.vel), 0.55, true, clock) }
+    for i in 0..d.seals.len() {
+        let seal = bodies[3 + many + i]
+        if !d.seals[i].ashore() { w.follow(many + 1 + i, d, to_v3(seal.at), to_v3(seal.vel), 0.40, false, clock) }
+    }
+    let next = many + 1 + d.seals.len()
+    for n in 0u64..2 {
+        let mite = bodies[2 + next + n]
+        if !d.pump.mites[n].flies() { continue }
+        w.follow(next + n, d, to_v3(mite.at), to_v3(mite.vel), 0.32, true, clock)
+        w.all[next + n].lasts = MITE_TRAIL_LASTS
+        w.all[next + n].tint = w.all[next + n].tint.scale(0.7)
+    }
+    // It is always on its way.
+    if shark is .Some(at) { w.follow(next + 2, d, at, v3(9.0, 0.0, 0.0), 0.36, false, clock) }
+    w.heed(d, bodies, dt)
+    w.frame += 1
+    for i in 0..w.all.len() {
+        w.all[i].fade(d, w.frame, clock, dt)
+        w.lay_out(i, camera)
+    }
+}
+
+/// Notes every ring that warns of a blow, or runs out from one. Each eases in and out, so that no wake blinks.
+fn Wakes.heed(mut w: Wakes, d: rules.Dive, bodies: [rules.Body], dt: f32) {
+    let seen: Vec<(math.Vec3, f64, bool)> = []
+    let hull = 2 + d.beasts.len()
+    seen.push((to_v3(bodies[hull].at), rules.SHOCK_REACH, d.drone.here && d.drone.charge() > 0.0))
+    for h in d.hammers { seen.push((to_v3(h.foot), rules.RING_REACH, !h.wrecked() && h.raised() > 0.02 || h.ring().is_some())) }
+    for n in 0u64..2 { seen.push((to_v3(bodies[hull + 1 + d.seals.len() + n].at), rules.MITE_REACH, d.pump.mites[n].winding() > 0.0)) }
+    while w.warnings.len() < seen.len() { w.warnings.push(Warning { at: math.Vec3.ZERO, reach: 0.0, now: 0.0 }) }
+    for i in 0..seen.len() {
+        let (at, reach, warns) = seen[i]
+        w.warnings[i] = Warning { at, reach: reach.to_f32(), now: near_to(w.warnings[i].now, if warns { 1.0 } else { 0.0 }, if warns { 14.0 } else { 2.5 }, dt) }
+    }
+}
+
+/// The share of a wake's light at `at` that the rings near it leave.
+fn Wakes.hush(w: Wakes, at: math.Vec3) -> f32 {
+    let left: f32 = 1.0
+    for r in w.warnings {
+        if r.now < 0.01 { continue }
+        let far = at.sub(r.at).length() - r.reach
+        if far < PAST_RING { left = std.f32.min(left, 1.0 - (1.0 - HUSHED) * r.now * std.f32.min((PAST_RING - far) / PAST_RING, 1.0)) }
+    }
+    left
+}
+
+/// Builds the strip of wake `i`, turned to face the camera.
+fn Wakes.lay_out(mut w: Wakes, i: u64, camera: Camera) {
+    for k in 1..w.all[i].eddies.len() {
+        let b = w.all[i].eddies[k]
+        if !b.joins || !camera.sees(b.at, 2.0) { continue }
+        w.span(w.edge(i, k - 1, camera), w.edge(i, k, camera), w.all[i].tint)
+    }
+}
+
+/// Ages a wake, and lets it drift with the water. The water is read for a few eddies each frame, since it changes slowly.
+fn Wake.fade(mut w: Wake, d: rules.Dive, frame: u64, clock: f64, dt: f32) {
+    for k in 0..w.eddies.len() {
+        let e = w.eddies[k]
+        if (k + frame) % READS == 0 { e.drift = water_at(d, e.at, clock).scale(DRIFTS) }
+        e.age += dt
+        e.at = e.at.add(e.drift.scale(dt))
+        w.eddies[k] = e
+    }
+    let lasts = w.lasts
+    w.eddies.retain { e => e.age < lasts }
+}
+
+/// A cut across a wake: its middle, the way from there to its edge, how far along it is, its age from 0 to 1 and how much is left.
+@derive(Copy) struct Edge { at: math.Vec3, side: math.Vec3, along: f32, age: f32, left: f32 }
+
+/// Wake `i` at eddy `k`. It thins to nothing at each end of a thread, and as it ages.
+fn Wakes.edge(w: Wakes, i: u64, k: u64, camera: Camera) -> Edge {
+    let body = w.all[i]
+    let last = body.eddies.len() - 1
+    let e = body.eddies[k]
+    let on = k < last && body.eddies[k + 1].joins
+    // The way it runs is taken over a few eddies, so that a tight turn does not fold it.
+    let (a, b) = (k, k)
+    for _i in 0..3 {
+        if a > 0 && body.eddies[a].joins { a -= 1 }
+        if b < last && body.eddies[b + 1].joins { b += 1 }
+    }
+    let (from, to) = (e.at.sub(body.eddies[a].at), body.eddies[b].at.sub(e.at))
+    let age = e.age / body.lasts
+    let wide = std.f32.min(body.wide, 0.7) * (0.60 + 1.45 * std.f32.sqrt(age))
+    // No wider than the turn it is in, and gone where the body doubled back, which would lay it over itself.
+    let bend = from.normalize_or_zero().sub(to.normalize_or_zero()).length()
+    if a < k && k < b { wide = std.f32.min(wide, (from.length() + to.length()) * 0.5 / std.f32.max(bend, 0.01)) }
+    let left = if k == 0 || !e.joins || !on { 0.0 } else { (1.0 - age) * std.f32.sqrt(1.0 - age) * std.f32.clamp(2.0 - bend * 1.4, 0.0, 1.0) * w.hush(e.at) }
+    Edge { at: e.at, side: camera.back.cross(from.add(to)).normalize_or_zero().scale(wide), along: e.along, age, left }
+}
+
+/// One stretch of a wake, from `a` to `b`.
+fn Wakes.span(mut w: Wakes, a: Edge, b: Edge, tint: math.Vec3) {
+    for e in [a, b] {
+        let wide = e.side.length()
+        for x in [-1.0f32, 1.0] {
+            let at = e.at.add(e.side.scale(x))
+            for v in [at.x, at.y, at.z, x, e.along, e.age, e.left, tint.x, tint.y, tint.z, wide] { w.verts.push(v) }
+        }
+    }
+    for i in [0u32, 1, 2, 1, 3, 2] { w.index.push(w.count + i) }
+    w.count += 4
+}
+
+pub fn Wakes.draw(w: Wakes, globals: [f32]) needs { Gpu } {
+    Gpu.use_program(w.program, globals)
+    Gpu.fill(w.mesh, w.verts, w.index)
+    Gpu.draw(w.mesh, 1)
+}

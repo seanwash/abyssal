@@ -15,8 +15,8 @@ const WHIP_LINK: f32 = 0.14
 const ROOT: math.Vec3 = math.Vec3 { x: 0.0, y: 0.015, z: -0.60 }
 /// Her body down its middle, snout to tail: how far ahead of her middle, how high, and half its width and height.
 const TRUNK: [[f32; 4]; 11] = [
-    [0.815, -0.015, 0.030, 0.012], [0.790, -0.008, 0.115, 0.040], [0.730, 0.010, 0.175, 0.078], [0.640, 0.026, 0.205, 0.112], [0.530, 0.034, 0.214, 0.132], [0.400, 0.034, 0.222, 0.142],
-    [0.200, 0.026, 0.245, 0.140], [-0.060, 0.016, 0.235, 0.118], [-0.320, 0.012, 0.165, 0.084], [-0.520, 0.014, 0.085, 0.056], [-0.640, 0.015, 0.046, 0.040],
+    [0.815, -0.015, 0.030, 0.012], [0.790, -0.004, 0.115, 0.058], [0.730, 0.022, 0.175, 0.104], [0.640, 0.044, 0.205, 0.142], [0.530, 0.050, 0.214, 0.160], [0.400, 0.044, 0.222, 0.166],
+    [0.200, 0.030, 0.245, 0.158], [-0.060, 0.018, 0.235, 0.128], [-0.320, 0.012, 0.165, 0.086], [-0.520, 0.014, 0.085, 0.056], [-0.640, 0.015, 0.046, 0.040],
 ]
 
 @derive(Copy) pub struct Flier {
@@ -118,70 +118,115 @@ fn Flier.drag_tail(mut f: Flier, dt: f32) {
 
 /// How steeply her wing rises the share `s` of the way to its tip. The beat runs out along it.
 fn Flier.bend(f: Flier, s: f32) -> f32 {
+    // Her body is stiff between them.
+    let free = rise(0.05, 0.26, s)
     let flap = std.f32.sin(f.stroke - s * 1.25) * f.reach * (0.25 + 0.95 * s) + 0.08 * s
     let sung = f.lift * (0.30 + 0.85 * s)
     let rests = 0.10 * s + std.f32.sin(f.clock * 1.1 - s * 2.0) * 0.035
     let up = mix(mix(flap, sung, f.held), rests, f.calm * (1.0 - std.f32.min(f.reach * 3.0, 1.0)))
     // Reared, she stands on her wingtips.
-    mix(up, -(0.30 + 1.05 * s), f.reared) + std.f32.sin(f.clock * 33.0 + s * 5.0) * 0.045 * s * f.shiver
+    mix(up, -(0.34 + 1.07 * s), f.reared) * free + std.f32.sin(f.clock * 33.0 + s * 5.0) * 0.045 * s * f.shiver
 }
 
-/// The front and back edges of her wing, the share `s` of the way to its tip: straight in front, hollow behind.
-fn wing_edges(s: f32) -> (f32, f32) {
+/// How far out each row of her skin lies from her middle, close together round the sides of her head.
+const ROWS: [f32; 34] = [
+    0.0, 0.040, 0.080, 0.115, 0.145, 0.168, 0.186, 0.199, 0.208, 0.215, 0.220, 0.225, 0.232, 0.243, 0.258, 0.280, 0.310, 0.350, 0.400, 0.470,
+    0.538, 0.606, 0.674, 0.741, 0.809, 0.877, 0.945, 1.013, 1.081, 1.149, 1.216, 1.284, 1.352, 1.420,
+]
+/// Half the width of her head at its back.
+const CHEEK: f32 = 0.225
+
+/// The front and back edges of her, `x` metres out from her middle: a blunt head, a hollow behind it that
+/// runs out into the front of her wing, straight, and a back edge that is hollow all the way.
+fn wing_edges(x: f32) -> (f32, f32) {
+    let s = x / WING
     let tip = s * s * s * s * s * s
-    (0.50 - 0.53 * s - 0.12 * tip, -0.60 + 0.44 * s + 0.10 * std.f32.sin(3.1415927 * s) - 0.01 * tip)
+    let wing = 0.50 - 0.53 * s - 0.12 * tip
+    let head = if x < CHEEK { 0.50 + 0.315 * std.f32.pow(1.0 - std.f32.pow(x / CHEEK, 2.6), 0.42) } else { wing + 0.084 * std.f32.exp((CHEEK - x) / 0.06) }
+    (std.f32.max(head, wing), -0.60 + 0.44 * s + 0.10 * std.f32.sin(3.1415927 * s) - 0.01 * tip)
 }
 
-/// Her back or her belly as one sheet from wingtip to wingtip. `face` is 1 for her back and -1 for her belly.
-fn Mesh.sheet(mut m: Mesh, f: Flier, face: f32, health: Health, hide: Skin) {
-    let steps: u64 = if m.fine { 30 } else { 22 }
-    let chord: u64 = if m.fine { 18 } else { 12 }
+/// How far her back and her belly stand from the middle of her, `x` out and `z` ahead. Her trunk swells out of
+/// her wings, and her brows out of her head, with no edge between them.
+fn thickness(trunk: [Rib], x: f32, z: f32, front: f32, rear: f32) -> (f32, f32) {
+    let s = x / WING
+    let head = 1.0 - rise(0.18, 0.34, x)
+    // Round in front, blunt at the head and keen along the wing, and drawn out thin behind.
+    let near = 1.0 - std.f32.min((front - z) / mix(0.045, 0.15, head), 1.0)
+    let nose = std.f32.sqrt(std.f32.max(1.0 - near * near, 0.0))
+    let back = nose * std.f32.sin(1.5707963 * std.f32.min((z - rear) / ((front - rear) * 0.62), 1.0))
+    let wing = (0.080 * std.f32.pow(1.0 - s, 1.4) + 0.030 * std.f32.exp(-s * s * 16.0) + 0.006) * (1.0 - rise(-0.06, 0.14, z - 0.50 + 0.53 * s))
+    let i: u64 = 1
+    while i + 1 < trunk.len() && trunk[i].at.z > z { i += 1 }
+    let k = std.f32.clamp((trunk[i - 1].at.z - z) / std.f32.max(trunk[i - 1].at.z - trunk[i].at.z, 0.0001), 0.0, 1.0)
+    let (high, wide, tall) = (mix(trunk[i - 1].at.y, trunk[i].at.y, k), mix(trunk[i - 1].wide, trunk[i].wide, k), mix(trunk[i - 1].tall, trunk[i].tall, k))
+    let out = x / (wide * 1.25)
+    // Her head is broad and flat on top, where her trunk is round.
+    let swell = std.f32.exp(-std.f32.pow(out, mix(2.0, 3.4, rise(0.25, 0.60, z))) * 1.15)
+    let (bx, bz) = ((x - 0.168) / 0.042, (z - 0.640) / 0.080)
+    let brow = 0.034 * std.f32.exp(-bx * bx - bz * bz) * nose
+    (swollen(wing, (tall + high) * swell) * back + brow, swollen(wing * 0.6, (tall - high) * swell) * back)
+}
+
+/// The larger of two, rounded over where they are alike.
+fn swollen(a: f32, b: f32) -> f32 { std.f32.pow(a * a * a + b * b * b, 0.3333333) }
+
+/// The whole of her but her eyes, small fins and tail, as one skin wrapped from wingtip to wingtip.
+fn Mesh.skin_of(mut m: Mesh, f: Flier, health: Health, hide: Skin) {
+    let chord: u64 = if m.fine { 24 } else { 15 }
+    let ribs: Vec<Rib> = []
+    for t in TRUNK { ribs.push(rib(v3(0.0, t[1], t[0]), t[2], t[3])) }
+    let trunk = rounded(ribs, 3)
+    let steps = ROWS.len() - 1
     // Where the wing runs, out from her middle.
     let run: Vec<(f32, f32)> = [(0.0, 0.0)]
     for k in 0..steps {
-        let a = f.bend((k.to_f32() + 0.5) / steps.to_f32())
+        let long = ROWS[k + 1] - ROWS[k]
+        let a = f.bend((ROWS[k] + ROWS[k + 1]) * 0.5 / WING)
         let (x, y) = run[k]
-        run.push((x + std.f32.cos(a) * WING / steps.to_f32(), y + std.f32.sin(a) * WING / steps.to_f32()))
+        run.push((x + std.f32.cos(a) * long, y + std.f32.sin(a) * long))
     }
     let rows = steps * 2 + 1
-    let cols = chord + 1
+    let cols = chord * 2 + 1
     let points: Vec<math.Vec3> = []
+    let on: Vec<math.Vec3> = []
+    let share: Vec<f32> = []
     for i in 0..rows {
         let left = i >= steps
         let k = if left { i - steps } else { steps - i }
-        let s = k.to_f32() / steps.to_f32()
+        let out = ROWS[k]
+        let s = out / WING
         let (x, y) = run[k]
-        let (front, rear) = wing_edges(s)
-        // Thick with muscle where it leaves her body, and thin as a leaf at the tip.
-        let deep = 0.085 * std.f32.pow(1.0 - s, 1.4) + 0.070 * std.f32.exp(-s * s * 16.0) + 0.006
+        let (front, rear) = wing_edges(out)
         for c in 0..cols {
-            let v = 0.5 - 0.5 * std.f32.cos(c.to_f32() / chord.to_f32() * 3.1415927)
-            // Fullest a third of the way back, as a wing is.
-            let full = std.f32.sin(3.1415927 * std.f32.pow(v, 0.72))
+            // Forward over her back from its rear edge, round the front, and back along her belly.
+            let over = c <= chord
+            let j = if over { chord - c } else { c - chord }
+            let v = 0.5 - 0.5 * std.f32.cos(j.to_f32() / chord.to_f32() * 3.1415927)
+            let z = front + (rear - front) * v
+            let (up, down) = thickness(trunk, out, z, front, rear)
             // The back edge ripples after the front.
             let ripple = std.f32.sin(f.stroke - s * 1.25 - 1.1) * f.reach * 0.10 * v * v * s
-            points.push(f.body.out(v3(if left { x } else { -x }, y + ripple + face * deep * full * (if face > 0.0 { 1.0 } else { 0.55 }), front + (rear - front) * v)))
+            points.push(f.body.out(v3(if left { x } else { -x }, y + ripple + (if over { up } else { -down }), z)))
+            // Its place on her is measured back from her snout.
+            on.push(v3(if left { out } else { -out }, (if over { 0.05f32 } else { -0.05 }) * std.f32.min(v * 24.0, 1.0), TRUNK[0][0] - z))
+            share.push(v)
         }
     }
     let first = m.count
     let glow = health.signs(0.0)
     for i in 0..rows {
-        let left = i >= steps
-        let k = if left { i - steps } else { steps - i }
-        let s = k.to_f32() / steps.to_f32()
-        let (front, rear) = wing_edges(s)
         for c in 0..cols {
+            let n = i * cols + c
             let across = points[std.num.min(i + 1, rows - 1) * cols + c].sub(points[(if i == 0 { 0 } else { i - 1 }) * cols + c])
-            let along = points[i * cols + std.num.min(c + 1, chord)].sub(points[i * cols + (if c == 0 { 0 } else { c - 1 })])
-            let v = 0.5 - 0.5 * std.f32.cos(c.to_f32() / chord.to_f32() * 3.1415927)
+            let along = points[if c + 1 < cols { n + 1 } else { n }].sub(points[if c > 0 { n - 1 } else { n }])
+            let (v, s) = (share[n], on[n].x.abs() / WING)
             // What she is given lies along the rim of her wings, so that her skin shows. With each note light runs along the front.
             // As she rears it lights up, for a warning that shows over dark mud.
             let edge = (1.0 - v) * (1.0 - v) * (1.0 - v)
-            let rim = std.f32.max(std.f32.max(edge, v * v * v * v), s * s * s)
-            let lit = glow.scale((if face > 0.0 { 0.10 } else { 0.06 }) + rim * 0.42).add(v3(0.95, 0.70, 0.38).scale(f.calm * (0.012 + rim * 0.10))).add(v3(0.62, 0.90, 1.0).scale(edge * health.singing * (0.35 + 0.65 * s))).add(v3(0.62, 0.34, 1.0).scale(rim * f.reared * health.sick * 0.38))
-            // Its place on her is measured as on her trunk: back from her snout.
-            let x = s * WING
-            m.corner(points[i * cols + c], across.cross(along).scale(face).normalize_or_zero(), Skin { glow: lit, ..hide }, v3(if left { x } else { -x }, face * 0.05, TRUNK[0][0] - front - (rear - front) * v))
+            let rim = std.f32.max(std.f32.max(edge, v * v * v * v) * rise(0.10, 0.30, s), s * s * s)
+            let lit = glow.scale((if c <= chord { 0.10 } else { 0.06 }) + rim * 0.42).add(v3(0.95, 0.70, 0.38).scale(f.calm * (0.012 + rim * 0.10))).add(v3(0.62, 0.90, 1.0).scale(edge * health.singing * (0.35 + 0.65 * s))).add(v3(0.62, 0.34, 1.0).scale(rim * f.reared * health.sick * 0.38))
+            m.corner(points[n], along.cross(across).normalize_or_zero(), Skin { glow: lit, ..hide }, on[n])
         }
     }
     m.grid(first, rows.to_u32(), cols.to_u32())
@@ -189,38 +234,30 @@ fn Mesh.sheet(mut m: Mesh, f: Flier, face: f32, health: Health, hide: Skin) {
 
 pub fn Mesh.ray(mut m: Mesh, f: Flier, health: Health) {
     // Her colour comes back as she is calmed.
-    let hide = Skin { color: rgb(0x4c3a26).lerp(rgb(0x5a4226), f.calm), glow: health.signs(0.0).scale(0.12).add(v3(0.95, 0.70, 0.38).scale(f.calm * 0.012)), stuff: RAY, ill: health.ill() }
-    m.sheet(f, 1.0, health, hide)
-    m.sheet(f, -1.0, health, hide)
-    // A deep trunk and a high blunt head, all one with her wings, which join it below her eyes.
-    let trunk: Vec<Rib> = []
-    for t in TRUNK { trunk.push(rib(f.body.out(v3(0.0, t[1], t[0])), t[2], t[3])) }
-    m.tube(trunk, f.body.up, hide)
-    // The soft lobe under her snout that she digs with.
-    let lobe = Skin { color: hide.color.scale(1.2), ..hide }
-    m.tube([rib(f.body.out(v3(0.0, -0.035, 0.850)), 0.030, 0.008), rib(f.body.out(v3(0.0, -0.034, 0.825)), 0.115, 0.022), rib(f.body.out(v3(0.0, -0.036, 0.740)), 0.165, 0.034), rib(f.body.out(v3(0.0, -0.030, 0.600)), 0.180, 0.040)], f.body.up, lobe)
-    // Her eyes stand out at the sides, under a brow. They widen when she is afraid, blink now and then, and close to rest.
+    let hide = Skin { color: rgb(0x3e2f20).lerp(rgb(0x5a4226), f.calm), glow: health.signs(0.0).scale(0.12).add(v3(0.95, 0.70, 0.38).scale(f.calm * 0.012)), stuff: RAY, ill: health.ill() }
+    m.skin_of(f, health, hide)
+    // What is too small to paint has only the colour of her sickness.
+    let hide = hide.livid()
+    // Her eyes are set in the sides of her head, under its brows. They widen when she is afraid, blink now and then, and close to rest.
     let blink = 1.0 - std.f32.pow(std.f32.max(std.f32.sin(f.clock * 0.9), 0.0), 60.0)
     let open = mix(0.80 + 0.35 * f.shiver, 0.25, f.calm) * std.f32.max(blink, 0.12)
     for side in [-1.0f32, 1.0] {
-        m.lump(f.body, v3(side * 0.180, 0.082, 0.640), v3(0.050, 0.044, 0.085), hide)
-        m.lump(f.body, v3(side * 0.204, 0.066, 0.652), v3(0.034, 0.036 * open, 0.044), Skin { color: rgb(0x9a7a3c), glow: math.Vec3.ZERO, stuff: WET })
-        m.lump(f.body, v3(side * 0.226, 0.066, 0.656), v3(0.015, 0.024 * open, 0.024), Skin { color: rgb(0x050403), glow: math.Vec3.ZERO, stuff: WET })
-        // The hole behind each eye that she breathes through.
-        m.lump(f.body, v3(side * 0.196, 0.070, 0.515), v3(0.030, 0.020, 0.048 + 0.010 * std.f32.sin(f.clock * 2.2)), Skin.plain(0x0a0705))
-        // Small round fins either side of her tail.
-        let way = f.body.turn(v3(side * 0.42, -0.05, -0.90)).normalize_or_zero()
-        let root = f.body.out(v3(side * 0.105, -0.005, -0.44))
-        m.tube([rib(root, 0.050, 0.022), rib(root.add(way.scale(0.10)), 0.085, 0.016), rib(root.add(way.scale(0.20)), 0.090, 0.010), rib(root.add(way.scale(0.28)), 0.060, 0.007), rib(root.add(way.scale(0.31)), 0.018, 0.004)], f.body.up, hide)
+        m.lump(f.body, v3(side * 0.186, 0.050, 0.652), v3(0.030, 0.027 * open, 0.040), Skin { color: rgb(0x4a361c), glow: math.Vec3.ZERO, stuff: WET })
+        m.lump(f.body, v3(side * 0.203, 0.050, 0.655), v3(0.016, 0.018 * open, 0.024), Skin { color: rgb(0x050403), glow: math.Vec3.ZERO, stuff: WET })
+        // Small fins that open out from under the back of her, either side of her tail.
+        let hip = [(v3(side * 0.030, -0.002, -0.40), v3(side * 0.020, -0.002, -0.62)), (v3(side * 0.125, -0.010, -0.47), v3(side * 0.050, -0.006, -0.72)), (v3(side * 0.190, -0.022, -0.58), v3(side * 0.085, -0.014, -0.775)), (v3(side * 0.200, -0.028, -0.67), v3(side * 0.135, -0.022, -0.770))]
+        let fin: Vec<(math.Vec3, math.Vec3)> = []
+        for (a, b) in hip { fin.push(if side > 0.0 { (f.body.out(a), f.body.out(b)) } else { (f.body.out(b), f.body.out(a)) }) }
+        m.fin(fin, 0.026, hide)
     }
     // Broad where it leaves her, and a whip past the sting.
-    let tail: Vec<Rib> = []
+    let tail: Vec<Rib> = [rib(f.body.out(v3(0.0, 0.012, -0.38)), 0.050, 0.040), rib(f.body.out(v3(0.0, 0.014, -0.50)), 0.052, 0.044)]
     for i in 0u64..WHIP {
         let k = i.to_f32() / WHIP.to_f32()
         let r = 0.040 * std.f32.exp(-k * 7.0) + 0.013 * (1.0 - k) + 0.003
         tail.push(rib(f.whip[i], r, r))
     }
-    m.tube(tail, f.body.up, Skin { color: hide.color.scale(0.55), ..hide })
+    m.tube(tail, f.body.up, Skin { color: hide.color.scale(0.8), ..hide })
     let base = f.whip[1].sub(f.whip[0]).normalize_or_zero()
     // One small fin where her tail begins, and the sting behind it, laid flat.
     let fin = f.whip[0].add(f.body.up.scale(0.03))
@@ -258,7 +295,7 @@ fn ray_hint(d: rules.Dive, me: u64) -> Option<str> {
     match d.ray_hint(me) {
         0 => .None
         1 => .Some("She shies from swimmers.")
-        _ => .Some("Settle in a pit and let go of the keys.")
+        _ => .Some(if d.divers[me].moves() { "Settle in a pit and let go of the keys." } else { "You are not in a pit here. Find a round hollow in the mud, and lie still in it." })
     }
 }
 
@@ -359,19 +396,17 @@ layout(location = 0) in vec2 corner; layout(location = 8) in vec4 where; layout(
 out vec2 q; out vec3 p; flat out vec3 h;
 void main() {
   // What a hammer's blow sends rolling lies flatter, how.z 1, and passes under a diver instead of before them.
-  q = corner; h = how; p = where.xyz + (G[16].xyz * corner.x + G[17].xyz * corner.y * mix(1.0, 0.62, how.z)) * where.w;
+  // The ebb pump's waste, how.z 2, does the same.
+  q = corner; h = how; p = where.xyz + (G[16].xyz * corner.x + G[17].xyz * corner.y * mix(1.0, 0.62, min(how.z, 1.0))) * where.w;
   // It is drawn this side of the floor it hangs over, which would cut it off sharp.
-  gl_Position = project(p + BACK * where.w * mix(1.6, 0.4, how.z));
+  gl_Position = project(p + BACK * where.w * mix(1.6, 0.4, min(how.z, 1.0)));
 }"#
 
 const MUD_FS: str = r#"
 in vec2 q; in vec3 p; flat in vec3 h;
 void main() {
   float r = length(q); if (r > 1.0) discard;
-  float torn = noise(vec3(q * 1.7 + h.y, TIME * 0.18 + h.y)) * 0.65 + noise(vec3(q * 4.3 - h.y, TIME * 0.25)) * 0.35;
-  float a = h.x * smoothstep(1.0, 0.15, r + (torn - 0.5) * 0.9) * (1.0 - r * r);
-  vec3 to, c = mix(vec3(0.075, 0.058, 0.034), vec3(0.20, 0.160, 0.100), smoothstep(0.25, 0.75, torn));
-  c *= daylight(p.y) * (0.62 + 0.5 * (q.y * 0.5 + 0.5)) + 0.03 + landed(beam(p, G[8], G[9], to)) * 0.22 + landed(beam(p, G[14], G[15], to)) * 0.22;
+  float a; vec3 to, c;
   if (h.z > 0.5) {
     // Rolling silt is one soft bank. Its folds lie in the water, not in each cloud, so no cloud shows its own
     // edge, and only daylight and lamps light it, so it takes the colour of the water it rolls through.
@@ -379,6 +414,19 @@ void main() {
     a = h.x * pow(1.0 - r * r, 1.5) * mix(0.30, 1.0, smoothstep(0.25, 0.65, fold));
     c = vec3(0.33, 0.245, 0.125) * daylight(p.y) * mix(0.35, 1.35, smoothstep(-0.8, 0.8, q.y * 0.6 + (fold - 0.5) * 3.0));
     c += vec3(0.33, 0.245, 0.125) * (landed(beam(p, G[8], G[9], to)) + landed(beam(p, G[14], G[15], to))) * 0.22;
+    // Rust brown, and thick enough to show in any light.
+    if (h.z > 1.5) {
+      c = c * vec3(0.9, 0.55, 0.35) + vec3(0.115, 0.060, 0.022) * mix(0.4, 1.5, fold);
+      // It parts over a diver, so that a blast hides neither of them.
+      vec3 mine = p - DIVER, theirs = p - G[11].xyz;
+      float by = min(length(mine - BACK * dot(mine, BACK)), G[11].w > 0.0 ? length(theirs - BACK * dot(theirs, BACK)) : 1e4);
+      a *= mix(0.15, 1.0, smoothstep(0.7, 1.9, by));
+    }
+  } else {
+    float torn = noise(vec3(q * 1.7 + h.y, TIME * 0.18 + h.y)) * 0.65 + noise(vec3(q * 4.3 - h.y, TIME * 0.25)) * 0.35;
+    a = h.x * smoothstep(1.0, 0.15, r + (torn - 0.5) * 0.9) * (1.0 - r * r);
+    c = mix(vec3(0.075, 0.058, 0.034), vec3(0.20, 0.160, 0.100), smoothstep(0.25, 0.75, torn));
+    c *= daylight(p.y) * (0.62 + 0.5 * (q.y * 0.5 + 0.5)) + 0.03 + landed(beam(p, G[8], G[9], to)) * 0.22 + landed(beam(p, G[14], G[15], to)) * 0.22;
   }
   color = vec4(murk(c, p) * a, a);
 }"#
@@ -525,10 +573,17 @@ pub fn Mesh.flats(mut m: Mesh, s: Flats, reef: rules.Reef, camera: Camera) {
     let at = v3(bed.x.to_f32() + s.aside.x, 0.0, bed.z.to_f32() + s.aside.z)
     at.y = reef.ground.height_at(at.x.to_f64(), at.z.to_f64()).to_f32()
     if camera.sees(at, 0.6) { m.flounder(at, s, reef.ground) }
-    if !s.swims { return }
-    let (to, heads) = rules.shark_at(rules.Shark { gone: s.gone.to_f64(), off: s.off.to_f64(), shooed: s.shooed })
-    let swims = v3(to.x.to_f32(), reef.ground.height_at(to.x, to.z).to_f32() + 2.10 + std.f32.sin(s.clock * 0.7) * 0.15, to.z.to_f32())
-    if camera.sees(swims, 1.4) { m.leopard_shark(Frame.new(swims, heads.to_f32(), 0.0, 0.0), s.clock) }
+    let .Some(swims) = s.shark(reef) else { return }
+    if camera.sees(swims, 1.4) { m.leopard_shark(Frame.new(swims, rules.shark_at(s.told()).1.to_f32(), 0.0, 0.0), s.clock) }
+}
+
+fn Flats.told(s: Flats) -> rules.Shark { rules.Shark { gone: s.gone.to_f64(), off: s.off.to_f64(), shooed: s.shooed } }
+
+/// Where the shark is drawn, while it is about.
+fn Flats.shark(s: Flats, reef: rules.Reef) -> Option<math.Vec3> {
+    if !s.swims { return .None }
+    let to = rules.shark_at(s.told()).0
+    .Some(v3(to.x.to_f32(), reef.ground.height_at(to.x, to.z).to_f32() + 2.10 + std.f32.sin(s.clock * 0.7) * 0.15, to.z.to_f32()))
 }
 
 /// A point in the body's frame, as high over the ground there as it is over the body's middle.

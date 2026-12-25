@@ -1,0 +1,149 @@
+/// How the otter leads divers through the docks. Once she is well, has given what she leaves and the hammer
+/// under the bridge is quiet, she goes on ahead of them and waits where the clear water ends. She keeps a few
+/// metres in front of the last of them, on her back with her pup on her chest, stops when they fall behind, and
+/// goes back for one who does not come.
+///
+/// She keeps to the surface, out of every diver's reach, and nobody asks her to. A party that never calmed her
+/// goes through without her, by the ebb or by the old mooring lines.
+namespace rules
+
+/// Her way, from the edge of the docks through both gaps to the clear water past them.
+pub const LEADS: [Uv; 9] = [
+    Uv { u: -152.0, v: 58.2 }, Uv { u: -162.0, v: 63.0 }, Uv { u: -169.5, v: 70.4 }, Uv { u: -179.0, v: 71.6 }, Uv { u: -187.0, v: 66.0 },
+    Uv { u: -192.0, v: 56.6 }, Uv { u: -198.5, v: 51.0 }, Uv { u: -207.0, v: 50.4 }, Uv { u: -213.0, v: 44.0 },
+]
+/// The points of it she rests at, and for how many seconds. A company's sign lies by each.
+const RESTS_AT: [u64; 3] = [1, 4, 7]
+const RESTS_FOR: f64 = 5.0
+/// Divers past here on the map are on their way to the docks.
+const PAST_BRIDGE: f64 = -125.0
+/// Farther off than this nobody sees her come or go.
+const UNSEEN: f64 = 16.0
+/// How far ahead of a diver she keeps, along her way, and how near one has to be for her to go on.
+const KEEPS_AHEAD: f64 = 5.2
+const WAITS_FOR: f64 = 9.5
+/// How far off her way a diver who has passed her can be and still have her catch up.
+const ASTRAY: f64 = 14.0
+const LEADS_AT: f64 = 3.6
+/// Seconds she waits for a diver who has fallen behind before she goes back.
+const WAITS_BACK: f64 = 4.0
+/// How near a diver has to come for her to cut a rest short.
+const SHIES_FROM: f64 = 3.6
+/// How near a diver can be, up and down as well, for her to swim back past them.
+const BARS_AT: f64 = 2.3
+/// Which of the slough's hammers is the bridge's.
+const AT_BRIDGE: u64 = 1
+
+/// The place `far` metres along her way, and which way it runs there.
+fn lead_at(far: f64) -> (Uv, Uv) {
+    let left = std.f64.max(far, 0.0)
+    for i in 1..LEADS.len() {
+        let (a, b) = (LEADS[i - 1], LEADS[i])
+        let long = hyp2(b.u - a.u, b.v - a.v)
+        let way = uv((b.u - a.u) / long, (b.v - a.v) / long)
+        if left <= long || i + 1 == LEADS.len() {
+            let k = std.f64.min(left, long)
+            return (uv(a.u + way.u * k, a.v + way.v * k), way)
+        }
+        left -= long
+    }
+    (LEADS[0], uv(-1.0, 0.0))
+}
+
+/// How far along her way point `n` of it is.
+fn lead_to(n: u64) -> f64 {
+    let far: f64 = 0.0
+    for i in 1..=n { far += hyp2(LEADS[i].u - LEADS[i - 1].u, LEADS[i].v - LEADS[i - 1].v) }
+    far
+}
+
+/// How far along her way the place nearest `p` is, and how far off it `p` lies.
+fn along_lead(p: Uv) -> (f64, f64) {
+    let best: f64 = 0.0
+    let near: f64 = 1.0e9
+    for i in 1..LEADS.len() {
+        let (a, b) = (LEADS[i - 1], LEADS[i])
+        let off = segment_distance(p, a, b)
+        if off >= near { continue }
+        near = off
+        let long = hyp2(b.u - a.u, b.v - a.v)
+        best = lead_to(i - 1) + std.f64.clamp(((p.u - a.u) * (b.u - a.u) + (p.v - a.v) * (b.v - a.v)) / long, 0.0, long)
+    }
+    (best, near)
+}
+
+/// Whether a diver in the water is within sight of `at`.
+fn Dive.in_sight(d: Dive, at: P3) -> bool { d.divers.any({ v => v.swimming() && across(v.body.at, at) < UNSEEN }) }
+
+/// Whether she should be waiting where the docks begin: a diver is between the bridge and there, and nobody
+/// would see her go or come.
+fn Dive.is_awaited(d: Dive, from: P3) -> bool {
+    if d.hammers.len() <= AT_BRIDGE || !d.hammers[AT_BRIDGE].wrecked() { return false }
+    let coming = d.divers.any({ v => v.swimming() && to_map(v.body.at.x, v.body.at.z).u < PAST_BRIDGE && to_map(v.body.at.x, v.body.at.z).u > LEADS[0].u })
+    coming && !d.in_sight(from) && !d.in_sight(LEADS[0].at_height(FLOATS))
+}
+
+/// Moves her a step along her way. Returns whether she has left Seal Bend, and so moves by this alone.
+fn Dive.otter_leads(d: Dive, mut b: Beast, mut o: Otter, dt: f64) -> bool {
+    if d.is_awaited(b.body.at) && (o.way ?? 1.0) > 0.0 {
+        o.way = .Some(0.0)
+        o.rests = 0
+        o.rested = 0.0
+        let (at, way) = lead_at(0.0)
+        let ahead = way.at_height(0.0)
+        b.body = Body { at: at.at_height(FLOATS), vel: P3.ZERO, yaw: std.f64.atan2(ahead.x, ahead.z) }
+    }
+    let .Some(far) = o.way else { return false }
+    let end = lead_to(LEADS.len() - 1)
+    let goal = far
+    let by = false
+    let last: Option<f64> = .None
+    let barred = false
+    for v in d.divers {
+        if !v.swimming() { continue }
+        let (gone, off) = along_lead(to_map(v.body.at.x, v.body.at.z))
+        // One not yet at the docks, or already through them, does not need her.
+        if off > ASTRAY || gone > end - 1.0 { continue }
+        if gone < (last ?? end) { last = .Some(gone) }
+        let near = across(v.body.at, b.body.at)
+        // She does not rest with a diver right under her, nor once one has gone past.
+        if near < WAITS_FOR { by = true }
+        if near < SHIES_FROM || gone > far { o.rested = RESTS_FOR }
+        if gone < far && v.body.at.dist(b.body.at) < BARS_AT { barred = true }
+        if near < SHIES_FROM { goal = std.f64.max(goal, gone + KEEPS_AHEAD) }
+    }
+    if last is .Some(gone) {
+        let behind = far - gone
+        if behind < WAITS_FOR { goal = std.f64.max(goal, gone + KEEPS_AHEAD) }
+        o.strayed = if behind > WAITS_FOR || o.strayed > WAITS_BACK && behind > KEEPS_AHEAD { o.strayed + dt } else { 0.0 }
+        // She passes over a diver on her way back only when they are well down, and keeps ahead of one who is not.
+        if o.strayed > WAITS_BACK && !barred { goal = gone + KEEPS_AHEAD }
+    } else { o.strayed = 0.0 }
+    if goal > far && o.rests < RESTS_AT.len() && far >= lead_to(RESTS_AT[o.rests]) {
+        if o.rested >= RESTS_FOR {
+            o.rests += 1
+            o.rested = 0.0
+        } else {
+            goal = far
+            if by { o.rested += dt }
+        }
+    }
+    let left = std.f64.min(goal, end) - far
+    let (from, on) = lead_at(far)
+    // The ebb carries her along as it does them.
+    let carried = std.f64.max(d.tide.speed(d.clock), 0.0) * ebb_at(from).1
+    // The nearer they come the faster she goes, so that nobody swims under her.
+    let pace = if left > 0.15 { std.f64.clamp(left * 1.8, 0.5, LEADS_AT) + carried * std.f64.min(left / KEEPS_AHEAD, 1.0) } else if left < -0.15 { std.f64.clamp(left * 1.8, -LEADS_AT, -0.5) } else { 0.0 }
+    let was = b.body.vel.dot(on.at_height(0.0))
+    let now = was + (pace - was) * ease(if std.f64.abs(pace) > std.f64.abs(was) { 2.4 } else { 1.6 }, dt)
+    far = std.f64.clamp(far + now * dt, 0.0, end)
+    o.way = .Some(far)
+    let (at, way) = lead_at(far)
+    let ahead = way.at_height(0.0)
+    // On her back and head first, she has them in view over her own feet.
+    let faces = ahead.times(if now < -0.3 { -1.0 } else { 1.0 })
+    b.body.yaw = wrap_angle(b.body.yaw + wrap_angle(std.f64.atan2(faces.x, faces.z) - b.body.yaw) * ease(2.0, dt))
+    b.body.at = at.at_height(FLOATS)
+    b.body.vel = ahead.times(now)
+    true
+}

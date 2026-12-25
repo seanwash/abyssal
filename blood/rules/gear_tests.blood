@@ -43,47 +43,116 @@ fn Dive.bag_gear(mut d: Dive, reef: Reef, i: u64) -> u16 {
     0
 }
 
-test "rolls keep the odds luck gives them, and every line stays in its range" {
+test "rolls keep the odds luck gives them, and a line is one of its three steps" {
     let rng = Rng.new(9)
-    // Luck, whether it is a machine's, then the shares expected to be named and to be rare or named.
-    for (luck, fine, most_named, most_fine) in [(0.0f64, false, 0.06f64, 0.30f64), (1.0, false, 0.12, 0.60), (9.0, false, 0.25, 0.80), (0.0, true, 0.20, 1.0)] {
+    // Luck, whether it is a machine's, then the shares expected to be named, to be rare or named, and of lines two steps up.
+    for (luck, fine, most_named, most_fine, best_lines) in [(0.0f64, false, 0.012f64, 0.08f64, 0.06f64), (1.0, false, 0.024, 0.16, 0.12), (9.0, false, 0.05, 0.32, 0.18), (0.0, true, 0.15, 1.0, 0.06)] {
         let best: f64 = 0.0
         let good: f64 = 0.0
-        for _i in 0..8000 {
-            let p = roll(mut rng, luck, fine, [false; 9])
+        let top: f64 = 0.0
+        let all: f64 = 0.0
+        for i in 0u64..8000 {
+            let p = rng.roll(Odds { luck, fine }, Slot.values()[i % 4], [Power.Mola])
             if p.tier() == Tier.Named { best += 1.0 }
-            if p.tier() != Tier.Tuned { good += 1.0 }
-            if p.title is .Named { power } {
-                assert !power.given()
-                continue
-            }
+            if p.tier() is .Rare | .Named { good += 1.0 }
+            if p.tier() == Tier.Named { continue }
             let lines = p.lines()
-            assert lines.len() == (if p.tier() == Tier.Rare { 4u64 } else { 2 })
+            assert lines.len() == (if p.tier() == Tier.Rare { 3u64 } else { 2 })
             for i in 0..lines.len() {
                 let facts = lines[i].stat.facts()
-                assert lines[i].amount >= facts.low && lines[i].amount <= facts.high
-                for k in 0..i { assert lines[k].stat != lines[i].stat }
+                let up = lines[i].amount - facts.low
+                assert up == 0 || up == facts.step || up == facts.step * 2
+                all += 1.0
+                if up == facts.step * 2 { top += 1.0 }
+                for k in 0..i { assert lines[k].stat != lines[i].stat && !p.slot.rivals(lines[k].stat, lines[i].stat) }
             }
         }
         assert near(best / 8000.0, most_named, 0.015)
         assert near(good / 8000.0, most_fine, 0.02)
+        assert near(top / all, best_lines, 0.015)
+    }
+}
+
+/// The tiers of `n` pieces rolled for this party, each lost again.
+fn Dive.tiers(mut d: Dive, n: u64, fine: bool) -> Vec<Tier> { [d.roll_piece(3.0, fine, .None).tier() for _i in 0..n] }
+
+test "a party finds plain and tuned gear until a machine gives it a rare piece, or it has made eight trips, and nothing plain after" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    let first = d.tiers(200, false)
+    assert first.contains(.Plain) && first.contains(.Tuned) && !first.contains(.Rare) && !first.contains(.Named)
+    assert d.tiers(50, true).all({ t => t == Tier.Rare })
+    let long = evening(reef)
+    long.log.trips = 8
+    d.log.locker.pieces.push(a_piece(1, .Fins, .Rare { first: 1, second: 1 }, [Perk { stat: .Swim, amount: 10 }]))
+    for opened in [d.tiers(200, false), long.tiers(200, false)] { assert !opened.contains(.Plain) && opened.contains(.Tuned) && opened.contains(.Rare) && opened.contains(.Named) }
+}
+
+test "a diver alone finds nothing that needs a buddy" {
+    let reef = Reef.cannery_row()
+    for alone in [true, false] {
+        let d = evening(reef)
+        d.log.trips = 8
+        if alone {
+            d.leave(1)
+            d.holds[1] = 0.0
+        }
+        let shared = false
+        for _i in 0..1500 {
+            let p = d.roll_piece(9.0, true, .None)
+            if p.title is .Named { power: .Siphonophore } || p.lines().any({ k => k.stat is .Aura | .Medic }) { shared = true }
+        }
+        assert shared == !alone
     }
 }
 
 test "a party finds every named piece once before any comes twice" {
-    let rng = Rng.new(4)
-    let owned: [bool; 9] = [false; 9]
+    let d = evening(Reef.cannery_row())
+    d.log.trips = 8
+    let owned: [bool; 13] = [false; 13]
     let found: u64 = 0
     while found < 7 {
-        if roll(mut rng, 9.0, true, owned).title is .Named { power } {
+        if d.roll_piece(9.0, true, .None).title is .Named { power } {
             assert !owned[power.tag()]
             owned[power.tag()] = true
+            d.log.locker.pieces.push(named(found.to_u16() + 1, power))
             found += 1
         }
     }
     let again = false
-    for _i in 0..100 { if roll(mut rng, 9.0, true, owned).title is .Named { .. } { again = true } }
+    for _i in 0..100 { if d.roll_piece(9.0, true, .None).title is .Named { .. } { again = true } }
     assert again
+}
+
+/// The named pieces that chance brings a party in `n` lucky rolls, by power, with none lying about.
+fn Dive.luck_brings(mut d: Dive, n: u64) -> [bool; 13] {
+    d.log.trips = 8
+    for l in mut d.haul { l.lot = .Away }
+    let got: [bool; 13] = [false; 13]
+    for _i in 0..n { if d.roll_piece(9.0, true, .None).title is .Named { power } { got[power.tag()] = true } }
+    got
+}
+
+test "the slough's gear comes first in the slough, and in Cannery Row only once the slough is open" {
+    let closed = evening(Reef.cannery_row())
+    let shut = closed.luck_brings(2000)
+    let open = evening(Reef.cannery_row())
+    open.log = well_read()
+    let row = open.luck_brings(2000)
+    let slough = Dive.new(Zone.ElkhornSlough.reef(), well_read())
+    let there = slough.luck_brings(2000)
+    for p in Power.values() {
+        let chance = p is .HarborSeal | .Innkeeper
+        let rewarded = p is .Octopus | .LeopardShark | .Raft
+        assert shut[p.tag()] == (!chance && !rewarded)
+        assert row[p.tag()] == !rewarded
+        assert there[p.tag()] == chance
+    }
+    // With both in the locker, the slough brings the rest.
+    slough.log.locker.pieces.push(named(1, .HarborSeal))
+    slough.log.locker.pieces.push(named(2, .Innkeeper))
+    let rest = slough.luck_brings(2000)
+    assert rest[Power.Mola.tag()] && !rest[Power.HarborSeal.tag()] && !rest[Power.Innkeeper.tag()]
 }
 
 /// Whether `at` is clear of every boulder, with room beside it for a diver whose key reaches it.
@@ -139,16 +208,16 @@ test "the tide replaces only what was taken, and only once nobody is in the wate
     let reef = Reef.cannery_row()
     let d = evening(reef)
     let first = d.out()
-    assert first.len() == 6
+    assert first.len() == 4
     let taken = d.bag_gear(reef, 0)
     d.climb_out(reef, 0)
     d.go_in(reef, 0)
-    assert d.out().len() == 5
+    assert d.out().len() == 3
     d.climb_out(reef, 0)
     d.climb_out(reef, 1)
     d.go_in(reef, 1)
     let now = d.out()
-    assert now.len() == 6
+    assert now.len() == 4
     for id in first { assert now.any({ n => n == id }) == (id != taken) }
 }
 
@@ -210,21 +279,28 @@ test "a log keeps gear and who wears it, and one damaged piece loses nothing els
     let reef = Reef.cannery_row()
     let d = evening(reef)
     d.dress(0, named(7, .Otter))
-    d.dress(1, a_piece(300, .Fins, .Rare { first: 9, second: 10 }, [Perk { stat: .Swim, amount: 6 }, Perk { stat: .Calm, amount: 11 }]))
-    d.log.locker.pieces.push(a_piece(65535, .Tank, .Tuned, [Perk { stat: .Air, amount: 9 }, Perk { stat: .Depth, amount: 20 }]))
+    d.dress(1, a_piece(300, .Fins, .Rare { first: 9, second: 10 }, [Perk { stat: .Swim, amount: 15 }, Perk { stat: .Calm, amount: 20 }]))
+    d.log.locker.pieces.push(a_piece(65535, .Tank, .Tuned, [Perk { stat: .Air, amount: 20 }, Perk { stat: .Depth, amount: 40 }]))
+    d.log.locker.pieces.push(a_piece(9, .Rig, .Plain, [Perk { stat: .Guard, amount: 25 }]))
     let text = d.log.write()
     let back = Log.read(text) ?? Log.new()
     assert back.write() == text
-    assert back.locker.pieces.len() == 3 && back.locker.wearer(7) == .Some(A) && back.locker.wearer(300) == .Some(B)
-    assert back.locker.pieces[0].build().share(.Air) == -0.1
-    assert back.locker.pieces[1].name() == "Whaler’s Watch" && back.locker.pieces[2].name() == "Midnight Steel 72"
+    assert back.locker.pieces.len() == 4 && back.locker.wearer(7) == .Some(A) && back.locker.wearer(300) == .Some(B)
+    assert back.locker.pieces[0].build().room() == 11
+    assert back.locker.pieces[1].name() == "Whaler’s Watch" && back.locker.pieces[2].name() == "Midnight Steel 72" && back.locker.pieces[3].name() == "Harness"
     for bad in ["swim:six", "swim:101", "swim:4000000000", "swim:-2147483648"] {
-        let hurt = Log.read(text.replace("swim:6", bad)) ?? Log.new()
-        assert hurt.locker.pieces.len() == 2 && hurt.locker.wearer(300).is_none() && hurt.locker.wearer(7) == .Some(A)
+        let hurt = Log.read(text.replace("swim:15", bad)) ?? Log.new()
+        assert hurt.locker.pieces.len() == 3 && hurt.locker.wearer(300).is_none() && hurt.locker.wearer(7) == .Some(A)
+    }
+    for p in Power.values() {
+        let kept = Log.new()
+        kept.locker.pieces.push(named(9, p))
+        let read = Log.read(kept.write()) ?? Log.new()
+        assert read.locker.pieces.len() == 1 && read.locker.pieces[0].title == (Title.Named { power: p })
     }
     // 65836 is 300 once cut to the two bytes an id has.
     let far = Log.read(text.replace(" 300", " 65836")) ?? Log.new()
-    assert far.locker.pieces.len() == 2 && far.locker.wearer(300).is_none()
+    assert far.locker.pieces.len() == 3 && far.locker.wearer(300).is_none()
 }
 
 test "a browser reads the same gear the server sent" {
@@ -240,10 +316,10 @@ test "a browser reads the same gear the server sent" {
     if told is .Some(t) { if t.shelf is .Some(s) {
         assert s.gear.hung.len() == 2 && s.gear.hung[0].by == Holder.You && s.gear.hung[1].by == Holder.Buddy && s.gear.hung[1].piece.id == 600
     } }
-    assert e.divers[0].build.room() == 9 && e.divers[0].build.share(.Air) == -0.1
+    assert e.divers[0].build.room() == 11 && e.divers[0].build.share(.Guard) == 0.3
     assert e.divers[1].build.has(.Mola) && e.divers[1].bask == 3.0
-    assert e.out().len() == 5 && e.bag(1).len() == 1
-    for (i, id) in [(0u64, d.out()[0]), (4, d.out()[4])] { assert e.out()[i] == id }
+    assert e.out().len() == 3 && e.bag(1).len() == 1
+    for (i, id) in [(0u64, d.out()[0]), (2, d.out()[2])] { assert e.out()[i] == id }
 }
 
 test "gear changes the air a diver uses by what it says" {
@@ -254,11 +330,12 @@ test "gear changes the air a diver uses by what it says" {
     d.dress(0, a_piece(1, .Tank, .Tuned, [Perk { stat: .Air, amount: 10 }, Perk { stat: .Depth, amount: 25 }]))
     assert near(d.air_used(0), (0.75 + 0.18) * 0.9, 1.0e-9)
     d.dress(1, named(2, .Siphonophore))
-    assert near(d.air_used(0), (0.75 + 0.18) * 0.78, 1.0e-9)
+    // Their buddy spares them another quarter.
+    assert near(d.air_used(0), (0.75 + 0.18) * 0.9 * 0.75, 1.0e-9)
     d.dress(0, named(3, .ElephantSeal))
-    assert near(d.air_used(0), 0.75 * 0.78, 1.0e-9)
+    assert near(d.air_used(0), 0.75 * 0.8 * 0.75, 1.0e-9)
     d.divers[1].body.at = d.divers[0].body.at.plus(P3 { x: 8.5, y: 0.0, z: 0.0 })
-    assert near(d.air_used(0), 0.75 * 0.9, 1.0e-9)
+    assert near(d.air_used(0), 0.75 * 0.8, 1.0e-9)
 }
 
 test "Siphonophore's Thread evens out both tanks, but not from afar" {
@@ -270,7 +347,7 @@ test "Siphonophore's Thread evens out both tanks, but not from afar" {
         d.divers[1].air = 30.0
         for _i in 0..90 { d.fight(reef, DT) }
         assert near(d.divers[0].air - d.divers[1].air, gap, 1.0)
-        assert near(d.divers[0].air + d.divers[1].air, 114.5, 1.0)
+        assert near(d.divers[0].air + d.divers[1].air, if apart < 8.0 { 115.4 } else { 114.65 }, 0.3)
     }
 }
 
@@ -282,11 +359,11 @@ test "surfacing refills by what the tank's wearer has on" {
         d.divers[0].air = 10.0
         for _i in 0..30 { d.fight(reef, DT) }
         assert near(d.divers[0].air, after, 0.01)
-        assert d.divers[0].pace() < 1.1
+        assert d.divers[0].pace() < 1.21
         d.divers[0].body.at.y = -4.0
-        assert near(d.divers[0].pace(), match power { .Mola => 1.30, .Killdeer => 1.06, _ => 1.0 }, 1.0e-9)
-        for _i in 0..372 { d.fight(reef, DT) }
-        assert d.divers[0].pace() < 1.1
+        assert near(d.divers[0].pace(), match power { .Mola => 1.48, .Killdeer => 1.15, _ => 1.15 }, 1.0e-9)
+        for _i in 0..612 { d.fight(reef, DT) }
+        assert d.divers[0].pace() < 1.21
     }
 }
 
@@ -316,14 +393,14 @@ test "the wearer of Killdeer's Feint is chosen over a nearer buddy, and hits cos
     assert choose_prey(l, d.divers) == .Some(0u64)
     d.divers[0].body.at = l.home.plus(P3 { x: 12.0, y: 1.0, z: 0.0 })
     assert choose_prey(l, d.divers) == .Some(1u64)
-    // 12 air, less 10%, less a third.
+    // 12 air, less 30%, less a third.
     d.wound(mut l, 0, 12.0)
-    assert near(d.divers[0].air, 92.8, 1.0e-9)
+    assert near(d.divers[0].air, 94.4, 1.0e-9)
 }
 
 test "Midshipman's Hum calms faster, halves a wrong note, and its calm stays" {
     let reef = Reef.cannery_row()
-    for (worn, right, wrong) in [(false, 0.03f64, 0.47f64), (true, 0.0336, 0.485)] {
+    for (worn, right, wrong) in [(false, 0.03f64, 0.47f64), (true, 0.036, 0.485)] {
         let d = evening(reef)
         for v in mut d.divers { v.body.at = uv(104.0, -6.0).at_height(-4.0) }
         if worn { d.dress(0, named(2, .Midshipman)) }
@@ -346,24 +423,91 @@ test "a family of finds gives both divers its boon" {
     d.log.finds.push(Find { item: .AbaloneShell, by: [A.clone()], trip: 2 })
     for i in 0u64..2 {
         d.go_in(reef, i)
-        assert near(d.divers[i].pace(), 1.05, 1.0e-9)
+        assert near(d.divers[i].pace(), 1.1, 1.0e-9)
     }
 }
 
-test "a comparison tells the bad side of a piece, on the way in and on the way out" {
-    let plain = a_piece(1, .Tank, .Tuned, [Perk { stat: .Air, amount: 12 }]).build()
+const PAIR: Having = Having { kit: .Some(Kit.Medic), buddy: true }
+
+test "a comparison puts a power first, both ways, and tells what it costs" {
+    let plain = a_piece(1, .Tank, .Tuned, [Perk { stat: .Air, amount: 25 }, Perk { stat: .Depth, amount: 60 }]).build()
     let seal = named(2, .ElephantSeal).build()
-    let bad = [s.words.clone() for s in seal.swings(plain) if !s.good]
-    assert bad.len() == 2 && bad[0] == "2% more air used" && bad[1] == "the surface refills you half as fast"
-    let back = plain.swings(seal)
-    assert back.any({ s => s.good && s.words == "the surface refills you twice as fast" })
-    assert back.any({ s => !s.good && s.words == "100% more extra air used by depth" })
-    // A power that goes is a loss, and one that costs its wearer something says so.
-    for (power, costs) in [(Power.Mola, false), (Power.Killdeer, true), (Power.Siphonophore, true), (Power.Otter, true), (Power.Midshipman, false)] {
-        let b = named(3, power).build()
-        assert b.swings(Build {}).any({ s => !s.good }) == costs
-        assert Build {}.swings(b).any({ s => !s.good })
+    let on = seal.swings(plain, PAIR)
+    assert [s.words.clone() for s in on if s.good] == ["depth costs you no extra air", "15% faster swimming"] && on[0].power
+    assert [s.words.clone() for s in on if !s.good] == ["the surface refills you half as fast", "5% more air used"]
+    let off = plain.swings(seal, PAIR)
+    assert off[0].power && !off[0].good && off.any({ s => s.good && s.words == "the surface refills you twice as fast" })
+    for p in Power.values() {
+        let b = named(3, p).build()
+        assert b.swings(Build {}, PAIR)[0].words == p.facts().gain && b.swings(Build {}, PAIR)[0].good
+        assert Build {}.swings(b, PAIR)[0].words == p.facts().lost && !Build {}.swings(b, PAIR)[0].good
     }
+}
+
+test "a comparison says which changes do nothing with the kit and the company a diver has" {
+    let melon = named(1, .Dolphin).build()
+    let medic = a_piece(2, .Rig, .Tuned, [Perk { stat: .Guard, amount: 25 }, Perk { stat: .Medic, amount: 50 }]).build()
+    for (kit, buddy, pings, revives) in [(Kit.Sonar, false, true, false), (.Harpoon, true, false, true)] {
+        let h = Having { kit: .Some(kit), buddy }
+        assert [s.idle for s in melon.swings(Build {}, h)] == [!pings, !pings, false]
+        assert [s.idle for s in medic.swings(Build {}, h)] == [false, !revives]
+    }
+}
+
+test "a comparison counts only as much of a stat as does anything" {
+    let has = a_piece(1, .Tank, .Tuned, [Perk { stat: .Guard, amount: 45 }]).build()
+    let more = has
+    more.add(Perk { stat: .Guard, amount: 45 })
+    let part = more.swings(has, PAIR)
+    assert [s.words.clone() for s in part] == ["15% less air lost to bites and shocks, as 60% is the most"] && part[0].cut && !part[0].idle
+    let most = more
+    most.add(Perk { stat: .Guard, amount: 25 })
+    let past = most.swings(more, PAIR)
+    assert [s.words.clone() for s in past] == ["25% less air lost to bites and shocks, but 60% is the most"] && past[0].idle
+    let back = more.swings(most, PAIR)
+    assert [s.words.clone() for s in back] == ["25% less air lost to bites and shocks, which added nothing: 60% is the most"] && back[0].idle && !back[0].good
+}
+
+test "a comparison says when another piece has the same power, or spares what a line would" {
+    let seal = named(1, .ElephantSeal).build()
+    let both = seal
+    both.put_on(Piece { second: .Some(Power.ElephantSeal), ..a_piece(2, .Lamp, .Rare { first: 1, second: 2 }, [Perk { stat: .Depth, amount: 40 }]) })
+    let on = both.swings(seal, PAIR)
+    assert [s.words.clone() for s in on] == ["depth costs you no extra air, which another piece gives you already", "40% less extra air used by depth, but depth costs you none anyway"]
+    assert on.all({ s => s.good && s.idle })
+    let off = seal.swings(both, PAIR)
+    assert off[0].words == "depth costs you no extra air, which another piece still gives you" && off.len() == 2 && off.all({ s => !s.good && s.idle })
+}
+
+test "gear logged with smaller lines comes up to today's, keeps all it had, and stays the same when read again" {
+    let text = "abyssal log 1\ntrips 4\ngear 11 tank Twin_45s named:raft air:8 medic:20 depth:33\nrerigged 11\ngear 13 fins Long_Blades rare:Fog:Errand swim:8 air:5 guard:14 calm:18\ngear 14 rig Harness named:otter bag:3 air:-10\n"
+    let l = Log.read(text) ?? Log.new()
+    let is = [[(k.stat, k.amount) for k in p.lines()] for p in l.locker.pieces]
+    assert is[0] == [(Stat.Air, 20), (Stat.Depth, 50), (Stat.Medic, 50)] && l.locker.pieces[0].rerigged()
+    assert is[1] == [(Stat.Swim, 15), (Stat.Air, 15), (Stat.Guard, 25), (Stat.Calm, 30)]
+    assert is[2] == [(Stat.Guard, 35), (Stat.Bag, 5)]
+    let again = Log.read(l.write()) ?? Log.new()
+    assert again.write() == l.write() && again.locker.pieces.len() == 3
+}
+
+test "gear from when guard and calming rolled larger lines is as it was, and so is today's" {
+    let text = "abyssal log 1\ntrips 4\ngear 11 tank Twin_45s rare:Fog:Errand air:20 guard:45 depth:40 swim:10\ngear 12 fins Long_Blades named:leopard_shark swim:20 calm:30\ngear 13 rig Harness named:otter guard:35 bag:5\ngear 14 lamp Dive_Torch tuned light:25 calm:40\ngear 15 rig Harness plain guard:15\ngear 16 rig Harness named:octopus guard:30 luck:60\n"
+    let l = Log.read(text) ?? Log.new()
+    assert l.locker.pieces.len() == 6 && l.write().contains(text[text.find("gear 11") ?? 0..])
+}
+
+test "Otter's Pocket keeps what its wearer has bagged when both divers run out of air" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.dress(0, named(7, .Otter))
+    let kept = d.beside(0, .SeaLemon)
+    d.hold_key(reef, [true, false], 0.6)
+    let lost = d.beside(1, .TurbanSnail)
+    d.hold_key(reef, [false, true], 0.6)
+    assert d.haul[kept].lot == Lot.Bagged { by: 0 } && d.haul[lost].lot == Lot.Bagged { by: 1 }
+    for i in 0u64..2 { d.divers[i].air = 0.0 }
+    d.hold_key(reef, [false, false], WIPE_RESET + 0.5)
+    assert d.haul[kept].lot == Lot.Bagged { by: 0 } && d.haul[lost].lot == Lot.Lying
 }
 
 /// The place in the haul of the gear animal `i` leaves.
@@ -374,8 +518,6 @@ fn Dive.gear_of(d: Dive, i: u64) -> u64 {
 
 test "an animal's own reward comes once, never by chance, and a party that has it gets a finer roll" {
     let reef = Reef.cannery_row()
-    let rng = Rng.new(5)
-    for _i in 0..4000 { assert !(roll(mut rng, 9.0, true, [false; 9]).title is .Named { power: .Octopus }) }
     let d = evening(reef)
     for i in 0u64..3 {
         d.free_reward(i, 0, .Octopus)
@@ -495,4 +637,58 @@ test "Octopus's Reach soothes the sea lion from half as far again" {
         d.dress(0, named(7, .Octopus))
         assert (d.target(0) is .Calm { .. }) == longer
     }
+}
+
+/// A piece whose only gift is this knack.
+fn knacked(id: u16, slot: Slot, when: When, stat: Stat, amount: i32) -> Piece { Piece { knack: .Some(Knack { when, perk: Perk { stat, amount } }), ..a_piece(id, slot, .Rare { first: 1, second: 2 }, [Perk { stat: .Light, amount: 25 }]) } }
+
+test "a knack works in its moment and at no other, and no further than the most that counts" {
+    let reef = Reef.cannery_row()
+    for (when, stroke, deep, air, works) in [(When.Still, Stroke {}, 6.0f64, 90.0f64, true), (.Still, Stroke { x: 1.0 }, 6.0, 90.0, false), (.Deep, Stroke {}, 9.5, 90.0, false), (.Deep, Stroke {}, 10.5, 90.0, true), (.Low, Stroke {}, 6.0, 34.0, false), (.Low, Stroke {}, 6.0, 32.0, true)] {
+        let d = afloat(reef, deep, 30.0)
+        d.dress(0, knacked(7, .Tank, when, .Air, 35))
+        d.divers[0].air = air
+        d.divers[0].stroke = stroke
+        d.fight(reef, DT)
+        assert near(d.divers[0].build.share(.Air), if works { 0.35 } else { 0.0 }, 1.0e-9)
+    }
+    let d = afloat(reef, 6.0, 30.0)
+    d.dress(0, a_piece(6, .Fins, .Tuned, [Perk { stat: .Air, amount: 25 }, Perk { stat: .Swim, amount: 10 }]))
+    d.dress(0, knacked(7, .Tank, .Still, .Air, 35))
+    d.fight(reef, DT)
+    assert near(d.divers[0].build.share(.Air), 0.4, 1.0e-9)
+}
+
+test "a comparison tells what a knack adds in its moment, and when it adds nothing" {
+    let still = knacked(1, .Tank, .Still, .Guard, 45).build()
+    assert still.swings(Build {}, PAIR).any({ s => s.good && !s.idle && s.words == "45% less air lost to bites and shocks while you hold still" })
+    assert Build {}.swings(still, PAIR).any({ s => !s.good && s.words == "45% more air lost to bites and shocks while you hold still" })
+    let guarded = a_piece(2, .Rig, .Tuned, [Perk { stat: .Guard, amount: 60 }, Perk { stat: .Bag, amount: 2 }]).build()
+    let both = guarded
+    both.put_on(knacked(1, .Tank, .Still, .Guard, 45))
+    assert both.swings(guarded, PAIR).any({ s => s.idle && s.words == "45% less air lost to bites and shocks while you hold still, but 60% is the most" })
+    assert guarded.swings(both, PAIR).any({ s => s.idle && !s.good && s.words == "45% less air lost to bites and shocks while you hold still, which added nothing: 60% is the most" })
+}
+
+test "knacks and second powers are kept in the log and reach the browser" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.dress(0, Piece { second: .Some(Power.Mola), knack: .Some(Knack { when: .Laden, perk: Perk { stat: .Swim, amount: 25 } }), ..named(7, .Raft) })
+    d.fight(reef, DT)
+    let back = Log.read(d.log.write()) ?? Log.new()
+    let e = Dive.new(reef, Log.new())
+    let told = e.read(d.write(0, 1, true))
+    for p in [back.locker.find(7) ?? Piece {}, d.shelf(0).gear.hung[0].piece] {
+        assert p.powers() == [Power.Raft, Power.Mola] && p.knack == d.log.locker.pieces[0].knack
+    }
+    assert told is .Some(t) && t.shelf is .Some(s) && s.gear.hung[0].piece.powers() == [Power.Raft, Power.Mola] && s.gear.hung[0].piece.knack == d.log.locker.pieces[0].knack
+    assert e.divers[0].build.has(.Mola) && e.divers[0].build.has(.Raft)
+}
+
+test "a power joined to another piece counts as had, so the animal that gave it gives something else" {
+    let d = evening(Reef.cannery_row())
+    d.log.locker.pieces.push(Piece { second: .Some(Power.Octopus), ..named(7, .Oystercatcher) })
+    d.free_reward(1, 0, .Octopus)
+    let .Gear { piece } = d.haul[d.gear_of(1)].thing else { return }
+    assert !piece.powers().contains(.Octopus) && piece.fine()
 }

@@ -1,0 +1,194 @@
+/// Re-rigging, on the gear page: the list turns to the powers, knacks and lines that can be moved onto the piece you
+/// are keeping, each with the spares that would be broken up for it, and the card to what the piece would then be.
+namespace client
+
+/// The key that turns the gear page to it, and back.
+const RERIG: str = "KeyR"
+
+/// Which line of the list is chosen, and which line of the piece would make way where the diver has to pick.
+@derive(Copy) struct Rig { at: u64 = 0, over: u64 = 1 }
+
+/// What can be moved: line `line` of piece `from`, or its knack or its power where that says so.
+@derive(Copy) struct Move { from: rules.Piece, line: u64 }
+
+fn Move.is_line(m: Move) -> bool { m.line != rules.KNACK && m.line != rules.POWER }
+fn Move.words(m: Move) -> str {
+    if m.line == rules.POWER { m.from.powers()[0].facts().gain_words() } else if m.from.knack is .Some(k) && m.line == rules.KNACK { k.words() } else { m.from.lines()[m.line].words() }
+}
+/// What the piece would be with it.
+fn Move.onto(m: Move, keep: rules.Piece, over: u64) -> Option<rules.Piece> {
+    if m.line == rules.POWER { keep.with_power(m.from) } else if m.line == rules.KNACK { keep.with_knack(m.from) } else { keep.with_line(m.from, m.line, over) }
+}
+/// The other spares that would go with it, and how many more it takes than there are.
+fn Move.others(m: Move, s: rules.Shelf, keep: rules.Piece) -> Vec<rules.Piece> {
+    let ids = rules.cheapest(s.gear.hung, keep, m.from, m.line)
+    [h.piece for h in s.gear.hung if ids.contains(h.piece.id)]
+}
+fn Move.lacks(m: Move, s: rules.Shelf, keep: rules.Piece) -> u64 { rules.extra(m.line) - m.others(s, keep).len() }
+
+/// What it would change for the diver if they wore the piece, against wearing it as it is.
+fn Move.swings(m: Move, s: rules.Shelf, keep: rules.Piece, over: u64, has: rules.Having) -> Vec<rules.Swing> {
+    let .Some(better) = m.onto(keep, over) else { return [] }
+    s.build_with(keep.slot, .Some(better)).swings(s.build_with(keep.slot, .Some(keep)), has)
+}
+
+/// Everything that could be moved onto `keep`: powers off named spares for any slot, then knacks and lines off spares for
+/// its own, in the order the page shows the pieces.
+fn movable(s: rules.Shelf, keep: rules.Hung) -> Vec<Move> {
+    let out: Vec<Move> = []
+    if !s.gear.hung.any({ h => h.piece.fine() }) || keep.by == rules.Holder.Buddy { return out }
+    for slot in rules.Slot.values() { for h in in_order(s.gear, slot) { if h.by == rules.Holder.Nobody && keep.piece.with_power(h.piece).is_some() { out.push(Move { from: h.piece, line: rules.POWER }) } } }
+    for h in in_order(s.gear, keep.piece.slot) { if h.by == rules.Holder.Nobody && keep.piece.with_knack(h.piece).is_some() { out.push(Move { from: h.piece, line: rules.KNACK }) } }
+    for h in in_order(s.gear, keep.piece.slot) {
+        if h.by != rules.Holder.Nobody { continue }
+        for line in 0..h.piece.lines().len() { if keep.piece.with_line(h.piece, line, 1).is_some() { out.push(Move { from: h.piece, line }) } }
+    }
+    out
+}
+
+/// The page's keys meanwhile: W and S go along the lines, A and D along what would make way, and R goes back.
+fn Browse.press_rig(mut b: Browse, s: rules.Shelf, r: Rig, code: str) {
+    let all = in_order(s.gear, b.slot)
+    let moves = if all.len() > 0 { movable(s, all[b.at(all)]) } else { [] }
+    if code == RERIG || moves.len() == 0 {
+        b.rig = .None
+        return
+    }
+    let now = Rig { at: std.num.min(r.at, moves.len() - 1), ..r }
+    let keep = all[b.at(all)].piece
+    if code == "KeyX" && moves[now.at].lacks(s, keep) == 0 { b.parting = .Some(0.0) }
+    if way(code) is .Some((right, down)) {
+        if down > 0.0 && now.at + 1 < moves.len() { now.at += 1 }
+        if down < 0.0 && now.at > 0 { now.at -= 1 }
+        // Its first line always stays.
+        let last = keep.lines().len() - 1
+        if right > 0.0 { now.over = if now.over >= last { 1 } else { now.over + 1 } }
+        if right < 0.0 { now.over = if now.over <= 1 { last } else { now.over - 1 } }
+    }
+    b.rig = .Some(now)
+}
+
+/// Fills the hold on X, `held` seconds long so far, which breaks up the spare once it is full.
+fn Browse.hold_rig(mut b: Browse, s: rules.Shelf, keep: rules.Hung, r: Rig, held: f32) -> Option<rules.Choice> {
+    let moves = movable(s, keep)
+    if moves.len() == 0 { return .None }
+    let m = moves[std.num.min(r.at, moves.len() - 1)]
+    if m.lacks(s, keep.piece) > 0 { return .None }
+    if held < parting_time(m.from.tier()) {
+        b.parting = .Some(held)
+        return .None
+    }
+    b.rig = .None
+    b.id = keep.piece.id
+    .Some(.Rerig { keep: keep.piece.id, spare: m.from.id, line: m.line, over: r.over })
+}
+
+/// Which lines a piece for this slot has no room for together.
+fn room_words(s: rules.Slot) -> str {
+    match s { .Tank => " A tank holds depth or protection, and calming or swimming.", .Fins => " Fins hold calming or protection.", .Lamp | .Rig => "" }
+}
+
+/// The lines to choose from, each with the spare it comes off, dim where it can't be moved or would do nothing now.
+fn Hud.rig_list(mut h: Hud, has: rules.Having, s: rules.Shelf, keep: rules.Hung, moves: [Move], r: Rig, p: Spread) {
+    let y = h.head("MOVE SOMETHING ONTO ${keep.piece.name().upper()}", p.x, p.top + 13.0) - 6.0
+    y = h.wrapped("${if keep.piece.tier() == rules.Tier.Rare { "The spare is broken up for good. A rare piece can take new lines again and again, and one power." } else { "The spare is broken up for good. ${if keep.piece.tier() == rules.Tier.Named { if keep.piece.rerigged() { "This has had its one new line or knack. It takes one more power" } else { "This takes one more power, and one new line or knack" } } else if keep.piece.rerigged() { "This has had its one new line" } else { "This takes one new line" }}, and what it has can always be raised." }}${room_words(keep.piece.slot)}", p.x, y + 14.0, p.wide, 24.0, Set { size: 20.0, ink: SOFT }) + 18.0
+    let high: f32 = 35.0
+    let rows = std.num.max(((p.foot - y) / high).to_u64(), 1)
+    let at = std.num.min(r.at, moves.len() - 1)
+    let first = if at >= rows { at + 1 - rows } else { 0 }
+    for i in first..std.num.min(moves.len(), first + rows) {
+        let m = moves[i]
+        if i == at { h.chosen(p.x, y, p.wide, high) }
+        h.shape(p.x + 9.0, y + 12.0, 11.0, 11.0, Shape.Diamond, tier_ink(m.from.tier()))
+        let dim = m.lacks(s, keep.piece) > 0 || !m.swings(s, keep.piece, r.over, has).any({ w => w.good && !w.idle })
+        let _ = h.fitted(m.words(), p.x + 29.0, y + 24.0, p.wide * 0.60, Set { size: BODY, ink: if dim { SOFT } else if m.is_line() { PAPER } else { tier_ink(m.from.tier()) } })
+        let _ = h.right(m.from.name(), p.x + p.wide - 10.0, y + 24.0, Set { size: 19.0, ink: tier_ink(m.from.tier()) })
+        y += high
+    }
+}
+
+/// The piece as it would be: the line that comes marked with a plus, and the one that goes with a dash.
+fn Hud.rig_words(mut h: Hud, has: rules.Having, s: rules.Shelf, keep: rules.Piece, m: Move, r: Rig, x: f32, top: f32, width: f32, size: f32) -> f32 {
+    let line = 25.0 * size
+    let y = h.fitted_line(keep.name(), x, top, width, Set { size: 30.0 * size, ink: tier_ink(keep.tier()) }) + line * 1.5
+    let .Some(better) = m.onto(keep, r.over) else { return y }
+    y = h.head("IT WOULD HAVE", x, y)
+    for power in better.powers() {
+        let new = !keep.powers().contains(power)
+        if new { h.left("+", x, y, Set { size: BODY * size, ink: GAIN }) }
+        y = h.wrapped(power.facts().power, x + 19.0, y, width - 19.0, line, Set { size: BODY * size, ink: if new { GAIN } else { tier_ink(rules.Tier.Named) } }) + line
+    }
+    let was = keep.lines()
+    let now = better.lines()
+    let gone = Option<rules.Perk>.None
+    for i in 0..now.len() {
+        let same = i < was.len() && was[i] == now[i]
+        if !same { h.left("+", x, y, Set { size: BODY * size, ink: GAIN }) }
+        if !same && i < was.len() { gone = .Some(was[i]) }
+        y = h.fitted_line(now[i].words(), x + 19.0, y, width - 19.0, Set { size: BODY * size, ink: if same { PAPER } else { GAIN } }) + line
+    }
+    if better.knack is .Some(k) {
+        let new = better.knack != keep.knack
+        if new { h.left("+", x, y, Set { size: BODY * size, ink: GAIN }) }
+        y = h.wrapped(k.words(), x + 19.0, y, width - 19.0, line, Set { size: BODY * size, ink: if new { GAIN } else { tier_ink(rules.Tier.Rare) } }) + line
+    }
+    // Said before the spare is broken up: what of it would do nothing, or less than it says.
+    for w in m.swings(s, keep, r.over, has) {
+        if !w.good || !w.idle && !w.cut { continue }
+        y = h.head(if w.idle { "WOULD DO NOTHING NOW" } else { "ONLY PART OF IT COUNTS" }, x, y + 12.0 * size)
+        let why = if w.idle && w.needs != rules.Needs.Nothing { "It works only${needs_words(w.needs).replace(",", "")}" } else { w.words.replace("+", "") }
+        y = h.wrapped(why, x + 19.0, y, width - 19.0, line, Set { size: BODY * size, ink: SOFT }) + line
+    }
+    let lost = if better.second != keep.second { match keep.second { .Some(power) => power.facts().power.clone(), .None => "" } } else if better.knack != keep.knack { match keep.knack { .Some(k) => k.words(), .None => "" } } else { "" }
+    if lost.len() > 0 {
+        y = h.head("IN PLACE OF", x, y + 12.0 * size)
+        h.left("–", x, y, Set { size: BODY * size, ink: ALARM })
+        y = h.wrapped(lost, x + 19.0, y, width - 19.0, line, Set { size: BODY * size, ink: ALARM }) + line
+    }
+    if gone is .Some(perk) {
+        y = h.head("IN PLACE OF", x, y + 12.0 * size)
+        h.left("–", x, y, Set { size: BODY * size, ink: ALARM })
+        y = h.fitted_line(perk.words(), x + 19.0, y, width - 19.0, Set { size: BODY * size, ink: ALARM }) + line
+        if m.is_line() && keep.picks(m.from.lines()[m.line]) && was.len() > 2 { y = h.fitted_line("[A] [D] Give up another line instead", x, y + 2.0, width, Set { size: 20.0 * size, ink: SOFT }) + line }
+    }
+    y = h.head("BROKEN UP FOR GOOD", x, y + 12.0 * size)
+    y = h.fitted_line(m.from.name(), x, y, width, Set { size: BODY * size, ink: tier_ink(m.from.tier()) }) + line
+    if m.is_line() {
+        for i in 0..m.from.lines().len() { if i != m.line { y = h.fitted_line(m.from.lines()[i].words(), x + 19.0, y, width - 19.0, Set { size: 20.0 * size, ink: SOFT }) + line } }
+        if m.from.knack is .Some(k) { y = h.fitted_line(k.words(), x + 19.0, y, width - 19.0, Set { size: 20.0 * size, ink: SOFT }) + line }
+        for power in m.from.powers() { y = h.wrapped(power.facts().power, x + 19.0, y, width - 19.0, line, Set { size: 20.0 * size, ink: SOFT }) + line }
+        return y - line
+    }
+    let others = m.others(s, keep)
+    let lacks = m.lacks(s, keep)
+    if lacks > 0 { return h.wrapped("It also takes ${rules.extra(m.line)} plain or tuned spares, for any slot. You have ${others.len()}.", x, y, width, line, Set { size: BODY * size, ink: ALARM }) }
+    let names = ""
+    for p in others { names.push(if names.len() == 0 { p.name() } else { ", ${p.name()}" }) }
+    y = h.wrapped("and ${others.len()} spares: $names", x, y, width, line * 0.9, Set { size: 19.0 * size, ink: SOFT }) + line
+    y - line
+}
+
+/// Draws the gear page turned to re-rigging. Returns whether it is.
+fn Hud.rig(mut h: Hud, has: rules.Having, s: rules.Shelf, b: Browse, p: Spread) -> bool {
+    let .Some(r) = b.rig else { return false }
+    let all = in_order(s.gear, b.slot)
+    if all.len() == 0 { return false }
+    let keep = all[b.at(all)]
+    let moves = movable(s, keep)
+    if moves.len() == 0 { return false }
+    h.rig_list(has, s, keep, moves, r, p)
+    let m = moves[std.num.min(r.at, moves.len() - 1)]
+    let (x, width) = (p.side + 20.0, p.broad - 40.0)
+    let size = h.fit(p.foot - 56.0, { mut g, size => g.rig_words(has, s, keep.piece, m, r, x, p.top + 34.0, width, size) })
+    let _ = h.rig_words(has, s, keep.piece, m, r, x, p.top + 34.0, width, size)
+    let _ = h.offer("[R] Leave it", p)
+    if m.lacks(s, keep.piece) > 0 { return true }
+    let wide: f32 = 192.0
+    let left = p.side + p.broad - 20.0 - wide
+    if b.parting is .Some(held) {
+        h.fill(left - 10.0, p.foot - 37.0, wide + 10.0, 29.0, ALARM.fade(0.18))
+        h.fill(left - 10.0, p.foot - 37.0, (wide + 10.0) * std.f32.min(held / parting_time(m.from.tier()), 1.0), 29.0, ALARM.fade(0.6))
+    }
+    let _ = h.left(if b.parting.is_some() { "[X] Breaking it up" } else { "Hold [X] to re-rig" }, left, p.foot - 17.0, Set { size: 22.0 })
+    true
+}

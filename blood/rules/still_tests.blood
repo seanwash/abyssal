@@ -1,0 +1,139 @@
+/// What divers can rely on from the gear that rewards keeping still.
+namespace rules
+
+/// Diver 0, alone, at `at` with `power` on, a hand's breadth off the bottom.
+fn on_bottom(reef: Reef, at: Uv, power: Option<Power>) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    let floor = at.at_height(0.0)
+    d.floats(0, P3 { y: floor_limit(reef.ground, floor.x, floor.z, DIVER) + 0.1, ..floor })
+    if power is .Some(p) { d.divers[0].build = named(1, p).build() }
+    d
+}
+
+test "a diver with Innkeeper's Burrow who rests on the bottom is not moved by the ebb, and one who swims or floats is" {
+    let reef = Zone.ElkhornSlough.reef()
+    let at = uv(126.0, 8.0)
+    for (power, lift, keys, stays) in [(Option<Power>.None, 0.0f64, Stroke {}, false), (.Some(Power.Innkeeper), 0.0, Stroke {}, true), (.Some(Power.Innkeeper), 2.0, Stroke {}, false), (.Some(Power.Innkeeper), 0.0, Stroke { x: 0.05 }, false)] {
+        let d = on_bottom(reef, at, power)
+        d.clock = 45.0
+        d.divers[0].body.at.y += lift
+        // The first second is for digging in.
+        d.runs(reef, 1.0, [keys, Stroke {}])
+        let from = d.divers[0].body.at
+        d.runs(reef, 5.0, [keys, Stroke {}])
+        assert (across(d.divers[0].body.at, from) < 0.01) == stays
+        assert d.divers[0].dug_in() == stays
+    }
+}
+
+test "a hammer's blow costs a dug-in diver half as much air again, and neither moves them nor stops their work on a bolt" {
+    let reef = Zone.ElkhornSlough.reef()
+    let costs: [f64; 2] = [0.0, 0.0]
+    for (n, digs) in [(0u64, false), (1, true)] {
+        let d = by_the_hammer(reef, .None, 2.0, 0.5)
+        // The same guard on both, so that only digging in differs.
+        d.divers[0].build = named(1, .Innkeeper).build()
+        d.divers[0].build.powers[Power.Innkeeper.tag()] = digs
+        let works = [Stroke { act: true }, Stroke {}]
+        while d.hammers[0].since < 1.0 || !(d.hammers[0].weight is .Climb { .. }) { d.tick(reef, works) }
+        while d.hammers[0].since > 1.0 { d.tick(reef, works) }
+        d.hammers[0].bolts = [0.0, 0.0, 0.0, 0.0]
+        let (air, bolts) = (d.divers[0].air, d.hammers[0].bolts)
+        let from = d.divers[0].body.at
+        d.runs(reef, 0.3, works)
+        costs[n] = air - d.divers[0].air
+        assert (across(d.divers[0].body.at, from) < 0.01) == digs
+        assert (d.hammers[0].bolts != bolts) == digs
+    }
+    // Breathing is in both.
+    assert costs[0] > 3.0 && near(costs[1] - costs[0], RING_AIR * 0.7 * 0.5, 0.05)
+}
+
+test "no rope of the pump can be cut by hand from the bottom, where a dug-in diver is safe from its pull" {
+    let reef = Zone.ElkhornSlough.reef()
+    for r in 0..MOUTHS * 2 {
+        let there = to_map(rope_at(r).x, rope_at(r).z)
+        let d = on_bottom(reef, there, .Some(Power.Innkeeper))
+        d.pump.breath = .Draws
+        d.pump.live = r / 2
+        d.runs(reef, 1.0)
+        assert d.divers[0].dug_in() && !(d.target(0) is .Rope { .. })
+    }
+}
+
+/// The air diver 0 uses in ten seconds of `keys`, clear of every animal.
+fn Dive.breathes_in_ten(mut d: Dive, reef: Reef, keys: Stroke) -> f64 {
+    for b in mut d.beasts { b.calm = true }
+    d.drone.here = false
+    d.tick(reef, [keys, Stroke {}])
+    d.divers[0].air = 80.0
+    d.runs(reef, 10.0, [keys, Stroke {}])
+    80.0 - d.divers[0].air
+}
+
+test "with Otter's Raft a diver who holds on to kelp or thick eelgrass uses a tenth of the air, and drifts nowhere" {
+    let holds = Stroke { act: true }
+    let slough = Zone.ElkhornSlough.reef()
+    let row = Reef.cannery_row()
+    let k = row.kelp[row.kelp.len() / 2]
+    let by_kelp = to_map(k.x + 0.9, k.z)
+    let by_grass = uv(PITS[0].at.u, PITS[0].at.v - PITS[0].r - 0.7)
+    for (reef, at) in [(row, by_kelp), (slough, by_grass)] {
+        let bare = on_bottom(reef, at, .Some(Power.Raft))
+        bare.clock = 45.0
+        let breathes = bare.breathes_in_ten(reef, Stroke {})
+        let d = on_bottom(reef, at, .Some(Power.Raft))
+        d.clock = 45.0
+        d.divers[0].body.at.y += 0.5
+        let from = d.divers[0].body.at
+        let rests = d.breathes_in_ten(reef, holds)
+        assert d.rafts(0) && !bare.rafts(0)
+        assert breathes > 6.0 && rests < breathes * 0.13
+        assert across(d.divers[0].body.at, from) < 1.2
+        // Swimming lets go, and so does going without the piece.
+        assert d.breathes_in_ten(reef, Stroke { z: 0.1, ..holds }) > rests * 4.0
+        let plain = on_bottom(reef, at, .None)
+        plain.breathes_in_ten(reef, holds)
+        assert !plain.rafts(0)
+    }
+    // Bare mud under the docks has nothing to hold on to.
+    let slough = Zone.ElkhornSlough.reef()
+    let mud = on_bottom(slough, DOCKS, .Some(Power.Raft))
+    mud.breathes_in_ten(slough, holds)
+    assert !mud.rafts(0)
+}
+
+test "a song, a find and a buddy out of air come before kelp to hold on to" {
+    let reef = Reef.cannery_row()
+    let d = by_the_lingcod(reef, 0.0, -3.0, 0.5)
+    let at = d.divers[0].body.at
+    reef.kelp.push(Kelp { x: at.x + 0.9, z: at.z, floor: at.y - 1.0, height: 6.0, phase: 0.0, lean: 0.0 })
+    d.divers[0].build = named(1, .Raft).build()
+    for l in mut d.haul { l.lot = .Away }
+    d.keep_still(reef, 0)
+    assert d.target(0) is .Calm { .. }
+    for b in mut d.beasts { b.calm = true }
+    assert d.target(0) is .Frond
+    d.haul[0].at = at
+    d.haul[0].lot = .Lying
+    assert d.target(0) is .Bag { find: 0 }
+    d.floats(1, at.plus(P3 { x: 0.5, y: 0.0, z: 0.0 }))
+    d.divers[1].down = true
+    assert d.target(0) is .Buddy { who: 1 }
+}
+
+test "a buddy's page is told who is dug in and who holds on to the grass" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = on_bottom(reef, uv(PITS[0].at.u, PITS[0].at.v - PITS[0].r - 0.7), .Some(Power.Raft))
+    let diver = d.divers[0].body.at
+    d.floats(1, diver.plus(P3 { x: 3.0, y: 0.0, z: 3.0 }))
+    d.divers[1].body.at.y = floor_limit(reef.ground, d.divers[1].body.at.x, d.divers[1].body.at.z, DIVER)
+    d.divers[1].build = named(2, .Innkeeper).build()
+    d.runs(reef, 1.0, [Stroke { act: true }, Stroke {}])
+    assert d.rafts(0) && d.divers[1].dug_in()
+    let seen = Dive.new(reef, Log.new())
+    assert seen.read(d.write(1, 0, false)).is_some()
+    assert seen.rafts(0) && !seen.rafts(1)
+    assert seen.divers[1].dug_in() && !seen.divers[0].dug_in()
+    assert seen.divers[0].build.has(.Raft) && seen.divers[1].build.has(.Innkeeper)
+}

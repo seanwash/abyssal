@@ -1,0 +1,142 @@
+/// The lost nets before the ebb pump's mouths, and what becomes of them, and the mites the pump calls.
+/// Both follow the rules in `rules/pump.blood` and `rules/mite.blood`.
+namespace client
+
+const TWINE: u32 = 0x6f8f7a
+const CORK: u32 = 0xd8904c
+
+/// Where the point `across` and `up` a net, each 0 to 1, lies in the pump's frame.
+fn net_point(e: Engine, k: rules.Pump, n: u64, across: f32, up: f32) -> math.Vec3 {
+    let x = mouth_x(n)
+    let far = rules.NET_OUT.to_f32()
+    let high = 0.25 + (rules.LANE_TOP.to_f32() - 0.25) * up
+    let flow = if n == k.live { -k.draught().to_f32() } else { k.blast().to_f32() }
+    let sway = std.f32.sin(e.clock * 1.3 + across * 3.0 + n.to_f32() * 2.0 + up * 1.7) * 0.07 + std.f32.sin(e.clock * 7.0 + across * 9.0 + up * 5.0) * 0.05 * flow.abs()
+    match k.nets[n] {
+        .Hung => {
+            let half = rules.ROPE_ASIDE.to_f32()
+            // Between two ropes it bellies. From one, it trails.
+            let left = k.ropes[n * 2] >= 1.0
+            let right = k.ropes[n * 2 + 1] >= 1.0
+            let free = if left { 1.0 - across } else if right { across } else { 0.0 }
+            let belly = std.f32.sin(across * 3.1415927) * (0.4 + 0.6 * std.f32.sin(up * 3.1415927)) * 1.15
+            let toward = if left { half } else { -half }
+            let wide = (across * 2.0 - 1.0) * half
+            v3(x + wide + (toward - wide) * free * 0.55, high - free * free * 0.9 * up, far + flow * (belly + free * 2.0) + sway * (1.0 + free * 3.0))
+        }
+        .Loose { out, up: risen } => {
+            // It crumples as it goes.
+            let tight = std.f32.clamp((far - out.to_f32()) / 4.0, 0.0, 0.62)
+            let trail = (up - 0.5) * 0.6
+            v3(x + (across * 2.0 - 1.0) * 2.1 * (1.0 - tight), risen.to_f32() + (up - 0.5) * 2.6 * (1.0 - tight), out.to_f32() + std.f32.sin(across * 9.0 + up * 7.0 + e.clock * 3.0) * 0.35 + trail)
+        }
+        .Gone => {
+            // Wound round the blades it is choking.
+            let (s, c) = std.f32.sin_cos(across * 6.2831853 + up * 2.0 + e.spin[n])
+            let r = 0.35 + 1.0 * up + 0.12 * std.f32.sin(across * 17.0)
+            v3(x + s * r, MID + c * r, 0.36 + 0.14 * std.f32.sin(across * 23.0 + up * 11.0))
+        }
+    }
+}
+
+/// Net `n` with its corks and its two ropes. `held` is the part your key reaches.
+fn Mesh.pump_net(mut m: Mesh, e: Engine, k: rules.Pump, n: u64, held: rules.Target, cam: Camera) {
+    let f = pump_frame()
+    let wound = k.nets[n] is .Gone && k.breath == rules.Breath.Chokes && n == k.live
+    if !(k.nets[n] is .Gone) || wound {
+        // The one to cut now stands out from the others.
+        let due = n == k.live && (k.breath == rules.Breath.Draws || k.breath == rules.Breath.Fills)
+        let twine = Skin { color: rgb(TWINE), glow: rgb(if due { 0xa8e0c0 } else { TWINE }).scale(if due { 0.22 } else { 0.06 }) }
+        for i in 0..=10 {
+            let line: Vec<math.Vec3> = []
+            for j in 0..=8 { line.push(f.out(net_point(e, k, n, i.to_f32() / 10.0, j.to_f32() / 8.0))) }
+            m.strand(line, 0.012, cam, twine)
+        }
+        for j in 0..=7 {
+            let line: Vec<math.Vec3> = []
+            for i in 0..=12 { line.push(f.out(net_point(e, k, n, i.to_f32() / 12.0, j.to_f32() / 7.0))) }
+            m.strand(line, if j == 7 { 0.022 } else { 0.012 }, cam, twine)
+        }
+        if !wound { for i in 0..8 { m.stud(f.out(net_point(e, k, n, (i.to_f32() + 0.5) / 8.0, 1.0)), f.side.scale(0.14), 0.085, Skin { color: rgb(CORK), glow: rgb(CORK).scale(0.16) }) } }
+    }
+    for side in 0u64..2 {
+        let r = n * 2 + side
+        let hung = k.nets[n] is .Hung
+        let cut = k.ropes[r] >= 1.0 || !hung
+        let at = f.out(v3(mouth_x(n) + (if side == 0 { -1.0f32 } else { 1.0 }) * rules.ROPE_ASIDE.to_f32(), 0.0, rules.NET_OUT.to_f32()))
+        let reached = held is .Rope { rope, .. } && rope == r
+        let worn = k.ropes[r].to_f32()
+        let glow = rgb(0xffd080).scale(if reached { 0.55 + 0.25 * std.f32.sin(e.clock * 6.0) } else { 0.05 })
+        let rope = Skin { color: rgb(0xc8b483), glow }
+        let sway = f.ahead.scale(std.f32.sin(e.clock * 1.1 + r.to_f32()) * 0.10)
+        let deck = at.add(v3(0.0, 8.6, 0.0))
+        let mark = at.add(v3(0.0, rules.ROPE_HIGH.to_f32(), 0.0))
+        if cut {
+            m.strand([deck, deck.lerp(mark, 0.6).add(sway), mark.add(v3(0.0, 1.1, 0.0)).add(sway.scale(3.0))], 0.030, cam, rope)
+            m.strand([at, at.add(v3(0.0, 0.35, 0.0)).add(sway), at.add(f.side.scale(0.35)).add(v3(0.0, 0.10, 0.0))], 0.030, cam, rope)
+        } else {
+            let shiver = f.side.scale(std.f32.sin(e.clock * 47.0) * 0.03 * worn)
+            m.strand([deck, mark.add(v3(0.0, 0.35, 0.0)), mark.add(shiver), mark.sub(v3(0.0, 0.35, 0.0)), at], 0.032, cam, rope)
+            // A red whipping where it can be cut, which thins as it frays, and strands that stand off it.
+            let thin = 0.085 * (1.0 - 0.65 * worn)
+            m.tube([rib(mark.add(v3(0.0, 0.26, 0.0)), 0.04, 0.04), rib(mark.add(v3(0.0, 0.18, 0.0)), 0.085, 0.085), rib(mark, thin, thin), rib(mark.sub(v3(0.0, 0.18, 0.0)), 0.085, 0.085), rib(mark.sub(v3(0.0, 0.26, 0.0)), 0.04, 0.04)], f.ahead, Skin { color: rgb(0xc84a2c), glow: rgb(0xc84a2c).scale(0.18).add(glow) })
+            for i in 0..(worn * 9.0).to_u64() {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 2.4)
+                m.strand([mark, mark.add(f.side.scale(s * 0.2)).add(v3(0.0, c * 0.2, 0.0))], 0.010, cam, rope)
+            }
+        }
+        m.lump(Frame { at, ..f }, v3(0.0, 0.10, 0.0), v3(0.20, 0.13, 0.20), mill_scale())
+    }
+}
+
+/// How a mite is drawn: how far its blades have turned, how freshly it was hit, and seconds since its shock.
+@derive(Copy) struct Buzz { spin: f32 = 0.0, hit: f32 = 0.0, since: f32 = 9.0, winds: bool = false }
+
+fn Buzz.step(mut b: Buzz, k: rules.Mite, dt: f32) {
+    b.spin += dt * (if k.doing is .Dead { .. } { 0.0f32 } else if k.doing is .Cools { .. } { 6.0 } else { 24.0 })
+    b.hit *= std.f32.exp(-8.0 * dt)
+    b.since += dt
+}
+
+/// A mite's pot, and the iron band round it, which only a hit or its shock lights.
+fn mite_parts() -> Mesh {
+    let m = Mesh.new()
+    m.turned(ORIGIN, [(-0.24, 0.0), (-0.24, 0.10), (-0.18, 0.19), (-0.02, 0.25), (0.10, 0.23), (0.18, 0.14), (0.20, 0.0)], 20, Skin { glow: v3(0.03, 0.02, 0.01), ..cast_bronze() }.of_part(0))
+    m.turned(ORIGIN, [(-0.05, 0.25), (-0.05, 0.285), (0.02, 0.285), (0.02, 0.25)], 20, Skin { glow: math.Vec3.ZERO, ..mill_scale() }.of_part(1))
+    m
+}
+
+/// A mite: a bronze pot no bigger than a diver's chest, under one rotor, with a red lens and three hooked legs.
+/// Two rings show how far its shock reaches, and when. Returns its first cell.
+fn Mesh.mite(mut m: Mesh, b: Buzz, k: rules.Mite, body: rules.Body, clock: f32, reached: bool) -> f32 {
+    let dead: f32 = match k.doing { .Dead { ago } => std.f32.min(ago.to_f32() * 2.0, 1.0), _ => 0.0 }
+    let live = 1.0 - dead
+    let limp: f32 = if k.doing is .Cools { .. } { 0.5 } else { 0.0 }
+    let wound = k.winding().to_f32()
+    let at = to_v3(body.at).add(v3(std.f32.sin(clock * 63.0) * (b.hit + wound) * 0.05, std.f32.sin(clock * 2.9 + body.at.x.to_f32()) * 0.05 * live, 0.0))
+    let f = Frame.new(at, body.yaw.to_f32(), 0.15 + limp * 0.5, std.f32.sin(clock * 2.1) * 0.08 + dead * 1.3 + limp * 0.3)
+    let flash = v3(1.6, 1.3, 0.8).scale(b.hit).add(VOLTS.scale(wound * wound * 0.35))
+    let iron = Skin { glow: flash.scale(0.5), ..mill_scale() }
+    let first = m.rings.machine([Part { f, glow: flash }, Part { f, glow: iron.glow }])
+    let hub = f.out(v3(0.0, 0.27, 0.0))
+    m.bar(f.out(v3(0.0, 0.18, 0.0)), hub, 0.03, iron)
+    for i in 0..3 {
+        let (s, c) = std.f32.sin_cos(b.spin + i.to_f32() * 2.0943951)
+        m.tube([rib(hub, 0.025, 0.012), rib(hub.add(f.turn(v3(s * 0.17, 0.0, c * 0.17))), 0.055, 0.010), rib(hub.add(f.turn(v3(s * 0.32, 0.0, c * 0.32))), 0.030, 0.006)], f.up, iron)
+        let (ls, lc) = std.f32.sin_cos(i.to_f32() * 2.0943951 + 0.5)
+        m.tube([rib(f.out(v3(ls * 0.16, -0.16, lc * 0.16)), 0.024, 0.024), rib(f.out(v3(ls * 0.33, -0.26, lc * 0.33)), 0.020, 0.020), rib(f.out(v3(ls * 0.24, -0.42, lc * 0.24)), 0.006, 0.006)], f.up, iron)
+    }
+    let stare: f32 = if k.doing is .Hunts || wound > 0.0 { 2.0 } else { 0.5 }
+    m.lump(f, v3(0.0, 0.0, 0.25), v3(0.095, 0.095, 0.05), Skin { color: rgb(0xff4a28).lerp(rgb(0x1c0806), dead), glow: v3(2.4, 0.35, 0.16).scale(stare * live) })
+    if reached && live > 0.5 { m.hoop(at.sub(v3(0.0, 0.05, 0.0)), 0.46, 0.012, Skin { color: rgb(0xffe0a0), glow: v3(1.3, 0.85, 0.28).scale(0.6) }) }
+    let reach = rules.MITE_REACH.to_f32()
+    if wound > 0.0 {
+        m.hoop(at, reach, 0.020, Skin { color: rgb(0x9fe8ff), glow: VOLTS.scale(0.5 + wound * 0.8) })
+        m.hoop(at, std.f32.max(reach * wound, 0.05), 0.014 + 0.026 * wound, Skin { color: rgb(0xd8f6ff), glow: VOLTS.scale(0.6 + wound * 1.6) })
+    }
+    if b.since < SHOCK_TIME {
+        let fade = 1.0 - b.since / SHOCK_TIME
+        m.hoop(at, reach * (1.0 - fade * fade * fade * 0.12), 0.05 * fade + 0.01, Skin { color: rgb(0xe8fbff), glow: VOLTS.scale(2.4 * fade) })
+    }
+    first
+}

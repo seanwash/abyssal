@@ -1,0 +1,137 @@
+/// The slough's second half, from Seal Bend out to sea: the Highway 1 Bridge, the Old Salinas Arm that
+/// drains the fields to the south, the docks, and the channel on to the jetty. Its place, channel and tide
+/// are the first half's, in slough.blood and tide.blood. This says how the floor lies and what stands on it.
+namespace rules
+
+/// Where the bridge's hammer stands, in a level patch among the pilings.
+pub const BRIDGE_HAMMER: Uv = Uv { u: -112.0, v: 69.0 }
+const BRIDGE_BED: f64 = -6.4
+/// The bridge crosses from south to north on two rows of pilings, a deck over each row.
+pub const BRIDGE_U: f64 = -112.0
+/// Rows of piers across the slough, a pair under each deck.
+pub const BENTS: [f64; 4] = [-104.2, -106.6, -117.4, -119.8]
+pub const PILE_V: [f64; 5] = [53.6, 66.0, 71.6, 77.2, 48.0]
+pub const PILE_R: f64 = 0.42
+
+/// The middle of the Old Salinas Arm, from the culverts at its head to where it meets the channel.
+pub const SALINAS: [Uv; 6] = [
+    Uv { u: -136.0, v: -4.0 }, Uv { u: -134.0, v: 8.0 }, Uv { u: -138.0, v: 21.0 }, Uv { u: -133.5, v: 34.0 },
+    Uv { u: -138.0, v: 46.0 }, Uv { u: -136.0, v: 57.0 },
+]
+const SALINAS_HALF: f64 = 2.6
+const SALINAS_BANKS: f64 = 6.6
+const SALINAS_BED: f64 = -4.3
+/// The share of the channel's current that runs in the arm.
+const SALINAS_RUNS: f64 = 0.45
+/// The pool half way up it where the whale lies.
+pub const WHALE: Uv = Uv { u: -137.0, v: 22.0 }
+
+/// The docks: a wide, silted basin with two rows of hulls sunk across it. The channel winds through a gap in each.
+pub const DOCKS: Uv = Uv { u: -181.0, v: 62.0 }
+const DOCKS_WIDE: Uv = Uv { u: 30.0, v: 18.0 }
+const DOCKS_BED: f64 = -5.4
+/// A row of hulls: where it lies, the middle of its gap, and half how wide that is.
+@derive(Copy) pub struct Hulls { pub u: f64, pub gap: f64, pub half: f64 }
+pub const HULLS: [Hulls; 2] = [Hulls { u: -176.0, gap: 71.5, half: 3.0 }, Hulls { u: -199.0, gap: 51.0, half: 3.0 }]
+const HULL_THICK: f64 = 1.5
+
+/// Where the channel ends, in the middle of the south side of the basin under the jetty. North of it is the pump's.
+pub const JETTY_MOUTH: Uv = Uv { u: -246.0, v: 29.0 }
+
+/// The share of `p` inside an ellipse `wide` each way round `mid`: 1 well inside it, 0 outside.
+fn within(p: Uv, mid: Uv, wide: Uv) -> f64 { smooth(1.12, 0.84, hyp2((p.u - mid.u) / wide.u, (p.v - mid.v) / wide.v)) }
+
+/// How far the marsh gives way at `p` to the open water of the bridge and the docks, 0 to 1.
+fn seaward_room(p: Uv) -> f64 {
+    let bridge = within(p, uv(-112.0, 63.0), uv(17.0, 18.0))
+    std.f64.max(bridge, within(p, DOCKS, DOCKS_WIDE))
+}
+
+/// How much of a row of hulls stands at `p`, 0 to 1.
+fn Hulls.at(w: Hulls, p: Uv) -> f64 { smooth(HULL_THICK + 1.0, HULL_THICK, (p.u - w.u).abs()) * smooth(w.half, w.half + 0.8, (p.v - w.gap).abs()) }
+
+/// How high the floor lies at `p` once the second half has been laid over `bed`.
+fn seaward_bed(p: Uv, bed: f64) -> f64 {
+    if p.u > -92.0 { return bed }
+    let h = bed
+    let to = hyp2(p.u - BRIDGE_HAMMER.u, p.v - BRIDGE_HAMMER.v)
+    h += (BRIDGE_BED - h) * smooth(10.0, 7.0, to)
+    // The basin has silted up: only the channel keeps some of its depth.
+    let docks = within(p, DOCKS, DOCKS_WIDE)
+    h += (DOCKS_BED - h) * docks * smooth(3.0, 7.0, path_distance(p, CHANNEL))
+    for w in HULLS { h += (0.9 - h) * w.at(p) }
+    let off = path_distance(p, SALINAS)
+    let pool = hyp2(p.u - WHALE.u, p.v - WHALE.v) - 4.0
+    let arm = SALINAS_BED + (1.4 - SALINAS_BED) * smooth(SALINAS_HALF, SALINAS_BANKS, std.f64.min(off, pool))
+    std.f64.min(h, arm)
+}
+
+/// The bridge's pilings.
+pub fn bridge_piles() -> Vec<Uv> {
+    let out: Vec<Uv> = []
+    for u in BENTS { for v in PILE_V { out.push(uv(u, v)) } }
+    out
+}
+
+/// The docks' mooring posts. An old line still runs from each to the next, through both gaps.
+pub const MOORINGS: [Uv; 10] = [
+    Uv { u: -155.5, v: 63.0 }, Uv { u: -163.6, v: 68.2 }, Uv { u: -172.8, v: 73.2 }, Uv { u: -179.4, v: 73.2 }, Uv { u: -187.4, v: 71.0 },
+    Uv { u: -193.4, v: 62.6 }, Uv { u: -195.8, v: 52.7 }, Uv { u: -202.2, v: 52.7 }, Uv { u: -210.5, v: 53.0 }, Uv { u: -217.4, v: 43.6 },
+]
+/// Posts that hold up nothing now.
+pub const OLD_POSTS: [Uv; 11] = [
+    Uv { u: -160.0, v: 55.0 }, Uv { u: -166.0, v: 57.5 }, Uv { u: -169.0, v: 63.6 }, Uv { u: -183.0, v: 64.0 }, Uv { u: -186.0, v: 58.0 }, Uv { u: -181.5, v: 52.0 },
+    Uv { u: -189.0, v: 49.5 }, Uv { u: -192.6, v: 73.5 }, Uv { u: -204.6, v: 60.0 }, Uv { u: -207.0, v: 68.0 }, Uv { u: -164.0, v: 74.5 },
+]
+
+/// Stands the pilings in the reef.
+fn raise_piles(g: Ground, mut out: Vec<Boulder>) {
+    let all = bridge_piles()
+    for p in MOORINGS { all.push(p) }
+    for p in OLD_POSTS { all.push(p) }
+    for p in all {
+        let at = p.at_height(0.0)
+        let floor = g.height_at(at.x, at.z)
+        if floor > -1.0 { continue }
+        at.y = floor * 0.5
+        out.push(stand_in(at, PILE_R / 0.92, -at.y * 1.15 / (PILE_R / 0.92)))
+    }
+}
+
+/// The drone's round of the bridge. One side of it passes the hammer close enough to be shaken by a blow.
+fn bridge_patrol() -> Vec<(Uv, f64)> { [(uv(-121.5, 62.0), -4.4), (uv(-120.5, 73.6), -4.6), (uv(-103.5, 73.6), -4.6), (uv(-102.5, 62.0), -4.4)] }
+
+/// How far inland of a row of hulls the ebb begins to draw toward its gap, and how hard.
+const SQUEEZES_FROM: f64 = 11.0
+const SQUEEZES: f64 = 1.6
+
+/// Turns `way`, the ebb's at `p`, toward the gap in the hulls ahead, the only way through for the water too.
+/// So a diver who lets go is carried through, wherever in the docks they are.
+fn through_gaps(p: Uv, way: Uv) -> Uv {
+    for w in HULLS {
+        let to = p.u - w.u
+        if to < -HULL_THICK || to > SQUEEZES_FROM { continue }
+        let off = w.gap - p.v
+        let near = smooth(SQUEEZES_FROM, HULL_THICK + 1.5, to)
+        // Up against the hulls it runs along them.
+        let along = smooth(w.half * 0.4, w.half + 0.6, off.abs()) * near
+        return uv(way.u * (1.0 - along), way.v * (1.0 - near) + std.f64.clamp(off * 0.5, -1.0, 1.0) * SQUEEZES * near)
+    }
+    way
+}
+
+/// Which way the ebb runs at `p` in the arm, which empties into the channel, and its share, if `p` is in it.
+fn arm_ebb(p: Uv) -> Option<(Uv, f64)> {
+    let best = Option<(Uv, f64)>.None
+    let near = SALINAS_BANKS
+    if p.v > 50.0 { return best }
+    for i in 1..SALINAS.len() {
+        let (a, b) = (SALINAS[i - 1], SALINAS[i])
+        let d = segment_distance(p, a, b)
+        if d >= near { continue }
+        near = d
+        let long = hyp2(b.u - a.u, b.v - a.v)
+        best = .Some((uv((b.u - a.u) / long, (b.v - a.v) / long), SALINAS_RUNS * smooth(SALINAS_BANKS, SALINAS_HALF, d)))
+    }
+    best
+}

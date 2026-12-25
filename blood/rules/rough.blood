@@ -1,0 +1,237 @@
+/// Rough evenings in Cannery Row. At the station a party that knows the usual evening can choose one with a
+/// condition or two and a prize. A condition changes a rule and nothing else: no animal has more to it, and no
+/// song has more notes.
+///
+/// - Night: a lamp sinks to an ember while its diver holds still, so that what lives glows. Swimming makes it
+///   flare, and a flared lamp dazzles animals: none hears a note from that diver until it has sunk. So a diver
+///   dodges and then holds still to sing, and cannot do both at once.
+/// - Restless: every animal changes one note of its song, and another each time it has been sung through. The
+///   plate leaves that note out, and the animal sings it.
+///
+/// Calming every animal a new evening waits for frees the prize, a rare or named piece for the slot its card
+/// shows. Nothing else in the game waits for a rough evening, and a party can call one off at the station.
+namespace rules
+
+/// What an evening is like. A calm one has no condition.
+@derive(Copy, Eq) pub struct Sky { pub night: bool = false, pub restless: bool = false }
+
+pub fn Sky.rough(s: Sky) -> bool { s.night || s.restless }
+fn Sky.bits(s: Sky) -> u8 { (if s.night { 1u8 } else { 0 }) + (if s.restless { 2u8 } else { 0 }) }
+fn sky_of(bits: u8) -> Sky { Sky { night: bits & 1 != 0, restless: bits & 2 != 0 } }
+
+/// A rough evening the party can choose. `named` is the chance in a hundred that its prize is a named piece, 0
+/// once the party has every one that chance brings for that slot.
+@derive(Copy, Eq) pub struct Offer { pub sky: Sky, pub slot: Slot, pub named: u64 }
+
+/// The slots the prizes go round, one on for each prize the party has logged, so none stays away for long.
+const ROUND: [Slot; 4] = [Slot.Lamp, Slot.Rig, Slot.Tank, Slot.Fins]
+/// The chance of a named prize with one condition and with two, before luck, and the most luck can make it.
+const ONE_NAMED: f64 = 0.20
+const TWO_NAMED: f64 = 0.35
+const LUCKIEST: f64 = 0.60
+
+/// The luck a rare prize's lines are rolled with, besides the divers' own.
+const PRIZED: f64 = 1.0
+
+/// Whether the party knows the usual evening well enough to be offered another: it has worked out page one, and
+/// has brought something back from the zone that opened.
+pub fn Log.seasoned(l: Log) -> bool { l.board.worked_out(.One) && l.finds.any({ f => f.item.zone() == Zone.ElkhornSlough }) }
+
+/// The named pieces a prize for `slot` could be: those chance brings that the party does not have.
+fn Dive.prize_pool(d: Dive, slot: Slot) -> Vec<Power> {
+    let had = d.all_gear()
+    [p for p in Power.values() if !p.given() && p.facts().slot == slot && (d.paired() || p.needs() != Needs.Buddy) && !had.any({ g => g.powers().contains(p) })]
+}
+
+fn Dive.named_chance(d: Dive, sky: Sky, slot: Slot) -> f64 {
+    if d.prize_pool(slot).len() == 0 { return 0.0 }
+    std.f64.min(LUCKIEST, (if sky.night && sky.restless { TWO_NAMED } else { ONE_NAMED }) * (1.0 + std.f64.max(0.0, d.luck())))
+}
+
+/// The rough evenings on offer here. Both conditions at once wait until the party has logged a prize.
+fn Dive.offers(d: Dive) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    if d.place.zone != Zone.CanneryRow || !d.log.seasoned() { return out }
+    let n = d.log.prizes.to_u64()
+    for (i, sky) in [(0u64, Sky { night: true }), (1, Sky { restless: true }), (2, Sky { night: true, restless: true })] {
+        if i == 2 && n == 0 { continue }
+        let slot = ROUND[(n + i) % 4]
+        out.push(Offer { sky, slot, named: std.f64.round(d.named_chance(sky, slot) * 100.0).to_u64() })
+    }
+    out
+}
+
+/// Seconds after a diver stops swimming that their lamp still dazzles.
+const DAZZLES: f64 = 0.5
+
+/// Whether diver `i`'s lamp is flaring. One in an octopus's arms or with a hand on something is not swimming.
+pub fn Dive.flares(d: Dive, i: u64) -> bool {
+    let s = d.divers[i].stroke
+    d.tonight.night && d.divers[i].swimming() && !d.in_arms(i) && hyp3(s.x, s.y, s.z) > 0.1
+}
+/// How long diver `i`'s lamp goes on dazzling, `dt` after it would have for `left`. The browser works it out for
+/// itself, ahead of the server.
+pub fn Dive.glare(d: Dive, i: u64, left: f64, dt: f64) -> f64 { if d.flares(i) { DAZZLES } else { std.f64.max(0.0, left - dt) } }
+
+/// Whether animals are too dazzled by diver `i`'s lamp to hear them. A note may still be on its way as it sinks.
+fn Dive.dazzling(d: Dive, i: u64) -> bool { d.tonight.night && d.glares[i] > LATE }
+
+/// Whether the evening's prize still lies in the water, or is in a bag.
+pub fn Dive.prize_waits(d: Dive) -> bool { d.tonight.rough() && d.won && d.haul.any({ l => l.from == .Some(d.prize_mark()) && l.lot != Lot.Away }) }
+
+/// Whether the evening may give way to a rough one, once everyone is out of the water: while nothing has come of
+/// it yet, or when every animal is calm.
+pub fn Dive.gives_way(d: Dive) -> bool { (!d.begun || d.all_calm()) && !d.prize_waits() }
+
+/// Diver `who` asks for an evening with this sky, or takes that back if they had asked for it. Asking for a
+/// calm one calls off the rough one that is on.
+fn Dive.ask_for(mut d: Dive, who: u64, sky: Sky) -> Option<Refusal> {
+    if d.asks[who] == .Some(sky) {
+        d.asking(who, .None)
+        return .None
+    }
+    if sky.rough() {
+        if !d.offers().any({ o => o.sky == sky }) { return .None }
+        if !d.gives_way() { return .Some(if d.prize_waits() { .PrizeWaits } else { .StillSick }) }
+    } else if !d.tonight.rough() { return .None }
+    d.asking(who, .Some(sky))
+    .None
+}
+
+fn Dive.asking(mut d: Dive, who: u64, sky: Option<Sky>) {
+    if d.asks[who] == sky { return }
+    d.asks[who] = sky
+    d.log.version += 1
+}
+
+/// The evening everyone here has asked for, once all are out of the water. A diver who lost the line has no say.
+fn Dive.agreed(d: Dive) -> Option<Sky> {
+    let to = Option<Sky>.None
+    for i in 0u64..2 {
+        if !d.stays(i) { continue }
+        if !d.divers[i].aboard { return .None }
+        if !d.has_say(i) { continue }
+        if d.asks[i].is_none() || to.is_some() && to != d.asks[i] { return .None }
+        to = d.asks[i]
+    }
+    to
+}
+
+/// Begins the evening everyone here has asked for, if there is one.
+fn Dive.take_up(mut d: Dive, reef: Reef) {
+    let .Some(sky) = d.agreed() else { return }
+    for i in 0u64..2 { d.asking(i, .None) }
+    if !sky.rough() {
+        d.call_off()
+        return
+    }
+    if !d.gives_way() { return }
+    for o in d.offers() { if o.sky == sky { d.begin(reef, sky, o.slot) } }
+}
+
+/// The rough evening goes on as a calm one. The animals stay as they are, and the prize is gone.
+fn Dive.call_off(mut d: Dive) {
+    d.tonight = Sky {}
+    for b in mut d.beasts { b.turned = .None }
+    d.log.version += 1
+    d.events.push(Event.CalledOff)
+}
+
+/// Has every animal that still needs its song change a note of it, if they are restless tonight.
+fn Dive.unsettle(mut d: Dive) {
+    for i in 0..d.beasts.len() {
+        d.beasts[i].was = .None
+        d.beasts[i].turned = if d.tonight.restless && !d.beasts[i].calm { .Some(d.turns_to(d.beasts[i])) } else { .None }
+    }
+}
+
+/// The note animal `b` changes next: never the first, by which divers know it, nor the one it has just changed.
+fn Dive.turns_to(mut d: Dive, b: Beast) -> u64 {
+    let n = b.notes().len()
+    let next = 1 + d.chance.below(n - 1)
+    if b.turned == .Some(next) { 1 + next % (n - 1) } else { next }
+}
+
+/// The note that is not as divers know it, which the plate leaves for them to hear.
+pub fn Beast.changed(b: Beast) -> Option<u64> { if b.mind is .Octopus(o) && o.verse == 2 { .None } else { b.turned } }
+
+/// The note that is changed in the song as it is heard now, for the animal to show.
+pub fn Beast.stands_out(b: Beast) -> Option<u64> { if b.was.is_some() && b.song.listening > LISTENS { b.was } else { b.changed() } }
+
+/// Which place in the haul is the prize's: one past the pump's.
+fn Dive.prize_mark(d: Dive) -> u64 { d.pump_mark() + 1 }
+
+/// How far round its animal the prize lies from what else came loose there, and how much farther off.
+const ASIDE: f64 = 1.0
+
+/// Frees the evening's prize by animal `i`, the last to be calmed, on the side diver `by` is on.
+fn Dive.free_prize(mut d: Dive, i: u64, by: u64) {
+    if !d.tonight.rough() || d.won || !d.all_calm() { return }
+    d.won = true
+    let mark = d.prize_mark()
+    for k in 0..d.haul.len() {
+        let l = d.haul[k]
+        if l.from != .Some(mark) { continue }
+        let from = d.beasts[i].body.at
+        let to = d.divers[by].body.at.less(from)
+        let turn = std.f64.atan2(to.x, to.z) + ASIDE
+        let off = (if d.beasts[i].nature().ashore { ROCK_EDGE } else { FREED }) + 0.4
+        let at = P3 { x: from.x + std.f64.sin(turn) * off, y: from.y, z: from.z + std.f64.cos(turn) * off }
+        let piece = d.roll_prize(d.tonight, d.prize, by)
+        d.haul[k] = Loot { thing: .Gear { piece }, lot: .Lying, at, home: at, fall: -0.2, fresh: SEEN, held_off: .Some(by), ..l }
+        d.events.push(Event.Left { find: k })
+        d.events.push(Event.Won { find: k })
+    }
+}
+
+/// A prize for diver `i`, who chose a harder evening for it, so none of it is wasted on them if that can be helped.
+/// What they wear in its slot now doesn't count, as the prize would replace it.
+fn Dive.roll_prize(mut d: Dive, sky: Sky, slot: Slot, i: u64) -> Piece {
+    let suits = Suits { rest: d.build_of(i, .Some(slot)), has: d.having(i) }
+    let named = d.chance.next() < d.named_chance(sky, slot)
+    let all = d.prize_pool(slot)
+    let useful = [p for p in all if suits.uses(p)]
+    let pool = if useful.len() > 0 { useful } else { all }
+    let piece = if named { pool[d.chance.below(pool.len())].piece(d.chance.below(3)) } else { d.chance.fill(slot, .Rare, Odds { luck: d.bounty() + PRIZED, buddy: d.paired(), to_suit: .Some(suits) }) }
+    Piece { id: d.new_id(), ..piece }
+}
+
+/// What the browser needs to know of the evening's conditions.
+fn Dive.write_tonight(d: Dive, mut p: Pen) {
+    p.byte(d.tonight.bits() + (if d.begun { 4u8 } else { 0 }) + (if d.won { 8u8 } else { 0 }) + d.prize.tag().to_u8() * 16)
+}
+fn Dive.read_tonight(mut d: Dive, mut r: std.bytes.Reader) -> Option<()> {
+    let b = r.u8()?
+    d.tonight = sky_of(b)
+    d.begun = b & 4 != 0
+    d.won = b & 8 != 0
+    d.prize = Slot.at((b / 16).to_u64())?
+    .Some(())
+}
+
+/// The evenings on the shelf's page: those on offer here, and what each diver
+/// has asked for.
+pub struct Outlook { pub offers: Vec<Offer>, pub asks: [Option<Sky>; 2] }
+
+fn Dive.outlook(d: Dive, seat: u64) -> Outlook { Outlook { offers: d.offers(), asks: [d.asks[seat], d.asks[1 - seat]] } }
+
+fn Outlook.write(o: Outlook, mut p: Pen) {
+    p.byte(o.offers.len().to_u8())
+    for it in o.offers { for b in [it.sky.bits(), it.slot.tag().to_u8(), it.named.to_u8()] { p.byte(b) } }
+    for a in o.asks { p.byte(match a { .Some(sky) => sky.bits(), .None => NO_ONE }) }
+}
+fn read_outlook(mut r: std.bytes.Reader) -> Option<Outlook> {
+    let o = Outlook { offers: [], asks: [.None, .None] }
+    for _i in 0..r.u8()? { o.offers.push(Offer { sky: sky_of(r.u8()?), slot: Slot.at(r.u8()?.to_u64())?, named: r.u8()?.to_u64() }) }
+    for i in 0u64..2 {
+        let b = r.u8()?
+        o.asks[i] = if b == NO_ONE { .None } else { .Some(sky_of(b)) }
+    }
+    .Some(o)
+}
+
+/// Has it be such an evening, to look at it alone.
+pub fn Dive.set_sky(mut d: Dive, night: bool, restless: bool) {
+    d.tonight = Sky { night, restless }
+    d.unsettle()
+}

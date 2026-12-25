@@ -1,0 +1,163 @@
+/// The docks: two rows of old seiners sunk across the basin, boats still moored over it, the posts that held
+/// them, and the line from post to post. How she leads divers through is in rules/lead.blood.
+namespace client
+
+/// A boat's hull with its deck, `long` from end to end, `wide` across and `deep` from rail to keel. `f` lies on its rail
+/// amidships, its bow ahead.
+fn Mesh.hull(mut m: Mesh, f: Frame, long: f32, wide: f32, deep: f32, paint: u32, below: u32) {
+    let (along, round) = (14u32, 12u32)
+    // How wide it is there, and how far the rail rises toward each end.
+    let lines = [(0.0f32, 0.62f32, 0.30f32), (0.12, 0.80, 0.18), (0.30, 0.97, 0.04), (0.50, 1.0, 0.0), (0.70, 0.90, 0.08), (0.86, 0.58, 0.28), (0.96, 0.20, 0.46), (1.0, 0.03, 0.55)]
+    let first = m.count
+    let rails: Vec<(math.Vec3, math.Vec3)> = []
+    for i in 0..=along {
+        let t = i.to_f32() / along.to_f32()
+        let k: u64 = 1
+        while k + 1 < lines.len() && lines[k].0 < t { k += 1 }
+        let (a, b) = (lines[k - 1], lines[k])
+        let s = (t - a.0) / (b.0 - a.0)
+        let half = (a.1 + (b.1 - a.1) * s) * wide * 0.5
+        let sheer = (a.2 + (b.2 - a.2) * s) * deep * 0.32
+        let keel = deep * (1.0 - 0.45 * std.f32.pow(std.f32.max(t - 0.72, 0.0) / 0.28, 2.0))
+        let z = (t - 0.5) * long
+        for j in 0..=round {
+            let (sn, cs) = std.f32.sin_cos((j.to_f32() / round.to_f32() - 0.5) * 3.1415927)
+            let side: f32 = if sn < 0.0 { -1.0 } else { 1.0 }
+            let x = side * std.f32.pow(sn.abs(), 0.62) * half
+            let y = sheer - std.f32.pow(std.f32.max(cs, 0.0), 0.80) * (keel + sheer)
+            let n = f.turn(v3(sn * 1.2, -cs * 0.75 - 0.05, std.f32.max(t - 0.66, 0.0) * 1.6)).normalize_or_zero()
+            m.corner(f.out(v3(x, y, z)), n, made_of(if y > -deep * 0.34 { paint } else { below }, TIMBER), v3(x, y, z))
+        }
+        rails.push((f.out(v3(-half, sheer, z)), f.out(v3(half, sheer, z))))
+    }
+    m.grid(first, along + 1, round + 1)
+    // Its deck, a little below the rail, and the rail.
+    let deck = m.count
+    for (a, b) in rails { for p in [a, b] { m.corner(p.sub(f.up.scale(deep * 0.10)), f.up, made_of(0x6c5a42, TIMBER), p) } }
+    m.grid(deck, along + 1, 2)
+    for side in [false, true] {
+        let ribs: Vec<Rib> = []
+        for (a, b) in rails { ribs.push(rib(if side { b } else { a }, 0.07, 0.07)) }
+        m.tube(ribs, f.up, made_of(0x54452f, TIMBER))
+    }
+}
+
+/// A cabin on a boat's deck, with its dark windows, and a mast.
+fn Mesh.cabin(mut m: Mesh, f: Frame, z: f32, size: math.Vec3, paint: u32) {
+    let c = Frame { at: f.out(v3(0.0, size.y, z)), ..f }
+    m.block(c, size, made_of(paint, TIMBER))
+    m.block(Frame { at: c.out(v3(0.0, size.y + 0.05, 0.05)), ..c }, v3(size.x + 0.12, 0.05, size.z + 0.16), made_of(0x5c4c38, TIMBER))
+    for side in [-1.0f32, 1.0] { for k in 0..2 { m.block(Frame { at: c.out(v3(side * size.x, size.y * 0.35, (k.to_f32() - 0.5) * size.z)), ..c }, v3(0.02, size.y * 0.28, size.z * 0.30), made_of(0x07090a, SOFT_THING)) } }
+}
+
+const PAINTS: [u32; 5] = [0xb9b6a2, 0x4d7480, 0x8a4a38, 0x5f7a5c, 0xa8a894]
+
+fn Built.docks(mut b: Built, reef: rules.Reef, mut rng: rules.Rng) needs { Gpu } {
+    // The sunk ones stand on the bottom with their decks awash, bow to stern, and mud has filled in between.
+    for (row, mid, long, bow) in [(0u64, 62.6f64, 11.8f32, 1.0f32), (0, 51.0, 11.6, -1.0), (0, 80.4, 11.8, -1.0), (1, 42.0, 12.0, 1.0), (1, 60.0, 12.0, -1.0), (1, 72.2, 11.6, 1.0)] {
+        let m = Mesh.new()
+        let u = rules.HULLS[row].u
+        let ahead = to_v3(rules.uv(0.0, bow.to_f64()).at_height(0.0))
+        let deep: f32 = 6.6
+        let f = Frame.new(to_v3(rules.uv(u, mid).at_height(0.55)), std.f32.atan2(ahead.x, ahead.z), (rng.next().to_f32() - 0.5) * 0.07, (rng.next().to_f32() - 0.5) * 0.16)
+        m.hull(f, long, 5.0, deep, PAINTS[rng.below(5)], 0x57432f)
+        for _i in 0..34 {
+            let side: f32 = if rng.next() < 0.5 { -1.0 } else { 1.0 }
+            let (z, y) = ((rng.next().to_f32() - 0.5) * long * 0.62, -1.4 - rng.next().to_f32() * 3.4)
+            m.anemone(f.out(v3(side * (2.42 - 0.10 * (y + 1.4).abs()), y, z)), f.side.scale(side), 0.15 + rng.next().to_f32() * 0.18, rng.next() < 0.35)
+        }
+        b.keep(m, f.out(v3(0.0, -3.0, 0.0)), 8.5)
+    }
+    // Boats still afloat over the basin, seen from under the water they sit in.
+    for (u, v, long, turn) in [(-164.5f64, 55.2f64, 6.6f32, 0.5f32), (-169.0, 78.0, 7.4, 1.5), (-185.4, 77.6, 6.8, 1.9), (-184.0, 55.0, 7.6, 0.3), (-205.4, 63.6, 7.0, 0.1), (-207.6, 73.0, 6.4, 1.2)] {
+        let m = Mesh.new()
+        let f = Frame.new(to_v3(rules.uv(u, v).at_height(0.35)), turn, 0.0, (rng.next().to_f32() - 0.5) * 0.08)
+        let paint = PAINTS[rng.below(5)]
+        m.hull(f, long, long * 0.36, 1.35, paint, 0x6e2f24)
+        m.cabin(f, -long * 0.10, v3(long * 0.10, 0.42, long * 0.12), 0xb8b49c)
+        // Two lines down to the mud, slack and furred with weed.
+        for z in [-0.42f32, 0.40] {
+            let foot = to_v3(reef.floor_at(rules.uv(u + (rng.next() - 0.5) * 5.0, v + (rng.next() - 0.5) * 5.0)))
+            m.slung(f.out(v3(0.0, -0.1, z * long)), foot, 0.5, 0.035, made_of(0x7a6e4a, TIMBER))
+        }
+        b.keep(m, f.at, long * 0.6 + 2.0)
+    }
+    for posts in [rules.MOORINGS[..], rules.OLD_POSTS[..]] {
+        for p in posts {
+            let at = reef.floor_at(p)
+            if at.y > -1.0 { continue }
+            let m = Mesh.new()
+            m.piling(at, 0.5 + rng.next().to_f32() * 0.5, 0.36, 12, mut rng)
+            b.keep(m, to_v3(p.at_height(at.y * 0.5)), 4.5)
+        }
+    }
+    // The mooring line, bright where hands and hulls have kept it clean, with a turn round every post.
+    let rope = Skin { color: rgb(0xd8c48c), glow: rgb(0xd8c48c).scale(0.10), mottle: SOFT_THING }
+    for i in 1..rules.MOORINGS.len() {
+        let m = Mesh.new()
+        let (from, to) = (to_v3(rules.MOORINGS[i - 1].at_height(-2.5)), to_v3(rules.MOORINGS[i].at_height(-2.5)))
+        m.slung(from, to, 0.7, 0.045, rope)
+        for k in 0..4 {
+            let y = -2.38 - k.to_f32() * 0.08
+            m.tube([rib(v3(to.x, y + 0.04, to.z), 0.37, 0.37), rib(v3(to.x, y, to.z), 0.44, 0.44), rib(v3(to.x, y - 0.04, to.z), 0.37, 0.37)], v3(1.0, 0.0, 0.0), rope)
+        }
+        // Cork floats strung along it.
+        for k in 1..4 {
+            let t = k.to_f32() / 4.0
+            let at = from.lerp(to, t).sub(v3(0.0, 0.7 * 4.0 * t * (1.0 - t), 0.0))
+            m.lump(Frame.new(at, 0.0, 0.0, 0.0), math.Vec3.ZERO, v3(0.12, 0.10, 0.12), Skin { color: rgb(0xd8743a), glow: rgb(0xd8743a).scale(0.16), mottle: SOFT_THING })
+        }
+        b.keep(m, from.lerp(to, 0.5), 7.0)
+    }
+}
+
+/// Mooring lines that creak as the boats lift, and sea lions hauled out somewhere past the last of them.
+pub struct Harbor { here: bool, creak: u32, bark: u32, next: f32 = 1.0, barks: f32 = 3.0, left: u64 = 0, voice: f32 = 1.0, rng: rules.Rng }
+
+fn Harbor.open(zone: rules.Zone) -> Harbor needs { Speaker } {
+    let h = Harbor { here: false, creak: 0, bark: 0, rng: rules.Rng.new(307) }
+    if zone != rules.Zone.ElkhornSlough { return h }
+    // Rope under strain slips and catches, slower as it comes to rest.
+    let creak = Tape.new(1.9)
+    let at: f64 = 0.0
+    while at < 1.7 {
+        let k = at / 1.7
+        let hz = 310.0 + 130.0 * std.f64.sin(k * 3.0)
+        creak.tone(at, 0.045, hz, hz * 0.86, 0.13 * std.f64.sin(k * 3.1), 1.1, 0.0, Swell { attack: 0.002, fade: 60.0 })
+        at += 0.022 + 0.040 * k * k + creak.rng.next() * 0.010
+    }
+    creak.tone(0.1, 1.6, 96.0, 78.0, 0.07, 0.9, 0.02, Swell { attack: 0.3, hold: 0.6, fade: 3.0 })
+    // Far off through water, a bark keeps its low half.
+    let bark = Tape.new(0.42)
+    bark.tone(0.0, 0.34, 330.0, 262.0, 0.24, 1.3, 0.02, Swell { attack: 0.018, hold: 0.13, fade: 13.0 })
+    bark.tone(0.0, 0.30, 168.0, 140.0, 0.12, 0.9, 0.0, Swell { attack: 0.02, hold: 0.12, fade: 14.0 })
+    bark.hiss(0.0, 0.30, 0.03, 0.14, 0.24, 0.8)
+    h.here = true
+    h.creak = Speaker.load(creak.s, false)
+    h.bark = Speaker.load(bark.s, false)
+    h
+}
+
+fn Harbor.sound(mut h: Harbor, d: rules.Dive, me: u64, dt: f32) needs { Speaker } {
+    if !h.here || d.divers[me].aboard { return }
+    let at = d.divers[me].body.at
+    let map = rules.to_map(at.x, at.z)
+    let off = rules.hyp2((map.u - rules.DOCKS.u) / 30.0, (map.v - rules.DOCKS.v) / 24.0)
+    let loud = std.f64.clamp(2.0 - off * 1.35, 0.0, 1.0).to_f32()
+    h.next -= dt
+    h.barks -= dt
+    if h.next <= 0.0 {
+        if loud > 0.02 { Speaker.play(h.creak, loud * (0.14 + h.rng.next().to_f32() * 0.20), 0.62 + h.rng.next().to_f32() * 0.5, h.rng.next().to_f32() * 1.4 - 0.7) }
+        h.next = 1.8 + h.rng.next().to_f32() * 3.6
+    }
+    if h.barks > 0.0 { return }
+    if h.left == 0 {
+        h.left = 3 + h.rng.below(5)
+        h.voice = 0.80 + h.rng.next().to_f32() * 0.36
+    }
+    // They lie seaward, so they grow louder, and stay on that side, the nearer a diver is to the way out.
+    let nearer = std.f64.clamp((-150.0 - map.u) / 80.0, 0.0, 1.0).to_f32()
+    if loud > 0.02 || map.u < -200.0 { Speaker.play(h.bark, 0.05 + 0.15 * nearer, h.voice, -0.55) }
+    h.left -= 1
+    h.barks = if h.left == 0 { 5.0 + h.rng.next().to_f32() * 6.0 } else { 0.40 + h.rng.next().to_f32() * 0.12 }
+}

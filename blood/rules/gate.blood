@@ -65,13 +65,18 @@ pub fn turns_in(clock: f64) -> f64 {
     left * (if runs { RUNS } else { CYCLE - RUNS })
 }
 
+/// The share of the surge that a diver at `p` is in, whether or not it runs now.
+fn Gate.share_at(g: Gate, p: P3) -> f64 {
+    if g.open >= 1.0 { return 0.0 }
+    let m = to_map(p.x, p.z)
+    (1.0 - g.open) * smooth(10.0, 6.0, (m.u - GATE.u).abs()) * smooth(7.0, 3.5, (m.v - GATE.v).abs())
+}
+
 /// What the gate adds to the water's velocity at `p`.
 pub fn Gate.surge(g: Gate, p: P3, clock: f64) -> P3 {
-    if g.open >= 1.0 { return P3.ZERO }
-    let m = to_map(p.x, p.z)
-    let there = smooth(10.0, 6.0, (m.u - GATE.u).abs()) * smooth(7.0, 3.5, (m.v - GATE.v).abs())
+    let there = g.share_at(p)
     if there <= 0.0 { return P3.ZERO }
-    uv(tide(clock) * (1.0 - g.open) * there, 0.0).at_height(0.0)
+    uv(tide(clock) * there, 0.0).at_height(0.0)
 }
 
 /// The piling a diver at `p` could take hold of. With none in reach, a harpoon's line takes the next one in.
@@ -114,7 +119,7 @@ pub fn Dive.on_line(d: Dive, i: u64) -> bool { d.holds(1 - i).is_some() && d.div
 
 /// What the zone adds to the water round diver `i`.
 fn Dive.surge_on(d: Dive, i: u64, clock: f64) -> P3 {
-    let water = d.stream(d.divers[i].body.at, clock)
+    let water = d.divers[i].borne(d.stream(d.divers[i].body.at, clock)).times(1.0 - d.divers[i].dug)
     if d.on_line(i) { water.times(ON_LINE) } else { water }
 }
 

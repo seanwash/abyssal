@@ -1,0 +1,331 @@
+/// Where the case sends divers next. A question that still lacks a clue has places to look, and the party
+/// follows one question at a time: the one they chose on the board, or else the one with a place nearest the
+/// line they went in at. The plate marks the way there round whatever stands between.
+///
+/// Everything here names places. What waits there, and what it means, is for the divers to find.
+namespace rules
+
+/// A place to look for a clue: what the plate calls it, where it is, and how near it the mark goes out.
+pub struct Goal { pub item: Item, pub name: str, pub at: Uv, pub near: f64 }
+
+/// Whether a diver has to lie in a pit there.
+pub fn Goal.to_pit(g: Goal) -> bool { g.item is .BatRaySwab | .HeartbeatRecording }
+
+/// How near a place its mark goes out at the latest: a small find, an animal or a machine, and something that a
+/// curious diver should find for themselves. A find that lies there keeps its mark until its name shows.
+const AT_HAND: f64 = 3.0
+pub const BULKY: f64 = 6.0
+const TUCKED: f64 = 10.0
+
+/// Where in its zone a clue comes from, whether it lies there or something there gives it up.
+fn Item.sought_at(i: Item, place: Place) -> Option<Uv> {
+    match i {
+        .LingcodSwab => return .Some(LINGCOD_NEST)
+        .CabezonSwab => return .Some(CABEZON_NEST)
+        .SealionSwab => return .Some(LEDGE)
+        .ShudderRecording | .BrokenSensor => return .Some(DEN.b)
+        .BatRaySwab | .HeartbeatRecording => return .Some(PITS[4].at)
+        .OtterSerum => return .Some(RAFT)
+        .HammerPlate | .RidgeCore => return .Some(HAMMER)
+        .DroneHousing => return .Some(uv(-29.0, 13.0))
+        _ => {}
+    }
+    for s in place.spots { if s.item == i { return .Some(s.at) } }
+    .None
+}
+
+/// Where to look for a clue in its own zone. A name that would tell of the pump waits until the party has
+/// stopped it, which is the only way in behind it. Until then it is only which way to go.
+fn Dive.goal_of(d: Dive, i: Item) -> Option<Goal> {
+    let place = i.zone().place()
+    let .Some(at) = i.sought_at(place) else { return .None }
+    let p = at.at_height(0.0)
+    let near = match i {
+        .Ammonite => TUCKED
+        .BatRaySwab | .HeartbeatRecording => PIT_ROUND
+        .ShudderRecording | .BrokenSensor | .LingcodSwab | .CabezonSwab | .SealionSwab | .OtterSerum | .HammerPlate | .RidgeCore => BULKY
+        _ => AT_HAND
+    }
+    let name = if i == .NitratePipe && !d.log.stilled { "Past the Docks" } else { place.areas[area_at(place.areas, p.x, p.z)].name.clone() }
+    .Some(Goal { item: i, name: name.clone(), at, near })
+}
+
+/// The clues to `q` that nobody has logged, in the zones the party may dive in.
+pub fn Shelf.unfound(s: Shelf, q: Question) -> Vec<Item> {
+    if s.case.solved(q).is_some() { return [] }
+    [i for i in q.puzzle().needs if s.zones.contains(i.zone()) && !s.case.pins.contains(i) && !s.entries.any({ e => e.item == i })]
+}
+
+/// The places a question still wants searched, those in the party's zone first, each once.
+pub fn Shelf.places_for(s: Shelf, d: Dive, q: Question) -> Vec<str> {
+    let out: Vec<str> = []
+    for here in [true, false] {
+        for i in s.unfound(q) {
+            if (i.zone() == d.place.zone) != here { continue }
+            if d.goal_of(i) is .Some(g) { if !out.contains(g.name) { out.push(g.name.clone()) } }
+        }
+    }
+    out
+}
+
+/// Whether the party can follow `q`: the case asks it, and there is somewhere to look.
+pub fn Shelf.can_follow(s: Shelf, q: Question) -> bool { s.asks(q) && s.unfound(q).len() > 0 }
+
+/// A question that can wait until the others have nowhere left to look. Its clue is there for the curious.
+fn Question.aside(q: Question) -> bool { q == .Ammonite }
+
+/// The clues to `q` still to be found, which leaves out what is in someone's bag.
+fn Shelf.sought(s: Shelf, d: Dive, q: Question) -> Vec<Item> {
+    [i for i in s.unfound(q) if !d.haul.any({ l => l.lot is .Bagged { .. } && l.thing.is(i) })]
+}
+
+/// The question the party follows. One whose last clues are in someone's bag gives way to the others.
+pub fn Shelf.follows(s: Shelf, d: Dive) -> Option<Question> {
+    if s.case.follow is .Some(q) { if s.can_follow(q) && s.sought(d, q).len() > 0 { return .Some(q) } }
+    let from = d.place.lines[d.line].at
+    let best = Option<Question>.None
+    let near: f64 = 1.0e9
+    for q in Question.values() {
+        if !s.can_follow(q) { continue }
+        for i in s.sought(d, q) {
+            let .Some(g) = d.goal_of(i) else { continue }
+            let far = hyp2(g.at.u - from.u, g.at.v - from.v) + (if i.zone() != d.place.zone { 1.0e4 } else if q.aside() { 1.0e3 } else { 0.0 })
+            if far < near {
+                near = far
+                best = .Some(q)
+            }
+        }
+    }
+    best
+}
+
+/// How near a place either diver has to be for it to come before one nearer the line.
+const HARD_BY: f64 = 25.0
+
+/// How far off the way a place is for the party. One hard by a diver comes before all the rest.
+fn Dive.strays(d: Dive, at: P3) -> f64 {
+    let from = d.place.lines[d.line].at.at_height(0.0)
+    let cost = hyp2(at.x - from.x, at.z - from.z)
+    for v in d.divers {
+        let far = hyp2(v.body.at.x - at.x, v.body.at.z - at.z)
+        if v.swimming() && far < HARD_BY { cost = std.f64.min(cost, far - 1.0e3) }
+    }
+    cost
+}
+
+/// Where the question the party follows sends them in this zone. Both divers are sent to the same place. A
+/// clue in someone's bag is found, and one that lies about is sought where it lies, the handiest if there are
+/// several. The height is 1 where nobody can say yet how deep it is.
+pub fn Shelf.goal(s: Shelf, d: Dive) -> Option<(Goal, P3)> {
+    let .Some(q) = s.follows(d) else { return .None }
+    let best = Option<(Goal, P3)>.None
+    let least: f64 = 1.0e9
+    for i in s.sought(d, q) {
+        if i.zone() != d.place.zone { continue }
+        let .Some(g) = d.goal_of(i) else { continue }
+        let at = g.at.at_height(1.0)
+        let lies = false
+        for l in d.haul {
+            if l.lot != Lot.Lying || !l.thing.is(i) || lies && d.strays(l.at) >= d.strays(at) { continue }
+            at = l.at
+            lies = true
+        }
+        if d.strays(at) >= least { continue }
+        least = d.strays(at)
+        best = .Some((Goal { at: to_map(at.x, at.z), near: if lies && i != .Ammonite { 0.0 } else { g.near }, ..g }, at))
+    }
+    best
+}
+
+/// Where an animal lies that the evening still waits for, and what the plate calls that place. Both divers are
+/// sent to the same one.
+pub fn Dive.still_sick(d: Dive) -> Option<(str, P3)> {
+    let best = Option<P3>.None
+    for b in d.beasts {
+        if b.calm || !b.awaited() || best is .Some(p) && d.strays(b.body.at) >= d.strays(p) { continue }
+        best = .Some(b.body.at)
+    }
+    let at = best?
+    .Some((d.place.areas[area_at(d.place.areas, at.x, at.z)].name.clone(), at))
+}
+
+fn Thing.is(t: Thing, i: Item) -> bool { match t { .Find { item } => item == i, _ => false } }
+
+/// Follows `q` from now on, for the whole party.
+fn Dive.follow(mut d: Dive, who: u64, q: Question) -> Option<Refusal> {
+    if !d.shelf(who).can_follow(q) || d.log.board.follow == .Some(q) { return .None }
+    d.log.board.follow = .Some(q)
+    d.log.version += 1
+    d.events.push(Event.Followed { who, question: q })
+    .None
+}
+
+/// The way to somewhere: the point to swim at first, how far it is in all, and the gate it goes through.
+pub struct Way { pub first: Uv, pub far: f64, pub through: str }
+
+/// The floor is this high where there is no swimming over it.
+const TOO_SHALLOW: f64 = -1.9
+/// How much of it a diver needs clear on either side.
+const BERTH: f64 = 1.0
+/// Near its end a way may run up onto a ledge or the foot of a wall.
+const LANDS: f64 = 4.0
+
+/// Whether a diver can swim straight from `a` to `b`, but for its last few metres if it `lands` there.
+fn Reef.swims_straight(r: Reef, a: Uv, b: Uv, lands: bool) -> bool {
+    let long = hyp2(b.u - a.u, b.v - a.v)
+    // The Surge Gate's wall is boulders, which the floor does not show.
+    if r.zone == .CanneryRow && (a.u > GATE.u) != (b.u > GATE.u) {
+        let v = a.v + (b.v - a.v) * (GATE.u - a.u) / (b.u - a.u)
+        if (v - GATE.v).abs() > 2.5 { return false }
+    }
+    let gone: f64 = 1.0
+    while gone < (if lands { long - LANDS } else { long }) {
+        let k = gone / long
+        // A diver needs room on either side, but for where they set out and where they are bound.
+        let room = std.f64.min(BERTH, std.f64.min(gone, long - gone) * 0.4) / long
+        for side in [-room, 0.0, room] {
+            let p = uv(a.u + (b.u - a.u) * k - (b.v - a.v) * side, a.v + (b.v - a.v) * k + (b.u - a.u) * side).at_height(0.0)
+            if r.ground.height_at(p.x, p.z) > TOO_SHALLOW { return false }
+        }
+        // Nor does it show the ebb pump, whose way through is so narrow that a diver has to be right in front of it.
+        let on = Uv { u: a.u + (b.u - a.u) * k, v: a.v + (b.v - a.v) * k }
+        let off = (on.u - PUMP.u).abs()
+        if r.zone == .ElkhornSlough && on.v > PUMP.v - 0.3 && on.v < PUMP.v + PUMP_DEEP + 0.3 && off < FACE_HALF + 2.0 && off > THROUGH_HALF * 0.5 { return false }
+        gone += 1.0
+    }
+    true
+}
+
+/// The mouths of the Tide Gate's tunnel.
+const TIDE_MOUTHS: [Uv; 2] = [Uv { u: TUNNEL_U, v: DIKE[0] - 1.5 }, Uv { u: TUNNEL_U, v: DIKE[1] + 1.5 }]
+
+/// The channel, with the mouths of the Tide Gate on it, and on through the middle of the ebb pump.
+fn channel() -> Vec<Uv> {
+    let out: Vec<Uv> = []
+    for i in 0..CHANNEL.len() {
+        if i > 0 && CHANNEL[i - 1].v < DIKE[0] && CHANNEL[i].v > DIKE[1] { for m in TIDE_MOUTHS { out.push(m) } }
+        out.push(CHANNEL[i])
+    }
+    for v in [PUMP.v - 0.8, PUMP.v + PUMP_DEEP + 0.8] { out.push(Uv { u: PUMP.u, v }) }
+    out
+}
+
+/// The deep ways through a zone, the main one first. Each of the others ends on it.
+fn Zone.deeps(z: Zone) -> Vec<Vec<Uv>> {
+    match z {
+        .CanneryRow => [[uv(GATE.u + 7.0, GATE.v), GATE, uv(GATE.u - 7.0, GATE.v)]]
+        .Trial => []
+        .ElkhornSlough => [channel(), [p for p in SALINAS]]
+    }
+}
+
+/// The point of `path` nearest `p`, by its number, and how far off it is.
+fn nearest_of(path: [Uv], p: Uv) -> (u64, f64) {
+    let best: u64 = 0
+    let near: f64 = 1.0e9
+    for i in 0..path.len() {
+        let far = hyp2(path[i].u - p.u, path[i].v - p.v)
+        if far < near {
+            near = far
+            best = i
+        }
+    }
+    (best, near)
+}
+
+/// From `p` out to the main way: the points passed on the way there, and where on the main way it comes out.
+fn joins(deeps: [Vec<Uv>], p: Uv) -> (Vec<Uv>, u64) {
+    let (main, near) = nearest_of(deeps[0], p)
+    for k in 1..deeps.len() {
+        let (at, off) = nearest_of(deeps[k], p)
+        if off >= near { continue }
+        let out = deeps[k].slice(at, deeps[k].len())
+        return (out, nearest_of(deeps[0], out[out.len() - 1]).0)
+    }
+    ([], main)
+}
+
+/// The way through this reef from `a` to `b`.
+pub fn Reef.way(r: Reef, a: Uv, b: Uv) -> Way {
+    let straight = hyp2(b.u - a.u, b.v - a.v)
+    let deeps = r.zone.deeps()
+    let parted = r.zone == .CanneryRow && (a.u > GATE.u) != (b.u > GATE.u)
+    if deeps.len() == 0 || r.zone == .CanneryRow && !parted || r.swims_straight(a, b, true) { return Way { first: b, far: straight, through: if parted { "the Surge Gate" } else { "" } } }
+    let (out, from) = joins(deeps, a)
+    let (back, to) = joins(deeps, b)
+    let path: Vec<Uv> = [p for p in out]
+    let i = from
+    loop {
+        path.push(deeps[0][i])
+        if i == to { break }
+        i = if to > i { i + 1 } else { i - 1 }
+    }
+    for k in 0..back.len() { path.push(back[back.len() - 1 - k]) }
+    path.push(b)
+    // The farthest point along it in plain sight. With none, as when pressed against a bank, the nearest.
+    let first: u64 = 0
+    for k in 0..path.len() {
+        let n = path.len() - 1 - k
+        if r.swims_straight(a, path[n], n == path.len() - 1) {
+            first = n
+            break
+        }
+    }
+    let far = hyp2(path[first].u - a.u, path[first].v - a.v)
+    let past = nearest_of(deeps[0], TIDE_MOUTHS[1]).0
+    let through = if parted { "the Surge Gate" } else if (from >= past) != (to >= past) { "the Tide Gate" } else { "" }
+    for k in first + 1..path.len() { far += hyp2(path[k].u - path[k - 1].u, path[k].v - path[k - 1].v) }
+    Way { first: path[first], far, through: through.clone() }
+}
+
+/// Where to sink to first, for a diver behind the ebb pump whose way out goes through it and who is too high for that.
+pub fn Reef.dips(r: Reef, w: Way, p: P3) -> Option<P3> {
+    let at = to_map(p.x, p.z)
+    let back = PUMP.v + PUMP_DEEP
+    if r.zone != .ElkhornSlough || (at.u - PUMP.u).abs() > CUT_HALF + 2.0 || at.v < back || w.first.v > back + 1.0 || p.y <= PUMP_FLOOR + THROUGH_TOP - DIVER.h { return .None }
+    .Some(uv(PUMP.u, back).at_height(PUMP_FLOOR + THROUGH_TOP / 2.0))
+}
+
+/// The line that is the shortest swim from `p`, and the way there.
+pub fn Dive.way_back(d: Dive, r: Reef, p: P3) -> (u64, Way) {
+    let from = to_map(p.x, p.z)
+    let best: u64 = 0
+    let way = r.way(from, d.place.lines[0].at)
+    for i in 1..d.place.lines.len() {
+        let other = r.way(from, d.place.lines[i].at)
+        if other.far < way.far {
+            best = i
+            way = move other
+        }
+    }
+    (best, way)
+}
+
+/// The lines of this zone the party has reached, any of which it can go in at: the first, where a party begins,
+/// the one where it starts again after a trip, and each it has passed. One near something they have logged
+/// counts, as for a party from before lines were kept.
+fn Log.reached(l: Log, place: Place) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let all: Vec<Uv> = [s.at for s in place.lines]
+    for i in 0..place.lines.len() {
+        let near = l.finds.any({ f => f.item.zone() == place.zone && f.item.sought_at(place) is .Some(at) && nearest_of(all, at).0 == i })
+        if i == 0 || i == place.first && l.trips > 0 || near || l.lines.contains("${place.zone.name()} ${place.lines[i].name}") { out.push(i) }
+    }
+    out
+}
+
+/// Notes that the party has reached line `i`.
+fn Dive.reach_line(mut d: Dive, i: u64) {
+    let line = "${d.place.zone.name()} ${d.place.lines[i].name}"
+    if d.log.lines.contains(line) { return }
+    d.log.lines.push(line)
+    d.log.version += 1
+}
+
+/// Goes in at line `i` next, with nobody in the water. Everyone goes in at the same one.
+fn Dive.go_in_at(mut d: Dive, who: u64, i: u64) -> Option<Refusal> {
+    if i == d.line || [0u64, 1].any({ n => d.stays(n) && !d.divers[n].aboard }) || !d.log.reached(d.place).contains(i) { return .None }
+    d.line = i
+    d.events.push(Event.Chosen { who, line: i })
+    .None
+}

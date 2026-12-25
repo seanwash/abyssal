@@ -1,0 +1,214 @@
+/// The Old Salinas Arm: a shallow farm channel under full sun, with tules along its banks, duckweed on it, a
+/// whale's bones half way up and the farms' culverts at its head. Nothing here means a diver harm.
+namespace client
+
+const BONE: u32 = 0xf2ead4
+const TULE: u32 = 0x7f8c3a
+/// How far the frogs are heard, and the middle of the pool the culverts run into.
+const FROGS_CARRY: f64 = 30.0
+const CULVERTS: rules.Uv = rules.Uv { u: -135.8, v: -2.0 }
+
+/// How far `p` lies from the arm's middle.
+fn off_arm(p: rules.Uv) -> f64 {
+    let near: f64 = 1.0e9
+    for i in 1..rules.SALINAS.len() { near = std.f64.min(near, rules.segment_distance(p, rules.SALINAS[i - 1], rules.SALINAS[i])) }
+    near
+}
+
+/// Tules: round stems that stand in the shallows and lean out of the water, a clump at a time.
+fn Built.tules(mut b: Built, reef: rules.Reef, mut rng: rules.Rng) needs { Gpu } {
+    for i in 0..19 {
+        for side in [-1.0f64, 1.0] {
+            let v = -5.0 + i.to_f64() * 2.75 + rng.next() * 1.6
+            if v > 45.0 { continue }
+            // Out from the middle to where the bank comes within a metre or so of the surface.
+            let mid = rules.uv(-136.0, v)
+            for k in 1..rules.SALINAS.len() {
+                let (p, q) = (rules.SALINAS[k - 1], rules.SALINAS[k])
+                if v >= p.v && v <= q.v { mid.u = p.u + (q.u - p.u) * (v - p.v) / (q.v - p.v) }
+            }
+            let at = mid
+            let deep = -0.5 - rng.next() * 0.8
+            while reef.floor_at(at).y < deep && (at.u - mid.u).abs() < 9.0 { at.u += side * 0.1 }
+            let m = Mesh.new()
+            let stems = 14 + rng.below(12)
+            for _s in 0..stems {
+                let foot = to_v3(reef.floor_at(rules.uv(at.u + (rng.next() - 0.3) * side * 1.5, at.v + (rng.next() - 0.5) * 2.4)))
+                if foot.y < -2.2 { continue }
+                let tall = 1.5 + rng.next().to_f32() * 1.2 - std.f32.min(foot.y, 0.0)
+                let lean = v3((rng.next().to_f32() - 0.5) * 0.55, tall, (rng.next().to_f32() - 0.5) * 0.55)
+                let tint = 0.7 + rng.next().to_f32() * 0.6
+                let color = if rng.next() < 0.2 { rgb(0x9a7a44) } else { rgb(TULE).scale(tint) }
+                let r = 0.018 + rng.next().to_f32() * 0.012
+                m.tube([rib(foot.add(v3(0.0, -0.1, 0.0)), r, r), rib(foot.add(lean.scale(0.55)), r, r), rib(foot.add(lean).add(v3(lean.x * 0.5, 0.0, lean.z * 0.5)), 0.004, 0.004)], v3(1.0, 0.0, 0.0), Skin { color, glow: math.Vec3.ZERO, mottle: SOFT_THING })
+            }
+            b.keep(m, to_v3(at.at_height(0.0)), 3.2)
+        }
+    }
+}
+
+/// Duckweed: thousands of leaves no bigger than a fingernail, drawn larger, that drift into the slack along the banks.
+fn Built.duckweed(mut b: Built, mut rng: rules.Rng) needs { Gpu } {
+    for j in 0..13 {
+        let m = Mesh.new()
+        let v0 = -6.0 + j.to_f64() * 4.8
+        for _i in 0..900 {
+            let at = rules.uv(-136.0 + (rng.next() - 0.5) * 17.0, v0 + rng.next() * 4.8)
+            let off = off_arm(at)
+            // It thins toward the open channel, and leaves the middle to the light.
+            let thick = rules.smooth(0.9, 3.0, off) * rules.smooth(6.0, 5.0, off) * rules.smooth(58.0, 40.0, at.v)
+            if rng.next() > thick || rules.fbm(at.u * 0.42, at.v * 0.42, 3, 29) < 0.44 { continue }
+            let mid = to_v3(at.at_height(0.0))
+            let color = rgb(0x86a83a).scale(0.65 + rng.next().to_f32() * 0.6)
+            for _leaf in 0..3 {
+                let r = 0.045 + rng.next().to_f32() * 0.045
+                let c = mid.add(v3((rng.next().to_f32() - 0.5) * 0.26, 0.0, (rng.next().to_f32() - 0.5) * 0.26))
+                let turn = rng.next().to_f32() * 6.283
+                let first = m.count
+                for k in 0..4 {
+                    let (s, co) = std.f32.sin_cos(turn + [0.0f32, 1.5708, 4.7124, 3.1416][k])
+                    m.corner(c.add(v3(s * r, 0.0, co * r)), math.Vec3.Y, Skin { color, glow: math.Vec3.ZERO, mottle: SOFT_THING }, math.Vec3.ZERO)
+                }
+                m.grid(first, 2, 2)
+            }
+        }
+        b.keep(m, to_v3(rules.uv(-136.0, v0 + 2.4).at_height(0.0)), 9.5)
+    }
+}
+
+/// Where its spine runs at `v`: overhead where the mud has gone from under it, and down into it at each end.
+fn spine_at(floor: f64, v: f64) -> math.Vec3 {
+    let along = v - rules.WHALE.v
+    to_v3(rules.uv(rules.WHALE.u + 0.5 * std.f64.sin(along * 0.35), v).at_height(floor + 2.55 - 0.055 * (along - 1.0) * (along - 1.0)))
+}
+
+/// The whale: its back sunk along the pool, its ribs arching over whoever swims up it, and its skull down in the mud.
+fn Built.whale(mut b: Built, reef: rules.Reef) needs { Gpu } {
+    let bone = made_of(BONE, BLEACHED)
+    let floor = reef.floor_at(rules.WHALE).y
+    let m = Mesh.new()
+    for i in 0..15 {
+        let v = rules.WHALE.v - 5.6 + i.to_f64() * 0.82
+        let at = spine_at(floor, v)
+        if at.y.to_f64() < floor - 0.1 { continue }
+        let way = spine_at(floor, v + 0.1).sub(at).normalize_or_zero()
+        m.tube([rib(at.sub(way.scale(0.27)), 0.0, 0.0), rib(at.sub(way.scale(0.26)), 0.20, 0.20), rib(at, 0.15, 0.15), rib(at.add(way.scale(0.26)), 0.20, 0.20), rib(at.add(way.scale(0.27)), 0.0, 0.0)], math.Vec3.Y, bone)
+        // A blade of bone stands on each, and a shorter one lies out to either side.
+        let wide = to_v3(rules.uv(1.0, 0.0).at_height(0.0))
+        m.tube([rib(at, 0.10, 0.13), rib(at.add(v3(0.0, 0.30, 0.0)), 0.045, 0.15), rib(at.add(v3(0.0, 0.46, 0.0)), 0.03, 0.10), rib(at.add(v3(0.0, 0.48, 0.0)), 0.0, 0.0)], way, bone)
+        m.tube([rib(at.sub(wide.scale(0.56)), 0.0, 0.0), rib(at.sub(wide.scale(0.53)), 0.03, 0.10), rib(at, 0.08, 0.12), rib(at.add(wide.scale(0.53)), 0.03, 0.10), rib(at.add(wide.scale(0.56)), 0.0, 0.0)], way, bone)
+    }
+    for i in 0..8 {
+        let v = rules.WHALE.v - 3.4 + i.to_f64() * 0.98
+        let top = spine_at(floor, v)
+        for side in [-1.0f64, 1.0] {
+            // Two have snapped off short.
+            let whole = !(i == 2 && side > 0.0 || i == 6 && side < 0.0)
+            let ribs: Vec<Rib> = []
+            let steps: u64 = if whole { 9 } else { 5 }
+            for k in 0..steps {
+                // Each stops at a height of its own, most of them short of the mud.
+                let t = k.to_f64() / 8.0 * (0.86 + 0.05 * ((i * 7 + (if side > 0.0 { 2u64 } else { 0 })) % 4).to_f64())
+                let out = side * 1.95 * std.f64.sin(t * 2.3) / std.f64.sin(1.5708)
+                let y = top.y.to_f64() + 0.12 * std.f64.sin(t * 3.1) - (top.y.to_f64() - floor + 0.4) * t * t
+                let r = 0.05 + 0.10 * std.f32.sin(0.35 + t.to_f32() * 2.5)
+                ribs.push(rib(to_v3(rules.uv(rules.WHALE.u + 0.5 * std.f64.sin((v - rules.WHALE.v) * 0.35) + out, v - t * t * 1.1).at_height(y)), r * 0.62, r * 1.45))
+            }
+            m.tube(ribs, to_v3(rules.uv(0.0, 1.0).at_height(0.0)), bone)
+        }
+    }
+    b.keep(m, to_v3(rules.WHALE.at_height(floor + 1.2)), 7.5)
+    // The skull, long and bowed, lies nose up the arm.
+    let skull = Mesh.new()
+    let nape = to_v3(reef.floor_at(rules.uv(rules.WHALE.u - 0.3, rules.WHALE.v - 5.4)))
+    let nose = to_v3(reef.floor_at(rules.uv(rules.WHALE.u + 1.3, rules.WHALE.v - 9.0)))
+    let up = v3(0.0, 1.0, 0.0)
+    skull.tube([rib(nape.add(v3(0.0, 0.30, 0.0)), 0.10, 0.10), rib(nape.lerp(nose, 0.07).add(v3(0.0, 0.40, 0.0)), 0.62, 0.42), rib(nape.lerp(nose, 0.24).add(v3(0.0, 0.42, 0.0)), 0.66, 0.36), rib(nape.lerp(nose, 0.42).add(v3(0.0, 0.46, 0.0)), 0.30, 0.22), rib(nape.lerp(nose, 0.75).add(v3(0.0, 0.40, 0.0)), 0.19, 0.13), rib(nose.add(v3(0.0, 0.06, 0.0)), 0.03, 0.03)], up, bone)
+    let across = nose.sub(nape).cross(up).normalize_or_zero()
+    for side in [-1.0f32, 1.0] {
+        // The jaws have fallen open to each side.
+        let hinge = nape.lerp(nose, 0.12).add(across.scale(side * 0.75))
+        skull.tube([rib(hinge.add(v3(0.0, 0.20, 0.0)), 0.13, 0.13), rib(nape.lerp(nose, 0.55).add(across.scale(side * 1.0)).add(v3(0.0, 0.16, 0.0)), 0.10, 0.12), rib(nose.add(across.scale(side * 0.35)).add(v3(0.0, 0.08, 0.0)), 0.04, 0.04)], up, bone)
+    }
+    b.keep(skull, nape.lerp(nose, 0.5), 3.4)
+}
+
+/// The farms' end of it: a pipe through each bank behind a concrete wall, turned so the plate looks into its mouth.
+fn Built.culverts(mut b: Built, reef: rules.Reef) needs { Gpu } {
+    for side in [-1.0f64, 1.0] {
+        let m = Mesh.new()
+        let floor = reef.floor_at(CULVERTS).y
+        // Out of the bank toward the middle and the south.
+        let out = to_v3(rules.uv(-side * 0.80, -0.60).at_height(0.0))
+        let across = to_v3(rules.uv(-side * 0.60, side * side * 0.80).at_height(0.0))
+        let mouth = to_v3(rules.uv(CULVERTS.u + side * 3.3, CULVERTS.v + 3.4).at_height(floor + (if side > 0.0 { 1.75 } else { 1.35 })))
+        let (r, wall): (f32, u32) = (0.78, 0xa09a84)
+        m.tube([rib(mouth.sub(out.scale(2.6)), r, r), rib(mouth, r, r), rib(mouth, r * 0.84, r * 0.84), rib(mouth.sub(out.scale(0.5)), r * 0.84, r * 0.84)], math.Vec3.Y, made_of(0xa8a48e, PIER))
+        m.hollow(mouth.sub(out.scale(0.12)), out.scale(-1.0), r * 0.85)
+        let yaw = std.f32.atan2(out.x, out.z)
+        for i in 0..4 {
+            let x = (i.to_f32() - 1.5) * 1.12
+            let at = mouth.sub(out.scale(0.95)).add(across.scale(x))
+            m.block(Frame.new(v3(at.x, floor.to_f32() * 0.5 + 0.05, at.z), yaw, 0.0, 0.0), v3(0.55, floor.to_f32().abs() * 0.5 + 0.45, 0.16), made_of(wall, PIER))
+        }
+        b.keep(m, mouth, 4.0)
+    }
+}
+
+fn Built.salinas(mut b: Built, reef: rules.Reef, mut rng: rules.Rng) needs { Gpu } {
+    b.whale(reef)
+    b.culverts(reef)
+    b.tules(reef, mut rng)
+    b.duckweed(mut rng)
+}
+
+/// Tree frogs in the tules, one answering another, and water falling from the culverts.
+pub struct Marsh { here: bool, frog: u32, drip: u32, next: f32 = 0.5, falls: f32 = 0.0, rng: rules.Rng }
+
+fn Marsh.open(zone: rules.Zone) -> Marsh needs { Speaker } {
+    let s = Marsh { here: false, frog: 0, drip: 0, rng: rules.Rng.new(211) }
+    if zone != rules.Zone.ElkhornSlough { return s }
+    // The tree frog's two-part call: a short note, then one that rises.
+    let frog = Tape.new(0.62)
+    for (at, long, from, to) in [(0.0f64, 0.15f64, 1050.0f64, 1160.0f64), (0.21, 0.30, 1080.0, 1420.0)] {
+        let t = at
+        // Each part is a run of quick pulses.
+        while t < at + long {
+            let k = (t - at) / long
+            frog.tone(t, 0.014, from + (to - from) * k, from + (to - from) * k, 0.10 * (0.5 + 0.5 * std.f64.sin(k * 3.14)), 0.8, 0.0, Swell { attack: 0.002, fade: 90.0 })
+            t += 0.0125
+        }
+    }
+    let drip = Tape.new(3.0)
+    drip.hiss(0.0, 3.0, 0.05, 0.22, 0.20, 0.8)
+    for _i in 0..26 {
+        let hz = 380.0 + drip.rng.next() * 700.0
+        drip.tone(drip.rng.next() * 2.85, 0.09, hz, hz * 1.5, 0.03 + 0.05 * drip.rng.next(), 0.1, 0.0, Swell { attack: 0.004, fade: 34.0 })
+    }
+    s.here = true
+    s.frog = Speaker.load(frog.s, false)
+    s.drip = Speaker.load(drip.s, false)
+    s
+}
+
+fn Marsh.sound(mut s: Marsh, d: rules.Dive, me: u64, dt: f32) needs { Speaker } {
+    if !s.here || d.divers[me].aboard { return }
+    let at = d.divers[me].body.at
+    let map = rules.to_map(at.x, at.z)
+    // They fall quiet as a diver comes up to breathe among them.
+    let loud = std.f64.clamp(1.1 - off_arm(map) / FROGS_CARRY * 2.4, 0.0, 1.0).to_f32() * (if d.divers[me].at_surface() { 0.35f32 } else { 1.0 })
+    s.next -= dt
+    s.falls -= dt
+    if s.next <= 0.0 {
+        let who = s.rng.next().to_f32()
+        if loud > 0.02 { Speaker.play(s.frog, loud * (0.34 + 0.40 * who), 0.86 + who * 0.3, who * 1.6 - 0.8) }
+        s.next = if s.rng.next() < 0.7 { 0.36 + s.rng.next().to_f32() * 0.5 } else { 2.0 + s.rng.next().to_f32() * 3.5 }
+    }
+    let to = CULVERTS.at_height(-1.0).less(at)
+    let by = std.f64.clamp(1.1 - to.length() / 22.0, 0.0, 1.0).to_f32()
+    if s.falls <= 0.0 {
+        let rate = 0.92f32 + s.rng.next().to_f32() * 0.16
+        if by > 0.02 { Speaker.play(s.drip, by * by, rate, std.f64.clamp((to.x - to.z) * 0.09, -0.8, 0.8).to_f32()) }
+        s.falls = 2.2 / rate
+    }
+}

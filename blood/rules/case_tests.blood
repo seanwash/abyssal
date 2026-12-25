@@ -78,7 +78,6 @@ test "alone, one diver can work out each page, wrong answers and all" {
     let d = at_the_board(reef)
     for q in Question.values() {
         d.pin_all(reef, q)
-        if !q.answerable() { continue }
         assert !d.shelf(0).case.closed(q.page())
         d.choose(reef, 0, .Mark { question: q, answer: wrong_answer(q) })
         assert d.shelf(0).case.struck(q, wrong_answer(q))
@@ -87,8 +86,7 @@ test "alone, one diver can work out each page, wrong answers and all" {
     }
     assert d.shelf(0).case.closed(.One)
     assert d.shelf(0).loose().len() == 0
-    // Two of page two's questions wait for water nobody can dive yet.
-    assert !d.shelf(0).case.closed(.Two)
+    assert d.shelf(0).case.closed(.Two)
 }
 
 test "two divers settle an answer only when both mark the same one" {
@@ -239,7 +237,29 @@ test "the settled sick fish speak of the otter only once her serum is pinned, ho
     assert old.shelf(0).case.close(.SickFish).contains("The otter carries the bloom’s poison")
 }
 
-test "either machine's clue asks whose it was, and pinning both leaves the question without an answer" {
+/// The haul's lot for a find that lies on the reef.
+fn Dive.lot_of(d: Dive, item: Item) -> Lot {
+    for l in d.haul { if l.thing is .Find { item: i } && i == item { return l.lot } }
+    .Away
+}
+
+test "the Anchovy Line's ends can be sampled again, for salt, from the moment page one is worked out" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    assert d.lot_of(.NitrateAnchovy1) == Lot.Lying && d.lot_of(.SaltAnchovyNear) == Lot.Away
+    let l = Log.new()
+    l.board.verdicts.push(Verdict { question: .Nitrate, answer: right_answer(.Nitrate), by: [] })
+    assert !Dive.new(reef, move l).shelf(0).expects(.SaltAnchovyFar)
+    d.finish_page_one(reef)
+    let saved = Dive.new(reef, Log.read(d.log.write()) ?? Log.new())
+    for each in [d, saved] {
+        for item in [Item.SaltAnchovyNear, .SaltAnchovyFar, .NitrateAnchovy2] { assert each.lot_of(item) == Lot.Lying }
+        for item in [Item.NitrateAnchovy1, .NitrateAnchovy3] { assert each.lot_of(item) == Lot.Away }
+        assert each.shelf(0).expects(.SaltAnchovyFar)
+    }
+}
+
+test "either machine's clue asks whose it was, and no answer opens before all three signs are up" {
     let reef = Reef.cannery_row()
     for first in [Item.DroneHousing, .BrokenSensor] {
         let l = Log.new()
@@ -249,9 +269,74 @@ test "either machine's clue asks whose it was, and pinning both leaves the quest
         assert d.shelf(0).asks(.Machine)
         d.pin_all(reef, .Machine)
         assert d.shelf(0).case.pins == [first]
-        d = at_the_board(reef)
-        d.pin_all(reef, .Machine)
-        assert d.shelf(0).case.missing(.Machine) == 0
-        for i in 0u64..4 { assert !d.shelf(0).case.open(.Machine, i) }
     }
+    let d = at_the_board(reef)
+    d.finish_page_one(reef)
+    for item in [Item.DroneHousing, .BrokenSensor, .HammerPlate, .SignThole, .SignVenmarrick] { d.choose(reef, 0, .Pin { item, question: .Machine }) }
+    for i in 0u64..3 { assert !d.shelf(0).case.open(.Machine, i) }
+    d.choose(reef, 0, .Pin { item: .SignScarrowby, question: .Machine })
+    for i in 0u64..3 { assert d.shelf(0).case.open(.Machine, i) }
+}
+
+test "page two’s end is due once to each diver, and waits for one who was away" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.seat(reef, 1, B)
+    for q in Question.values() {
+        d.pin_all(reef, q)
+        assert !d.shelf(0).ending && !d.shelf(1).ending
+        for who in 0u64..2 { d.choose(reef, who, .Mark { question: q, answer: right_answer(q) }) }
+    }
+    assert d.shelf(0).ending && d.shelf(1).ending
+    d.choose(reef, 0, Choice.read(Choice.SawEnding.write()) ?? Choice.Evening)
+    let seen = Dive.new(reef, Log.new())
+    for who in 0u64..2 {
+        let told = seen.read(d.write(who, 0, true))
+        assert told is .Some(it) && it.shelf is .Some(s) && s.ending == (who == 1)
+    }
+    let back = Dive.new(reef, Log.read(d.log.write()) ?? Log.new())
+    back.seat(reef, 0, A)
+    back.seat(reef, 1, B)
+    assert !back.shelf(0).ending && back.shelf(1).ending
+}
+
+/// Settles every question of both pages, with whoever is here in agreement.
+fn Dive.close_case(mut d: Dive, reef: Reef) {
+    for q in Question.values() {
+        d.pin_all(reef, q)
+        for who in 0u64..2 { if d.divers[who].here { d.choose(reef, who, .Mark { question: q, answer: right_answer(q) }) } }
+    }
+}
+
+test "page two’s end comes to whoever dived for the case, and never by itself to someone new" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    // B climbs out once with an empty bag, and is gone for good before the first answer.
+    d.seat(reef, 1, B)
+    d.climb(1)
+    d.leave(1)
+    d.hold(1, HOLD + 1.0)
+    d.close_case(reef)
+    d.seat(reef, 1, "newcomer")
+    assert d.shelf(0).ending && !d.shelf(1).ending && d.shelf(1).case.closed(.Two)
+    // Helping out later changes nothing, nor does a save.
+    d.climb(1)
+    d.log.learn("newcomer", "lingcod")
+    let back = Dive.new(reef, Log.read(d.log.write()) ?? Log.new())
+    back.seat(reef, 0, B)
+    back.seat(reef, 1, "newcomer")
+    assert back.shelf(0).ending && !back.shelf(1).ending
+}
+
+test "a case worked out before the log kept who was in on it still owes them its end" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.close_case(reef)
+    d.log.learn(B, "octopus")
+    let old = ""
+    for line in d.log.write().split("\n") { if line.len() > 0 && !line.starts_with("crew ") { old.push("$line\n") } }
+    let back = Dive.new(reef, Log.read(old) ?? Log.new())
+    back.seat(reef, 0, B)
+    back.seat(reef, 1, "newcomer")
+    assert back.shelf(0).ending && !back.shelf(1).ending
 }

@@ -121,6 +121,41 @@ fn kirby_clue() -> Facts {
     }
 }
 
+/// What a water sample was tested for: its nitrate in micromoles a litre, and its salt in tenths of a gram
+/// a kilo. Farm water adds nitrate and takes salt away. The docks are one part of it to nine of the bay.
+@derive(Copy) pub struct Reading { pub nitrate: u64, pub salt: u64 }
+pub const FARM_WATER: Reading = Reading { nitrate: 1000, salt: 50 }
+pub const DOCK_WATER: Reading = Reading { nitrate: 104, salt: 307 }
+pub const PIPE_WATER: Reading = Reading { nitrate: 1500, salt: 336 }
+pub const LINE_NEAR: Reading = Reading { nitrate: 12, salt: 336 }
+pub const LINE_FAR: Reading = Reading { nitrate: 34, salt: 336 }
+
+pub fn Reading.nitrate_words(r: Reading) -> str { if r.nitrate < 1000 { "${r.nitrate}" } else { "${r.nitrate / 1000},${r.nitrate % 1000 / 100}${r.nitrate % 100 / 10}${r.nitrate % 10}" } }
+/// The near end of the Anchovy Line with enough farm water let in to give it the far end's nitrate.
+fn thinned() -> Reading {
+    let (near, far, farm) = (LINE_NEAR, LINE_FAR, FARM_WATER)
+    let share = (far.nitrate - near.nitrate).to_f64() / (farm.nitrate - near.nitrate).to_f64()
+    Reading { nitrate: far.nitrate, salt: std.f64.round(near.salt.to_f64() - share * (near.salt - farm.salt).to_f64()).to_u64() }
+}
+pub fn Reading.salt_words(r: Reading) -> str { "${r.salt / 10}.${r.salt % 10}" }
+
+fn salt_clue(r: Reading, place: str, note: str) -> Facts {
+    Facts { latin: "Nitrate, ${r.nitrate_words()} μmol/L · salinity ${r.salt_words()}", name: "Water sample, $place", rank: .Sample, note: note.clone() }
+}
+fn farm_clue() -> Facts { salt_clue(FARM_WATER, "farm channel", "Taken up the Old Salinas Arm, where ditches drain the fields. Nearly fresh.") }
+fn docks_clue() -> Facts { salt_clue(DOCK_WATER, "the docks", "Taken among the pilings, where the farm channel’s water meets the bay’s.") }
+fn pipe_clue() -> Facts { salt_clue(PIPE_WATER, "under the jetty", "Taken beside the pipe, behind the pump, before the water had time to mix.") }
+fn line_near_clue() -> Facts { salt_clue(LINE_NEAR, "Anchovy Line, near, again", "Taken again where the line leaves the kelp, and tested for salt this time.") }
+fn line_far_clue() -> Facts { salt_clue(LINE_FAR, "Anchovy Line, far, again", "Taken again at the last of the line before the dark, and tested for salt this time.") }
+
+/// The three companies' signs. A note says what a company does. Its mark is for the divers to see.
+fn sign_clue(name: str, does: str) -> Facts {
+    Facts { latin: "Painted board, weathered", name: "Sign, $name", rank: .Evidence, note: "It fell off the docks and lies face up in the mud. Under the mark it says: $does." }
+}
+fn thole_clue() -> Facts { sign_clue("Thole & Marrow", "minerals from the seabed") }
+fn scarrowby_clue() -> Facts { sign_clue("Scarrowby Dredging", "harbors and channels, kept deep") }
+fn venmarrick_clue() -> Facts { sign_clue("Venmarrick Survey", "seabed surveys and charts") }
+
 /// What the wrecked hammer leaves.
 fn plate_clue() -> Facts {
     Facts {
@@ -155,6 +190,14 @@ fn otter_clue() -> Facts {
     }
 }
 
+/// What the wrecked pump leaves. No question on page two needs it.
+fn grit_clue() -> Facts {
+    Facts {
+        latin: "Grit, 40 g, sieved", name: "Black grit from the pump", rank: .Evidence
+        note: "Caught in the pump’s strainer. Black, sharp-edged and heavier than it looks, with a brassy glint when it is turned to the light. The sand in the basin is pale and round."
+    }
+}
+
 /// Every question, in the order they stand on their pages. To add one, give it a line here, its page and
 /// its puzzle below, and its figure in `client/board.blood`. Saves hold these by name.
 @derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Question { Nitrate, Sickness, Ammonite, Hammering, SickFish, Water, Machine }
@@ -171,10 +214,8 @@ pub struct Puzzle {
     pub ask: str
     /// The clues that bear on it. All of them have to be pinned before its answers open.
     pub needs: Vec<Item>
-    /// A question with none can't be answered yet: the clues that would settle it are in water nobody can
-    /// dive. It takes the clues there are, and keeps its page open.
     pub answers: Vec<Answer>
-    /// What the page says once it is answered, or from its first pinned clue on if it has no answers.
+    /// What the page says once it is answered.
     pub close: str
 }
 
@@ -237,15 +278,23 @@ pub fn Question.puzzle(q: Question) -> Puzzle {
         }
         .Water => Puzzle {
             ask: "Which water feeds the bloom?"
-            needs: [.NitrateKirby]
-            answers: []
-            close: "Kirby Park reads $KIRBY. The rest of the slough is still to be sampled."
+            needs: [.NitrateKirby, .NitrateFarm, .NitrateDocks, .SaltAnchovyNear, .SaltAnchovyFar, .NitratePipe]
+            answers: [
+                wrong("farms", "The farms’ water, down the old river arm", "Farm water takes salt away. Enough of it to lift the line from ${LINE_NEAR.nitrate} to ${LINE_FAR.nitrate} would bring its salt down to about ${thinned().salt_words()}. It stays at ${LINE_FAR.salt_words()}."),
+                wrong("marsh", "The marsh at the head of the slough", "Kirby Park lies up in the marsh, and it reads only $KIRBY."),
+                right("pipe", "The water from the pipe under the jetty"),
+            ]
+            close: "Along the Anchovy Line the nitrate climbs and the salt never moves. The pipe’s water is rich in nitrate and as salty as the bay. No other water here is both."
         }
         .Machine => Puzzle {
             ask: "Whose machine was it?"
-            needs: [.DroneHousing, .BrokenSensor, .HammerPlate]
-            answers: []
-            close: "No piece shows the whole mark, and none has a name. It will take more to say whose."
+            needs: [.DroneHousing, .BrokenSensor, .HammerPlate, .SignScarrowby, .SignThole, .SignVenmarrick]
+            answers: [
+                wrong("scarrowby", "Scarrowby Dredging", "Its sign has the pin, but a bucket hangs where the hammer’s plate has teeth."),
+                right("thole", "Thole & Marrow"),
+                wrong("venmarrick", "Venmarrick Survey", "Its sign has the teeth, but a sextant stands where the drone’s mark has a pin."),
+            ]
+            close: "The two halves make one mark, and it is on Thole & Marrow’s sign. The drone, the sensor and the hammer are all theirs."
         }
     }
 }
@@ -269,8 +318,11 @@ pub fn CasePage.words(p: CasePage) -> PageWords {
             name: "Page one", head: "PAGE ONE", title: "What is wrong with the bay?"
             end: "Something out toward Moss Landing may be feeding the bloom, and someone is dumping rock in the bay. The next page asks who."
         }
-        // Two of its questions can't be answered yet, so it has no last words.
-        .Two => PageWords { name: "Page two", head: "PAGE TWO", title: "Who is doing this?", end: "" }
+        // What they are after is for page three.
+        .Two => PageWords {
+            name: "Page two", head: "PAGE TWO", title: "Who is doing this?"
+            end: "The pipe feeds the bloom, and the machines that hammer the seabed are Thole & Marrow’s. The pipe runs on into the dark, toward the canyon. What are they after down there? The story rests here for now."
+        }
     }
 }
 
@@ -289,9 +341,9 @@ struct Verdict { question: Question, answer: u64, by: Vec<str> }
 @derive(Copy) struct Mark { who: u64, question: Question, answer: u64 }
 
 /// The board as a party's log keeps it.
-pub struct Board { pins: Vec<Item>, verdicts: Vec<Verdict>, marks: Vec<Mark> }
+pub struct Board { pins: Vec<Item>, verdicts: Vec<Verdict>, marks: Vec<Mark>, follow: Option<Question> }
 
-fn Board.new() -> Board { Board { pins: [], verdicts: [], marks: [] } }
+fn Board.new() -> Board { Board { pins: [], verdicts: [], marks: [], follow: .None } }
 
 /// The pins and settled answers as lines of the log's file.
 fn Board.write(b: Board, mut out: str) {
@@ -301,12 +353,17 @@ fn Board.write(b: Board, mut out: str) {
         for who in v.by { out.push(" $who") }
         out.push("\n")
     }
+    if b.follow is .Some(q) { out.push("follow ${q.name()}\n") }
 }
 
 /// Takes in one of those lines. Returns whether it was one this game knows.
 fn Board.read_line(mut b: Board, words: [str]) -> bool {
     if words[0] == "pin" && words.len() == 2 && Item.from_name(words[1]) is .Some(item) {
         b.pins.push(item)
+        return true
+    }
+    if words[0] == "follow" && words.len() == 2 && Question.from_name(words[1]) is .Some(q) {
+        b.follow = .Some(q)
         return true
     }
     if words[0] != "settled" || words.len() < 4 { return false }
@@ -322,7 +379,7 @@ fn Board.read_line(mut b: Board, words: [str]) -> bool {
 
 /// Whether the party has worked out page `p`.
 fn Board.worked_out(b: Board, p: CasePage) -> bool {
-    Case { pins: [], settled: [Settled { question: v.question, answer: v.answer, yours: false, theirs: false } for v in b.verdicts], marks: [] }.closed(p)
+    Case { pins: [], settled: [Settled { question: v.question, answer: v.answer, yours: false, theirs: false } for v in b.verdicts], marks: [], follow: .None }.closed(p)
 }
 
 /// A settled answer, and whether you or your buddy had a hand in it.
@@ -331,12 +388,12 @@ fn Board.worked_out(b: Board, p: CasePage) -> bool {
 /// An answer you or your buddy has marked.
 @derive(Copy) pub struct Marked { pub question: Question, pub answer: u64, pub yours: bool }
 
-/// The board as one diver sees it.
-pub struct Case { pub pins: Vec<Item>, pub settled: Vec<Settled>, pub marks: Vec<Marked> }
+/// The board as one diver sees it. `follow` is the question the party chose to follow, if they have.
+pub struct Case { pub pins: Vec<Item>, pub settled: Vec<Settled>, pub marks: Vec<Marked>, pub follow: Option<Question> }
 
 fn Dive.case(d: Dive, seat: u64) -> Case {
     let b = d.log.board
-    let c = Case { pins: b.pins.clone(), settled: [], marks: [Marked { question: m.question, answer: m.answer, yours: m.who == seat } for m in b.marks] }
+    let c = Case { pins: b.pins.clone(), settled: [], marks: [Marked { question: m.question, answer: m.answer, yours: m.who == seat } for m in b.marks], follow: b.follow }
     for v in b.verdicts {
         let s = Settled { question: v.question, answer: v.answer, yours: false, theirs: false }
         for who in v.by { if who == d.who[seat] { s.yours = true } else { s.theirs = true } }
@@ -382,9 +439,6 @@ pub fn Case.marked(c: Case, q: Question, yours: bool) -> Option<u64> {
     .None
 }
 
-/// Whether a question can be answered yet.
-pub fn Question.answerable(q: Question) -> bool { q.puzzle().answers.len() > 0 }
-
 /// Whether every question that belongs to page `p` is answered.
 pub fn Case.closed(c: Case, p: CasePage) -> bool {
     for q in Question.values() { if q.page() == p && c.solved(q).is_none() { return false } }
@@ -429,6 +483,42 @@ pub fn Shelf.loose_on(s: Shelf, p: CasePage) -> Vec<Item> {
     [item for item in s.loose() if here.any({ q => q.puzzle().needs.contains(item) })]
 }
 
+/// The Anchovy Line's samples taken again, for their salt.
+fn Item.retake(i: Item) -> bool { i is .SaltAnchovyNear | .SaltAnchovyFar }
+
+/// What a diver is told to go and look for, while a clue to `q` that nobody has logged is all that is wanted.
+pub fn Shelf.seeks(s: Shelf, q: Question) -> str {
+    for item in q.puzzle().needs {
+        if s.case.pins.contains(item) || s.entries.any({ e => e.item == item }) { continue }
+        match item {
+            // The places they still need say enough.
+            .NitrateFarm | .NitrateDocks => return ""
+            .SaltAnchovyNear | .SaltAnchovyFar => return "The Anchovy Line was never tested for salt."
+            .SignScarrowby | .SignThole | .SignVenmarrick => return "No piece shows the whole mark."
+            _ => {}
+        }
+    }
+    ""
+}
+
+/// Page one is worked out, so the Anchovy Line's two ends are worth sampling again, in the same places.
+fn Dive.lay_retakes(mut d: Dive) {
+    for l in mut d.haul {
+        let .Find { item } = l.thing else { continue }
+        if item.retake() { l.lot = .Lying }
+        if item.retaken() && l.lot == Lot.Lying { l.lot = .Away }
+    }
+}
+/// Those same samples as page one had them.
+fn Item.retaken(i: Item) -> bool { i is .NitrateAnchovy1 | .NitrateAnchovy3 }
+
+/// Whether a find lies on the reef as an evening begins.
+fn Log.lies(l: Log, item: Item) -> bool {
+    if item.retake() { return l.board.worked_out(.One) }
+    if item.retaken() { return !l.board.worked_out(.One) }
+    !l.done_with(item)
+}
+
 /// Pins a loose clue to the question it bears on, for the diver in seat `who`. The board only offers
 /// what can be done, so a choice that can't be was overtaken by the buddy's and needs no word.
 fn Dive.pin(mut d: Dive, who: u64, item: Item, q: Question) -> Option<Refusal> {
@@ -457,7 +547,11 @@ fn Dive.mark(mut d: Dive, who: u64, q: Question, answer: u64) -> Option<Refusal>
         by.push(d.who[i].clone())
     }
     d.log.board.marks.retain { m => m.question != q }
+    let opened = d.log.board.worked_out(.One)
+    for who in d.log.hands() { d.log.lets_in(who) }
+    for i in 0u64..2 { if d.stays(i) { d.log.lets_in(d.who[i].clone()) } }
     d.log.board.verdicts.push(Verdict { question: q, answer, by })
+    if !opened && d.log.board.worked_out(.One) { d.lay_retakes() }
     .None
 }
 
@@ -484,10 +578,11 @@ fn Case.write(c: Case, mut p: Pen) {
         p.byte(m.answer.to_u8())
         p.byte(if m.yours { 1 } else { 0 })
     }
+    p.byte(match c.follow { .Some(q) => q.tag().to_u8(), .None => NO_ONE })
 }
 
 fn read_case(mut r: std.bytes.Reader) -> Option<Case> {
-    let c = Case { pins: [], settled: [], marks: [] }
+    let c = Case { pins: [], settled: [], marks: [], follow: .None }
     for _i in 0..r.u8()? { c.pins.push(Item.at(r.u8()?.to_u64())?) }
     for _i in 0..r.u8()? {
         let question = Question.at(r.u8()?.to_u64())?
@@ -496,5 +591,6 @@ fn read_case(mut r: std.bytes.Reader) -> Option<Case> {
         c.settled.push(Settled { question, answer, yours: whose & 1 != 0, theirs: whose & 2 != 0 })
     }
     for _i in 0..r.u8()? { c.marks.push(Marked { question: Question.at(r.u8()?.to_u64())?, answer: r.u8()?.to_u64(), yours: r.u8()? == 1 }) }
+    c.follow = Question.at(r.u8()?.to_u64())
     .Some(c)
 }

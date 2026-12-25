@@ -39,6 +39,16 @@ namespace rules
     BatRaySwab,
     HeartbeatRecording,
     OtterSerum,
+    NitrateFarm,
+    NitrateDocks,
+    NitratePipe,
+    SaltAnchovyNear,
+    SaltAnchovyFar,
+    SignThole,
+    SignScarrowby,
+    SignVenmarrick,
+    WhaleBone,
+    BlackGrit,
 }
 
 pub struct Facts {
@@ -112,6 +122,19 @@ pub fn Item.facts(i: Item) -> Facts {
         .BatRaySwab => ray_clue()
         .HeartbeatRecording => heartbeat_clue()
         .OtterSerum => otter_clue()
+        .NitrateFarm => farm_clue()
+        .NitrateDocks => docks_clue()
+        .NitratePipe => pipe_clue()
+        .SaltAnchovyNear => line_near_clue()
+        .SaltAnchovyFar => line_far_clue()
+        .SignThole => thole_clue()
+        .SignScarrowby => scarrowby_clue()
+        .SignVenmarrick => venmarrick_clue()
+        .WhaleBone => Facts {
+            latin: "Eschrichtius robustus", name: "Ear bone of a gray whale", rank: .Fossil, pry: true
+            note: "Heavy as stone and folded like a shell. It carried sound from the sea to a whale that has lain up this channel longer than the farms have. While your party has it, buddies bring each other back twice as fast."
+        }
+        .BlackGrit => grit_clue()
     }
 }
 
@@ -122,7 +145,7 @@ pub fn Item.once(i: Item) -> bool {
 }
 
 /// The zone a find is from. Until that zone is open the shelf does not count it as missing.
-pub fn Item.zone(i: Item) -> Zone { match i { .NitrateKirby | .OlympiaOyster | .HammerPlate | .RidgeCore | .BatRaySwab | .HeartbeatRecording | .OtterSerum => .ElkhornSlough, _ => .CanneryRow } }
+pub fn Item.zone(i: Item) -> Zone { match i { .NitrateKirby | .OlympiaOyster | .HammerPlate | .RidgeCore | .BatRaySwab | .HeartbeatRecording | .OtterSerum | .NitrateFarm | .NitrateDocks | .NitratePipe | .SignThole | .SignScarrowby | .SignVenmarrick | .WhaleBone | .BlackGrit => .ElkhornSlough, _ => .CanneryRow } }
 
 /// Where a find lies on the reef.
 @derive(Copy) pub struct Spot { pub item: Item, pub at: Uv }

@@ -3,13 +3,13 @@
 /// All of them read one array of globals, `G`, which `View.globals` fills in.
 namespace client
 
-pub const GLOBALS: u64 = 22
+pub const GLOBALS: u64 = 24
 
 pub const HEAD: str = r#"#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2DShadow;
-uniform vec4 G[22];
+uniform vec4 G[24];
 #define TIME G[3].w
 #define BACK G[3].xyz
 #define DIVER G[10].xyz
@@ -22,6 +22,8 @@ uniform vec4 G[22];
 #define BED G[9].w
 // How much of the usual silt hangs over the floor.
 #define SILT (1.0 - G[18].w)
+// On a night dive, how strongly what lives shows its own light: most with your lamp down to an ember, and 0 by day.
+#define LIVING G[21].z
 vec4 project(vec3 p) {
   vec4 q = vec4(p, 1.0);
   if (G[19].x > 0.5) return vec4(dot(G[4], q), dot(G[5], q), dot(G[6], q), dot(G[7], q));
@@ -85,6 +87,34 @@ float gaps(vec3 p) {
   q += vec2(sin(TIME * 0.72 + q.x * 0.055), cos(TIME * 0.47 + q.y * 0.07)) * 0.45;
   return smoothstep(0.38, 0.76, noise(vec3(q * 0.40, TIME * 0.05)) * 0.64 + noise(vec3(q * 1.45, TIME * 0.13)) * 0.36);
 }
+/// Daylight past the highway's two decks, which shade all under them: 1 in the open, near 0 beneath one.
+float decks(vec3 p) {
+  if (G[22].y <= 0.0) return 1.0;
+  vec2 q = p.xz + p.y * vec2(0.42, 0.16);
+  return mix(0.06, 1.0, smoothstep(3.7, 4.1, abs(abs((q.x - q.y) * 0.70711 - G[22].x) - G[22].y)));
+}
+/// The same, with the shade of the railing along each side of a deck: a rail, and a post every 1.5 metres.
+float railed(vec3 p) {
+  if (G[22].y <= 0.0) return 1.0;
+  vec2 q = p.xz + p.y * vec2(0.42, 0.16);
+  float out_by = abs(abs((q.x - q.y) * 0.70711 - G[22].x) - G[22].y) - 3.9, along = -(q.x + q.y) * 0.70711;
+  float soft = 0.05 - p.y * 0.012;
+  float post = smoothstep(0.17 + soft, 0.17 - soft, abs(fract(along / 1.5) - 0.5) * 1.5) * smoothstep(1.55, 1.45, out_by);
+  float rail = smoothstep(0.15 + soft, 0.15 - soft, abs(out_by - 1.4));
+  return decks(p) * (1.0 - 0.45 * max(post, rail) * step(0.0, out_by));
+}
+/// Headlights that spill over a deck's railings as something drives along it. They reach a few metres down.
+/// `G[23]` has where the nearest on each deck is along it and how bright; the two decks run opposite ways.
+vec3 headlights(vec3 p) {
+  if (G[22].y <= 0.0 || G[23].y + G[23].w <= 0.0) return vec3(0.0);
+  float u = (p.x - p.z) * 0.70711 - G[22].x, v = -(p.x + p.z) * 0.70711, sum = 0.0;
+  for (int i = 0; i < 2; i++) {
+    vec2 car = i == 0 ? G[23].xy : G[23].zw;
+    float side = i == 0 ? -1.0 : 1.0, ahead = (v - car.x) * side, by = abs(abs(u - side * G[22].y) - 4.9) - 0.45;
+    sum += car.y * exp(-by * by * 14.0) * smoothstep(-0.2, 0.5, ahead) * exp(-max(ahead, 0.0) * 0.42);
+  }
+  return vec3(1.0, 0.88, 0.50) * sum * exp(min(p.y, 0.0) * 0.75);
+}
 /// The bright net the swell throws. Murk smears it away within a few metres of the surface.
 float ripples(vec3 p) {
   vec2 q = p.xz * 0.95 + p.y * 0.18, i = q; float t = TIME * 0.45;
@@ -96,12 +126,24 @@ float ripples(vec3 p) {
 }
 /// Daylight left at height y: the sea keeps green, and takes red first.
 vec3 daylight(float y) { return SUN * exp(min(y, 0.0) * vec3(0.150, 0.068, 0.080)); }
+/// The warm light of an ember, which falls on whatever is under its diver, however far down the floor is.
+/// `G[22].z` is yours and `G[22].w` your buddy's, 0 by day.
+vec3 embers(vec3 p, vec3 n) {
+  if (LIVING <= 0.0) return vec3(0.0);
+  // Both at once, since this is worked out for every dot on the plate.
+  vec2 x = vec2(G[10].x, G[11].x) - p.x, y = vec2(G[10].y, G[11].y) - p.y, z = vec2(G[10].z, G[11].z) - p.z;
+  vec2 by = max(1.0 - (x * x + z * z) * 0.048, 0.0);
+  float sum = dot(G[22].zw * by * by, clamp(y * 0.8 + 0.4, 0.0, 1.0)) * 0.85;
+  return vec3(1.0, 0.66, 0.36) * sum * (0.35 + 0.65 * max(n.y, 0.0));
+}
 vec3 light(vec3 p, vec3 n, vec3 base, float thin, float gloss) {
-  vec3 day = daylight(p.y);
+  vec3 day = daylight(p.y) * railed(p);
   float open = gaps(p);
   vec3 c = base * (mix(vec3(0.014, 0.030, 0.032), vec3(0.17, 0.21, 0.155), n.y * 0.5 + 0.5) * day * (0.55 + 0.65 * open) + 0.004);
+  // The moon is too dim to throw a net of light, and it is slow to work out.
   float net = exp(p.y * 0.30);
-  if (n.y > 0.0 && thin < 0.5) c += base * day * vec3(0.62, 0.72, 0.46) * n.y * open * (0.34 + (net > 0.06 && p.y < 0.0 ? ripples(p) * net * 1.5 : 0.0));
+  if (n.y > 0.0 && thin < 0.5) c += base * day * vec3(0.62, 0.72, 0.46) * n.y * open * (0.34 + (net > 0.06 && p.y < 0.0 ? (LIVING > 0.0 ? 0.4 : ripples(p)) * net * 1.5 : 0.0));
+  c += base * headlights(p) * 1.6;
   c += base * thin * vec3(1.15, 0.95, 0.38) * day * (0.05 + 0.34 * open);
   for (int i = 0; i < 2; i++) {
     vec4 who = G[10 + i];
@@ -116,6 +158,7 @@ vec3 light(vec3 p, vec3 n, vec3 base, float thin, float gloss) {
     float face = mix(max(dot(n, to), 0.0), abs(dot(n, to)) * 0.6 + 0.35, thin);
     c += b * s * (grain * face + gloss * pow(max(dot(n, normalize(to + BACK)), 0.0), 40.0));
   }
+  c += grain * embers(p, n);
   b = landed(beam(p, G[14], G[15], to));
   c += b * grain * mix(max(dot(n, to), 0.0), 0.7, thin);
   return c;
@@ -136,7 +179,7 @@ float thick(vec3 p) {
 /// water this side of p that shines, so whatever is lost in it leaves no edge.
 vec3 veil(vec3 p) {
   float up = exp(min(p.y + max(dot(DIVER - p, BACK), 0.0) * BACK.y, 0.0) * 0.26);
-  return WATER * mix(vec3(0.62, 0.96, 1.42), vec3(1.20, 1.04, 0.76), up) * (0.10 + 1.45 * SUN * up);
+  return WATER * mix(vec3(0.62, 0.96, 1.42), vec3(1.20, 1.04, 0.76), up) * (0.10 + 1.45 * SUN * up * mix(0.25, 1.0, railed(p)));
 }
 vec3 murk(vec3 c, vec3 p) { return mix(c, veil(p), thick(p)); }
 /// A surface seen through the water. Alpha keeps how clearly, which the finish softens by.
@@ -168,6 +211,18 @@ vec3 waterline(vec3 c, vec3 p) {
   float foam = wash * smoothstep(0.50 - wash * 0.20, 1.00 - wash * 0.18, torn);
   return c * (1.0 - 0.35 * by * smoothstep(0.18, 0.0, up) * step(0.0, up)) + vec3(0.17, 0.25, 0.22) * SUN * (foam * 0.85 + wash * 0.10) * by;
 }
+/// Motes of cold light on what lives, gathered in knots with dark between, waking and fading as a slow wave passes.
+/// `fine` is grain the surface has already worked out for its paint, 0 to 1, and `many` how much of it shines.
+float motes(vec3 p, float fine, float many) {
+  float knot = smoothstep(0.50, 0.72, noise(p * 0.60 + vec3(TIME * 0.09, 7.0, -TIME * 0.06)));
+  return knot * (smoothstep(1.0 - many, 1.0, fine) + 0.06);
+}
+/// The faint edge the moon leaves on stone, sand and weed, so that they stand out from the water behind them.
+#define MOONLIT vec3(0.006, 0.018, 0.027)
+/// How nearly edge on a surface is, where a skin of small lives shows most.
+float brink(vec3 n) { float e = 1.0 - abs(dot(n, BACK)); return e * e; }
+/// Adds light of its own to a surface already `seen` through the water, which hides only some of it.
+vec4 alight(vec4 c, vec3 glow) { return vec4(c.rgb + glow * LIVING * (0.4 + 0.6 * c.a), c.a); }
 vec3 bump(vec3 p, vec3 n, float h) {
   vec3 dx = dFdx(p), dy = dFdy(p), r1 = cross(dy, n), r2 = cross(n, dx);
   float det = dot(dx, r1);
@@ -260,6 +315,7 @@ void main() {
     lit *= 1.0 - G[21].x * smoothstep(1.0, 0.3, length(vec2(w.y * o.x - w.x * o.y, w.x * o.x + w.y * o.y) / vec2(1.70, 0.85)));
   }
   color = seen(waterline(lit, p), p);
+  if (LIVING > 0.0) color = alight(color, mix(vec3(0.02, 0.30, 0.42), vec3(0.20, 0.10, 0.55), m.y) * motes(p, fine, 0.15) * 0.55 * (1.0 - 0.7 * m.w) + MOONLIT * brink(normalize(n)));
 }"#
 
 pub const ROCK_VS: str = r#"
@@ -284,6 +340,8 @@ void main() {
   base = mix(base, mix(vec3(0.62, 0.075, 0.15), vec3(0.80, 0.42, 0.40), smoothstep(0.12, 0.0, length(cell))), bloom);
   vec3 k = bump(p, g, crag * 0.24 + grit * 0.040 + bloom * 0.03);
   color = seen(waterline(light(p, k, base, 0.0, 0.05), p), p);
+  // Strawberry anemones really do shine back red in blue light.
+  if (LIVING > 0.0) color = alight(color, bloom * vec3(0.85, 0.10, 0.26) * 0.8 + vec3(0.02, 0.26, 0.34) * motes(p, grit, 0.15) * (0.25 + 1.5 * brink(g)) + MOONLIT * brink(g));
 }"#
 
 /// Reads kelp from the rows `Forest.lay_out` writes: the movers in the first, then for each plant its twist
@@ -420,6 +478,8 @@ void main() {
   // Lacy white crusts on the old ones.
   base = mix(base, vec3(0.42, 0.40, 0.35), smoothstep(0.66, 0.74, wrinkle * 0.7 + worn * 0.3) * step(0.62, fract(skin.z * 2.71)) * 0.8);
   color = seen(light(p, normalize(k + vec3(wrinkle - 0.5, 0.0, worn - 0.5) * 0.5), base, 1.0, 0.05), p);
+  // On kelp it runs along the edges of the blades.
+  if (LIVING > 0.0) { float e = smoothstep(0.45, 0.95, abs(skin.y)); color = alight(color, vec3(0.03, 0.42, 0.50) * motes(p, wrinkle, 0.12 + 0.12 * e) * (0.35 + 1.5 * e) + MOONLIT * 0.5 * e); }
 }"#
 
 pub const FLESH_VS: str = r#"
@@ -444,8 +504,10 @@ void main() {
   Matter m = Matter(base, 0.0, 0.18, 0.0, 1.0, vec3(0.0));
   // How much of the body one dot covers: finer paint than that would only shimmer.
   float dots = length(fwidth(on));
-  if (stuff > 19.5) suit(stuff, on, dots, min(spots, 1.0), k, m);
-  else if (stuff > 0.5) hide(stuff, on, dots, min(spots, 1.0), ill, k, m);
+#ifndef MACHINE
+  if (stuff > 19.5) suit(stuff, on, dots, min(spots, 1.0), k, m); else
+#endif
+  if (stuff > 0.5) hide(stuff, on, dots, min(spots, 1.0), ill, k, m);
   else m.paint = mix(base, base * mix(0.35, 1.7, smoothstep(0.35, 0.65, noise(p * 11.0))), min(spots, 1.0));
   float hid = max(spots - 1.0, 0.0);
   if (hid > 0.0) {
@@ -462,7 +524,13 @@ void main() {
   vec3 c = light(p, k, m.paint, 0.0, m.gloss * (1.0 - hid)) + m.paint * vec3(0.20, 0.42, 0.38) * rim * 0.9 * m.rim * (1.0 - hid);
   // The bright water overhead, lying along whatever is wet.
   if (m.sheen > 0.0) c += daylight(p.y) * vec3(0.55, 0.78, 0.72) * m.sheen * (1.0 - hid) * pow(max(dot(k, normalize(vec3(0.0, 1.0, 0.0) + BACK)), 0.0), 9.0);
-  color = vec4(murk(c + glow * (0.10 + rim * 1.25) + m.lit, p), 1.0);
+  color = seen(c + glow * (0.10 + rim * 1.25) + m.lit, p);
+  // By night an animal keeps an edge of cold light, unless it is hiding. A diver has a fainter one, and so has
+  // a machine, in the grey of moonlight on metal, so that only what lives seems to glow.
+  bool metal = stuff > 9.5 && stuff < 10.5 || stuff > 14.5 && stuff < 15.5;
+  if (LIVING > 0.0 && stuff > 0.5) color = alight(color, (stuff > 19.5 ? base * 0.8 + vec3(0.07, 0.11, 0.15) : metal ? vec3(0.20, 0.21, 0.23) : vec3(0.05, 0.50, 0.66)) * (0.07 + rim * 1.45) * (1.0 - hid));
+  // The finish never softens it.
+  color.a = 1.0;
 }"#
 
 pub const SPECK_VS: str = r#"
@@ -482,7 +550,7 @@ void main() {
   vec3 lit = beam(at, G[8], G[9], to);
   if (lit.g > 0.01) lit *= shadow(at);
   lit += beam(at, G[14], G[15], to);
-  c.rgb = (WATER * 2.6 + 0.035) * (near * 0.35 + up * 0.55) * cloud + lit / (1.0 + lit * 0.30) * (0.45 + 0.75 * cloud) + vec3(0.05, 0.62, 0.80) * how.y * 2.2;
+  c.rgb = (WATER * 2.6 + 0.035) * (near * 0.35 + up * 0.55) * cloud + lit / (1.0 + lit * 0.30) * (0.45 + 0.75 * cloud) + vec3(0.05, 0.62, 0.80) * how.y * (2.2 + 2.4 * G[21].z);
   c.rgb *= mix(0.45, 1.25, fract(odd * 13.7)) / (1.0 + (blur - 1.0) * 1.6);
   c.a = blur > 1.05 ? 1.0 : 0.6;
   q = corner;
@@ -528,9 +596,12 @@ void main() {
       vec3 way; vec3 b = beam(p, G[8], G[9], way);
       if (b.g > 0.002) sum += lamps * b * vec3(0.86, 1.0, 0.80) * shadow(p) * (0.06 + 2.0 * stuff * stuff + 0.42 * noise(p * 4.1 - TIME * 0.2)) * silt * 0.0085 * len;
       sum += lamps * beam(p, G[14], G[15], way) * vec3(0.86, 1.0, 0.80) * silt * 0.009 * len;
-      sum += (WATER * 3.5 + vec3(0.09, 0.10, 0.05)) * gaps(p) * (0.4 + 1.2 * stuff) * SUN * exp(p.y * 0.24) * 0.030 * len;
+      sum += (WATER * 3.5 + vec3(0.09, 0.10, 0.05)) * gaps(p) * decks(p) * (0.4 + 1.2 * stuff) * SUN * exp(p.y * 0.24) * 0.030 * len;
+      sum += headlights(p) * (0.5 + stuff) * 0.16 * len;
     }
   }
+  // By night the moon lies on the water overhead, so up and down show even where nothing else does.
+  if (LIVING > 0.0) sum += vec3(0.003, 0.018, 0.031) * LIVING * exp(min(mid.y, 0.0) * 0.26);
   color = vec4(sum, 1.0);
 }"#
 

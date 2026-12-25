@@ -6,7 +6,8 @@ namespace rules
 
 /// Where a seal hauls out, and the places in the water that it swims between, each with its height. It
 /// goes no farther than `STRAYS` from the nearest of them, and never to a `v` below `south`.
-struct Haunt { bank: Uv, waters: Vec<(Uv, f64)>, south: f64 = -1.0e9 }
+/// It leads a diver it has looked at to what it `shows`, if there is anything.
+struct Haunt { bank: Uv, waters: Vec<(Uv, f64)>, south: f64 = -1.0e9, shows: Option<P3> = Option<P3>.None }
 
 /// How far from its waters a diver is still worth a look, and how far off one catches its eye.
 const STRAYS: f64 = 13.0
@@ -36,6 +37,13 @@ const KEEPS_UP: f64 = 6.4
 const BURSTS: f64 = 5.6
 /// Seconds it stays at the surface for a breath, every few stretches it swims.
 const BREATHES: f64 = 2.5
+/// How it leads a diver: how fast, how far ahead before it stops and waits, how high over the rocks until it is
+/// nearly there, how near is there, and the most seconds it goes on.
+const LEADS_ON: f64 = 3.0
+const WAITS_AT: f64 = 5.2
+const LEADS_HIGH: f64 = -2.4
+const THERE: f64 = 2.6
+const LEADS_FOR: f64 = 75.0
 const BREATH_EVERY: u64 = 3
 /// How far it keeps off the floor and under the surface.
 const OFF_FLOOR: f64 = 0.55
@@ -50,6 +58,8 @@ const SEAL_TOP: f64 = -0.32
     Comes { who: u64, gone: f64 },
     Looks { who: u64, gone: f64 },
     Leaves { to: u64, gone: f64 },
+    /// Going ahead of diver `who` to what it has to show them, for `gone` seconds.
+    Leads { who: u64, gone: f64 },
 }
 
 @derive(Copy) pub struct Seal {
@@ -79,12 +89,12 @@ fn Place.seals_at(p: Place, reef: Reef) -> Vec<Seal> {
 
 pub fn Seal.ashore(s: Seal) -> bool { s.doing is .Hauled }
 /// The diver it minds, if it minds one.
-pub fn Seal.after(s: Seal) -> Option<u64> { match s.doing { .Comes { who, .. } => .Some(who), .Looks { who, .. } => .Some(who), _ => .None } }
+pub fn Seal.after(s: Seal) -> Option<u64> { match s.doing { .Comes { who, .. } => .Some(who), .Looks { who, .. } => .Some(who), .Leads { who, .. } => .Some(who), _ => .None } }
 
 /// Whether the banks lie bare: from the middle of the ebb until the flood begins.
 fn Tide.low(t: Tide, clock: f64) -> bool {
     let now = t.now(clock)
-    now.run == Run.Ebb || now.run == Run.Slack && t.phase(clock) > SLACK_LASTS
+    t.here && (now.run == Run.Ebb || now.run == Run.Slack && t.phase(clock) > SLACK_LASTS)
 }
 
 fn Haunt.water(h: Haunt, k: u64) -> P3 { h.waters[k].0.at_height(h.waters[k].1) }
@@ -122,16 +132,15 @@ fn Seal.swims_to(mut s: Seal, reef: Reef, goal: P3, speed: f64, dt: f64) {
     s.moves(reef, P3 { x: std.f64.sin(s.body.yaw) * pace, y: climb, z: std.f64.cos(s.body.yaw) * pace }, 3.0, dt)
 }
 
-/// The nearest diver this seal would go and look at. Nobody is worth it while someone is out of air, and
+/// The nearest diver seal `s`, which haunts `h`, would go and look at. Nobody is worth it while someone is out of air, and
 /// one who has a seal with them already has company.
-fn Dive.catches_eye(d: Dive, i: u64) -> Option<u64> {
-    let s = d.seals[i]
+fn Dive.catches_eye(d: Dive, s: Seal, h: Haunt) -> Option<u64> {
     if s.sated > 0.0 || d.divers.any({ v => v.here && v.down }) { return .None }
     let best = Option<u64>.None
     let near = NOTICES
     for k in 0u64..2 {
         let far = d.divers[k].body.at.dist(s.body.at)
-        if !d.divers[k].swimming() || far >= near || !d.place.seals[i].holds(d.divers[k].body.at) { continue }
+        if !d.divers[k].swimming() || far >= near || !h.holds(d.divers[k].body.at) { continue }
         if d.seals.any({ o => o.after() == .Some(k) }) { continue }
         best = .Some(k)
         near = far
@@ -139,12 +148,12 @@ fn Dive.catches_eye(d: Dive, i: u64) -> Option<u64> {
     best
 }
 
-/// The water farthest from diver `who`, for it to make off to.
-fn Dive.far_water(d: Dive, i: u64, who: u64) -> u64 {
+/// The water in `h` farthest from diver `who`, for a seal to make off to.
+fn Dive.far_water(d: Dive, h: Haunt, who: u64) -> u64 {
     let at = to_map(d.divers[who].body.at.x, d.divers[who].body.at.z)
     let best: u64 = 0
     let far: f64 = -1.0
-    let all = d.place.seals[i].waters
+    let all = h.waters
     for k in 0..all.len() {
         let off = hyp2(all[k].0.u - at.u, all[k].0.v - at.v)
         if off > far {
@@ -168,76 +177,97 @@ fn Dive.gives_room(d: Dive, mut s: Seal, dt: f64) {
 fn Dive.live_seals(mut d: Dive, reef: Reef, dt: f64) {
     for i in 0..d.seals.len() {
         let s = d.seals[i]
-        s.sated = std.f64.max(0.0, s.sated - dt)
-        let n = d.place.seals[i].waters.len()
-        if !s.ashore() { d.gives_room(mut s, dt) }
-        match s.doing {
-            .Hauled => {
-                s.body.at = s.bed
-                s.body.vel = P3.ZERO
-                if d.catches_eye(i) is .Some(who) { s.doing = .Comes { who, gone: 0.0 } }
-                else if !d.tide.low(d.clock) { s.doing = .Swims { to: 0, gone: 0.0 } }
-            }
-            .Swims { to, gone } => {
-                let rises = s.laps % BREATH_EVERY == BREATH_EVERY - 1
-                let goal = d.place.seals[i].water(to)
-                if rises { goal.y = SEAL_TOP }
-                // When the water drops it goes back to the bank it came from.
-                let home = d.tide.low(d.clock) && s.sated <= 0.0
-                if home { goal = s.bed }
-                let there = hyp2(goal.x - s.body.at.x, goal.z - s.body.at.z) < 1.2
-                s.swims_to(reef, goal, if there { 0.3 } else { AT_EASE }, dt)
-                if d.catches_eye(i) is .Some(who) { s.doing = .Comes { who, gone: 0.0 } }
-                else if there && home { s.doing = .Hauled }
-                else if there && (!rises || gone > BREATHES) {
-                    s.laps += 1
-                    s.doing = .Swims { to: (to + 1) % n, gone: 0.0 }
-                } else if there { s.doing = .Swims { to, gone: gone + dt } }
-            }
-            .Comes { who, gone } => {
-                let v = d.divers[who]
-                let from = s.body.at.less(v.body.at)
-                s.round = std.f64.atan2(from.x, from.z)
-                if gone > CATCHES_UP || !d.keeps_company(i, who) { s.leaves(d.far_water(i, who)) } else {
-                    // It aims for their side, not for them.
-                    let beside = v.body.at.plus(P3 { x: std.f64.sin(s.round), y: 0.0, z: std.f64.cos(s.round) }.times(BESIDE)).plus(v.body.vel.times(0.5))
-                    s.swims_to(reef, P3 { y: beside.y + 0.5, ..beside }, COMES_OVER + v.body.vel.length() * 0.6, dt)
-                    s.doing = if hyp2(from.x, from.z) < BESIDE + 0.8 { .Looks { who, gone: 0.0 } } else { .Comes { who, gone: gone + dt } }
-                }
-            }
-            .Looks { who, gone } => {
-                let v = d.divers[who]
-                let to = v.body.at.less(s.body.at)
-                let heads = P3 { x: v.stroke.x, y: 0.0, z: v.stroke.z }
-                s.pressed = if to.length() < TOO_NEAR && heads.dot(to.unit()) < -AT_IT { s.pressed + dt } else { std.f64.max(0.0, s.pressed - dt) }
-                if gone > STARES || s.pressed > CHASED || !d.keeps_company(i, who) { s.leaves(d.far_water(i, who)) } else {
-                    s.round += CIRCLES * (if i % 2 == 0 { 1.0 } else { -1.0 }) * dt
-                    if heads.length() > 0.5 {
-                        let ahead = std.f64.atan2(heads.x, heads.z)
-                        let side: f64 = if wrap_angle(s.round - ahead) < 0.0 { -1.0 } else { 1.0 }
-                        s.round += wrap_angle(ahead + side * FLANK - s.round) * ease(2.5, dt)
-                    }
-                    let beside = v.body.at.plus(P3 { x: std.f64.sin(s.round) * BESIDE, y: 0.45 + 0.35 * std.f64.sin(gone * 1.1), z: std.f64.cos(s.round) * BESIDE })
-                    let goal = beside.less(s.body.at)
-                    let vel = v.body.vel.plus(goal.times(1.8))
-                    if vel.length() > KEEPS_UP { vel = vel.unit().times(KEEPS_UP) }
-                    // It looks at whoever it is beside, unless it has to swim to keep up.
-                    s.heads(if v.body.vel.length() > 1.6 { v.body.vel.unit().times(1.5).plus(to.unit()) } else { to }, 3.0, dt)
-                    s.moves(reef, vel, 4.0, dt)
-                    s.doing = .Looks { who, gone: gone + dt }
-                }
-            }
-            .Leaves { to, gone } => {
-                s.swims_to(reef, d.place.seals[i].water(to), if gone < 2.2 { BURSTS } else { AT_EASE * 1.8 }, dt)
-                s.doing = if gone > MAKES_OFF { .Swims { to, gone: 0.0 } } else { .Leaves { to, gone: gone + dt } }
-            }
-        }
+        d.live_seal(mut s, d.place.seals[i], if i % 2 == 0 { 1.0 } else { -1.0 }, reef, dt)
         d.seals[i] = s
     }
 }
 
-/// Whether seal `i` would still go on minding diver `who`.
-fn Dive.keeps_company(d: Dive, i: u64, who: u64) -> bool { d.divers[who].swimming() && d.place.seals[i].holds(d.divers[who].body.at) && !d.divers.any({ v => v.here && v.down }) }
+/// One step of seal `s`, which haunts `h` and goes round divers the way `circles` says, 1 or -1.
+fn Dive.live_seal(d: Dive, mut s: Seal, h: Haunt, circles: f64, reef: Reef, dt: f64) {
+    s.sated = std.f64.max(0.0, s.sated - dt)
+    let n = h.waters.len()
+    if !s.ashore() { d.gives_room(mut s, dt) }
+    match s.doing {
+        .Hauled => {
+            s.body.at = s.bed
+            s.body.vel = P3.ZERO
+            if d.catches_eye(s, h) is .Some(who) { s.doing = .Comes { who, gone: 0.0 } }
+            else if !d.tide.low(d.clock) { s.doing = .Swims { to: 0, gone: 0.0 } }
+        }
+        .Swims { to, gone } => {
+            let rises = s.laps % BREATH_EVERY == BREATH_EVERY - 1
+            let goal = h.water(to)
+            if rises { goal.y = SEAL_TOP }
+            // When the water drops it goes back to the bank it came from.
+            let home = d.tide.low(d.clock) && s.sated <= 0.0
+            if home { goal = s.bed }
+            let there = hyp2(goal.x - s.body.at.x, goal.z - s.body.at.z) < 1.2
+            s.swims_to(reef, goal, if there { 0.3 } else { AT_EASE }, dt)
+            if d.catches_eye(s, h) is .Some(who) { s.doing = .Comes { who, gone: 0.0 } }
+            else if there && home { s.doing = .Hauled }
+            else if there && (!rises || gone > BREATHES) {
+                s.laps += 1
+                s.doing = .Swims { to: (to + 1) % n, gone: 0.0 }
+            } else if there { s.doing = .Swims { to, gone: gone + dt } }
+        }
+        .Comes { who, gone } => {
+            let v = d.divers[who]
+            let from = s.body.at.less(v.body.at)
+            s.round = std.f64.atan2(from.x, from.z)
+            if gone > CATCHES_UP || !d.keeps_company(h, who) { s.leaves(d.far_water(h, who)) } else {
+                // It aims for their side, not for them.
+                let beside = v.body.at.plus(P3 { x: std.f64.sin(s.round), y: 0.0, z: std.f64.cos(s.round) }.times(BESIDE)).plus(v.body.vel.times(0.5))
+                s.swims_to(reef, P3 { y: beside.y + 0.5, ..beside }, COMES_OVER + v.body.vel.length() * 0.6, dt)
+                s.doing = if hyp2(from.x, from.z) < BESIDE + 0.8 { .Looks { who, gone: 0.0 } } else { .Comes { who, gone: gone + dt } }
+            }
+        }
+        .Looks { who, gone } => {
+            let v = d.divers[who]
+            let to = v.body.at.less(s.body.at)
+            let heads = P3 { x: v.stroke.x, y: 0.0, z: v.stroke.z }
+            s.pressed = if to.length() < TOO_NEAR && heads.dot(to.unit()) < -AT_IT { s.pressed + dt } else { std.f64.max(0.0, s.pressed - dt) }
+            if gone > STARES && h.shows.is_some() && d.keeps_company(h, who) { s.doing = .Leads { who, gone: 0.0 } }
+            else if gone > STARES || s.pressed > CHASED || !d.keeps_company(h, who) { s.leaves(d.far_water(h, who)) } else {
+                s.round += CIRCLES * circles * dt
+                if heads.length() > 0.5 {
+                    let ahead = std.f64.atan2(heads.x, heads.z)
+                    let side: f64 = if wrap_angle(s.round - ahead) < 0.0 { -1.0 } else { 1.0 }
+                    s.round += wrap_angle(ahead + side * FLANK - s.round) * ease(2.5, dt)
+                }
+                let beside = v.body.at.plus(P3 { x: std.f64.sin(s.round) * BESIDE, y: 0.45 + 0.35 * std.f64.sin(gone * 1.1), z: std.f64.cos(s.round) * BESIDE })
+                let goal = beside.less(s.body.at)
+                let vel = v.body.vel.plus(goal.times(1.8))
+                if vel.length() > KEEPS_UP { vel = vel.unit().times(KEEPS_UP) }
+                // It looks at whoever it is beside, unless it has to swim to keep up.
+                s.heads(if v.body.vel.length() > 1.6 { v.body.vel.unit().times(1.5).plus(to.unit()) } else { to }, 3.0, dt)
+                s.moves(reef, vel, 4.0, dt)
+                s.doing = .Looks { who, gone: gone + dt }
+            }
+        }
+        .Leaves { to, gone } => {
+            s.swims_to(reef, h.water(to), if gone < 2.2 { BURSTS } else { AT_EASE * 1.8 }, dt)
+            s.doing = if gone > MAKES_OFF { .Swims { to, gone: 0.0 } } else { .Leaves { to, gone: gone + dt } }
+        }
+        .Leads { who, gone } => {
+            let v = d.divers[who]
+            // Once they have taken it, or lost interest, it is off.
+            if h.shows is .Some(goal) && gone < LEADS_FOR && d.keeps_company(h, who) {
+                let to = v.body.at.less(s.body.at)
+                let left = hyp2(goal.x - s.body.at.x, goal.z - s.body.at.z)
+                if left < THERE || hyp2(to.x, to.z) > WAITS_AT {
+                    // It turns back to them, and over the thing itself it sinks nearer to it.
+                    s.heads(to, 2.4, dt)
+                    let sinks = if left < THERE { std.f64.clamp(goal.y + 1.5 - s.body.at.y, -0.8, 0.8) } else { 0.0 }
+                    s.moves(reef, P3 { x: 0.0, y: sinks, z: 0.0 }, 2.0, dt)
+                } else { s.swims_to(reef, P3 { y: LEADS_HIGH, ..goal }, LEADS_ON, dt) }
+                s.doing = .Leads { who, gone: gone + dt }
+            } else { s.leaves(d.far_water(h, who)) }
+        }
+    }
+}
+
+/// Whether a seal that haunts `h` would still go on minding diver `who`.
+fn Dive.keeps_company(d: Dive, h: Haunt, who: u64) -> bool { d.divers[who].swimming() && h.holds(d.divers[who].body.at) && !d.divers.any({ v => v.here && v.down }) }
 
 fn Seal.leaves(mut s: Seal, to: u64) {
     s.sated = SEEN_ENOUGH
@@ -246,24 +276,33 @@ fn Seal.leaves(mut s: Seal, to: u64) {
 }
 
 fn Seal.write(s: Seal, mut p: Pen) {
-    let (doing, who, gone): (u8, u64, f64) = match s.doing {
+    s.doing.write(mut p)
+    p.body(s.body)
+}
+
+fn Seals.write(s: Seals, mut p: Pen) {
+    let (doing, who, gone): (u8, u64, f64) = match s {
         .Hauled => (0, 0, 0.0)
         .Swims { gone, .. } => (1, 0, gone)
         .Comes { who, gone } => (2, who, gone)
         .Looks { who, gone } => (3, who, gone)
         .Leaves { gone, .. } => (4, 0, gone)
+        .Leads { who, gone } => (5, who, gone)
     }
     p.byte(doing + who.to_u8() * 8)
     p.num(gone)
-    p.body(s.body)
 }
 
 /// Reads what `Seal.write` wrote into the same seal.
 fn read_seal(mut r: std.bytes.Reader, mut s: Seal) -> Option<()> {
+    s.doing = read_seals(mut r)?
+    s.body = read_body(mut r)?
+    .Some(())
+}
+
+fn read_seals(mut r: std.bytes.Reader) -> Option<Seals> {
     let did = r.u8()?
     let who = (did / 8 % 2).to_u64()
     let gone = read_num(mut r)?
-    s.doing = match did % 8 { 0 => .Hauled, 1 => .Swims { to: 0, gone }, 2 => .Comes { who, gone }, 3 => .Looks { who, gone }, _ => .Leaves { to: 0, gone } }
-    s.body = read_body(mut r)?
-    .Some(())
+    .Some(match did % 8 { 0 => .Hauled, 1 => .Swims { to: 0, gone }, 2 => .Comes { who, gone }, 3 => .Looks { who, gone }, 5 => .Leads { who, gone }, _ => .Leaves { to: 0, gone } })
 }

@@ -17,11 +17,11 @@ pub fn rank_name(rank: rules.Rank) -> str {
 }
 
 /// Draws find number `i` of the dive. It glints every few seconds, glows while the key would reach
-/// it, and rocks and tilts up out of its bed as it is worked loose.
-pub fn Mesh.find(mut m: Mesh, l: rules.Loot, i: u64, aimed: bool, clock: f32) {
+/// it, and rocks and tilts up out of its bed as it is worked loose. One that is `sought` shines softly all the while.
+pub fn Mesh.find(mut m: Mesh, l: rules.Loot, i: u64, aimed: bool, sought: bool, clock: f32) {
     let work = l.work.to_f32()
     let glint = std.f32.pow(std.f32.max(std.f32.sin(clock * 1.3 + i.to_f32() * 2.1), 0.0), 24.0) * 0.9
-    let lit = if aimed { 0.5 + std.f32.sin(clock * 6.0) * 0.12 + work * 0.6 } else { glint }
+    let lit = if aimed { 0.5 + std.f32.sin(clock * 6.0) * 0.12 + work * 0.6 } else if sought { std.f32.max(0.75 + std.f32.sin(clock * 1.6) * 0.35, glint) } else { glint }
     let turn = i.to_f32() * 1.7 + (if work > 0.0 { std.f32.sin(clock * 30.0) * 0.10 * work } else { 0.0 })
     let f = Frame.new(to_v3(l.at).add(v3(0.0, -0.08 + work * 0.12, 0.0)), turn, work * -0.30, std.f32.sin(clock * 23.0) * 0.06 * work)
     match l.thing {
@@ -156,6 +156,22 @@ fn Mesh.look(mut m: Mesh, item: rules.Item, f: Frame, lit: f32) {
         .NitrateAnchovy2 => m.vial(f, 0x82ac5c, lit)
         .NitrateAnchovy3 => m.vial(f, 0x9ca430, lit)
         .NitrateKirby => m.vial(f, 0x86b0a0, lit)
+        .NitrateFarm => m.vial(f, 0x8a7a3c, lit)
+        .NitrateDocks => m.vial(f, 0x7f8c58, lit)
+        .NitratePipe => m.vial(f, 0xb0a42c, lit)
+        .SaltAnchovyNear => m.vial(f, 0x6eb096, lit)
+        .SaltAnchovyFar => m.vial(f, 0x9ca430, lit)
+        .SignThole => m.sign(f, .Thole, lit)
+        .SignScarrowby => m.sign(f, .Scarrowby, lit)
+        .SignVenmarrick => m.sign(f, .Venmarrick, lit)
+        .WhaleBone => {
+            // Two folds of dense bone, rolled one over the other like a cowrie.
+            let bone = Skin { mottle: 0.5, ..shiny(0xd8c8a0, 0xffe8b0, lit * 0.8) }
+            m.lump(f, v3(0.0, 0.10, 0.0), v3(0.30, 0.13, 0.19), bone)
+            m.lump(f, v3(0.02, 0.17, 0.07), v3(0.25, 0.09, 0.11), bone)
+            m.lump(f, v3(0.01, 0.18, -0.045), v3(0.23, 0.035, 0.035), Skin.plain(0x2a2014))
+            m.lump(f, v3(-0.24, 0.12, -0.06), v3(0.10, 0.08, 0.09), bone)
+        }
         .OlympiaOyster => {
             m.lump(f, v3(0.0, 0.05, 0.0), v3(0.19, 0.06, 0.15), Skin { mottle: 0.9, ..shiny(0x5e5a50, 0xc8d8c0, lit * 0.6) })
             m.lump(f, v3(0.01, 0.085, 0.0), v3(0.155, 0.04, 0.115), Skin { color: rgb(0xb8c0a8), glow: rgb(0xa0d0b0).scale(0.2 + lit) })
@@ -202,6 +218,7 @@ fn Mesh.look(mut m: Mesh, item: rules.Item, f: Frame, lit: f32) {
         }
         .DroneHousing => m.housing(f, lit)
         .HammerPlate => m.hammer_plate(f, lit)
+        .BlackGrit => m.black_grit(f, lit)
         .RidgeCore => m.ridge_core(f, lit)
         .Ammonite => {
             m.lump(f, v3(0.0, 0.03, 0.0), v3(0.36, 0.11, 0.30), Skin { mottle: 0.4, ..shiny(0xc8c0ac, 0xffe0a0, lit * 0.5) })

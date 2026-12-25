@@ -3,13 +3,17 @@ namespace rules
 
 /// How the water looks: its colour, how much of the distance it hides, how far a lamp reaches as a
 /// multiple of the default, and how much daylight comes down.
-@derive(Copy) pub struct Water { pub color: u32, pub dark: f64, pub reach: f64, pub sun: f64 }
+/// `steady` is how little of it the tide changes, 0 to 1.
+@derive(Copy) pub struct Water { pub color: u32, pub dark: f64, pub reach: f64, pub sun: f64, pub steady: f64 = 0.0 }
 
 pub struct Area { pub name: str, pub sub: str, pub at: Uv, pub r: f64, pub water: Water }
 
 fn area(name: str, sub: str, at: Uv, r: f64, color: u32, dark: f64, reach: f64, sun: f64) -> Area {
     Area { name: name.clone(), sub: sub.clone(), at, r, water: Water { color, dark, reach, sun } }
 }
+
+/// The same area, with water the tide changes that much less.
+fn Area.steadied(move a: Area, by: f64) -> Area { Area { water: Water { steady: by, ..a.water }, ..a } }
 
 /// The area x, z lies deepest inside, or is nearest to.
 pub fn area_at(all: [Area], x: f64, z: f64) -> u64 {

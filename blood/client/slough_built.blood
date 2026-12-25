@@ -108,8 +108,16 @@ fn slough_built(reef: rules.Reef) -> Built needs { Gpu } {
     let b = Built { pieces: [] }
     let rng = rules.Rng.new(47)
     b.ramp(reef)
+    b.jetty(reef, mut rules.Rng.new(52))
     b.tide_gate(reef, mut rng)
+    b.bridge(reef, mut rng)
+    b.salinas(reef, mut rng)
+    b.docks(reef, mut rng)
     b.keep(flap_shape(0.0, 0.0), to_v3(rules.uv(rules.TUNNEL_U, rules.FLAP).at_height(-4.3)), 5.0)
     b.flap = .Some(b.pieces[b.pieces.len() - 1].mesh)
+    let shell = pump_shell()
+    let hull = Gpu.mesh(FLESH)
+    Gpu.fill(hull, shell.verts, shell.index)
+    b.hull = .Some(hull)
     b
 }

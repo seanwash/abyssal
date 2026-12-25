@@ -3,8 +3,8 @@
 /// zone, so each zone keeps its own while the party is elsewhere. What is in the log goes along.
 namespace rules
 
-/// A zone's evening while the party is elsewhere.
-struct Evening { zone: Zone, beasts: Vec<Beast>, drone: Drone, hammers: Vec<Hammer>, haul: Vec<Loot>, gate: Gate, tide: Tide, line: u64 }
+/// A zone's evening while the party is elsewhere. `stilled` is whether they had stopped the ebb pump when they left it.
+struct Evening { zone: Zone, beasts: Vec<Beast>, drone: Drone, hammers: Vec<Hammer>, pump: Pump, haul: Vec<Loot>, gate: Gate, tide: Tide, line: u64, stilled: bool, tonight: Sky, prize: Slot, won: bool, begun: bool }
 
 /// Whether the party may dive in `z`. Working out a page of the case opens the zone after it.
 fn Log.opens(l: Log, z: Zone) -> bool {
@@ -52,31 +52,42 @@ pub fn Dive.leaves_for(d: Dive) -> Option<Zone> {
 /// Takes the whole party to the zone `reef` is. Its evening goes on from where they left it, or begins.
 /// Everyone comes out at the station there, and what they carry comes with them.
 pub fn Dive.travel(mut d: Dive, reef: Reef) {
-    let here = Evening { zone: d.place.zone, beasts: std.mem.take(mut d.beasts), drone: d.drone, hammers: std.mem.take(mut d.hammers), haul: std.mem.take(mut d.haul), gate: d.gate, tide: d.tide, line: d.line }
+    let here = Evening { zone: d.place.zone, beasts: std.mem.take(mut d.beasts), drone: d.drone, hammers: std.mem.take(mut d.hammers), pump: d.pump, haul: std.mem.take(mut d.haul), gate: d.gate, tide: d.tide, line: d.line, stilled: d.log.stilled, tonight: d.tonight, prize: d.prize, won: d.won, begun: d.begun }
     d.place = reef.zone.place()
     let slot = d.evenings.len()
     for i in 0..d.evenings.len() { if d.evenings[i].zone == reef.zone { slot = i } }
     if slot < d.evenings.len() {
         // The zone they leave takes the place of the one they come to, so each is kept once.
-        let Evening { beasts, drone, hammers, haul, gate, tide, line, .. } = std.mem.replace(mut d.evenings[slot], move here)
+        let Evening { beasts, drone, hammers, pump, haul, gate, tide, line, stilled, tonight, prize, won, begun, .. } = std.mem.replace(mut d.evenings[slot], move here)
+        d.tonight = tonight
+        d.prize = prize
+        d.won = won
+        d.begun = begun
         d.beasts = move beasts
         d.haul = move haul
         d.drone = drone
         d.hammers = move hammers
+        d.pump = pump
         d.gate = gate
         d.tide = tide
         d.line = line
         // The party may have found for good, somewhere else, what still lay here.
         for l in mut d.haul { if l.thing is .Find { item } { if l.lot == Lot.Lying && d.log.done_with(item) { l.lot = .Away } } }
+        if !stilled { d.come_home(reef) }
     } else {
         d.evenings.push(move here)
+        d.tonight = Sky {}
+        d.won = false
+        d.begun = false
         d.beasts = reef.animals()
         d.drone = d.place.drone(0)
         d.hammers = d.place.hammers_at(reef)
+        d.pump = d.place.pump_here()
         d.gate = d.place.gate()
         d.tide = d.place.water_turns()
         d.line = d.place.first
         d.lay_out(reef)
+        d.come_home(reef)
     }
     // Seals come and go as they like, so nothing of theirs waits for the party to come back.
     d.seals = d.place.seals_at(reef)
@@ -90,6 +101,8 @@ pub fn Dive.travel(mut d: Dive, reef: Reef) {
         d.divers[i].hand = .None
         d.divers[i].grasp = .Idle
         d.heading[i] = .None
+        d.asks[i] = .None
+        if !d.divers[i].here && d.divers[i].aside == Aside.No { d.divers[i].aside = .Went }
     }
     d.log.zone = reef.zone
     d.log.version += 1

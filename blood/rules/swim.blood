@@ -102,14 +102,16 @@ fn keep_in_bounds(mut s: Body, b: Bounds) {
 }
 
 /// Keeps a body out of the rock and the floor, under the surface and in the zone. Ground too
-/// shallow to swim over stops it like a wall: from where it was, `from`, it slides along.
+/// shallow to swim over stops it like a wall: from where it was, `from`, it slides along. A pile can
+/// push a body up onto such ground, and from there it can go anywhere no shallower.
 pub fn collide(reef: Reef, mut s: Body, hull: Hull, from: P3) {
     let g = reef.ground
-    if floor_limit(g, s.at.x, s.at.z, hull) > CEILING {
-        if floor_limit(g, s.at.x, from.z, hull) <= CEILING {
+    let shoal = std.f64.max(CEILING, floor_limit(g, from.x, from.z, hull))
+    if floor_limit(g, s.at.x, s.at.z, hull) > shoal {
+        if floor_limit(g, s.at.x, from.z, hull) <= shoal {
             s.at.z = from.z
             s.vel.z = 0.0
-        } else if floor_limit(g, from.x, s.at.z, hull) <= CEILING {
+        } else if floor_limit(g, from.x, s.at.z, hull) <= shoal {
             s.at.x = from.x
             s.vel.x = 0.0
         } else {

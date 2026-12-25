@@ -32,6 +32,10 @@ pub struct Cephalopod {
     calm: f32
     flare: f32
     unseen: bool
+    /// How surely she is at her ease, and how far each of her front arms has gone out to a diver's hand, 0 to 1.
+    ease: f32
+    offers: [f32; 2]
+    hands: [math.Vec3; 2]
     /// Each arm from its root to its tip.
     arms: [[math.Vec3; 15]; 8]
 }
@@ -40,7 +44,7 @@ pub fn Cephalopod.new(b: rules.Beast) -> Cephalopod {
     let at = to_v3(b.body.at)
     Cephalopod {
         body: Frame.new(at, b.body.yaw.to_f32(), 0.0, 0.0), clock: 0.0, breath: 0.0, hide: 1.0, drawn: 0.0, spot: 0.0, band: 0.0, speaks: 0.0, pale: 0.0, shake: 0.0
-        calm: if b.calm { 1.0 } else { 0.0 }, flare: 0.0, unseen: b.hidden(), arms: [[at; 15]; 8]
+        calm: if b.calm { 1.0 } else { 0.0 }, flare: 0.0, unseen: b.hidden(), ease: 0.0, offers: [0.0, 0.0], hands: [at, at], arms: [[at; 15]; 8]
     }
 }
 
@@ -50,8 +54,8 @@ fn lain(reef: rules.Reef, at: math.Vec3, high: f32, thick: f32) -> math.Vec3 { v
 /// How thick an arm is the share `k` of the way to its tip.
 fn girth(k: f32) -> f32 { 0.125 * std.f32.pow(1.0 - k, 0.8) + 0.012 }
 
-/// Returns how far it is through its breathing.
-pub fn Cephalopod.step(mut c: Cephalopod, b: rules.Beast, o: rules.Octopus, at: math.Vec3, reef: rules.Reef, dt: f32) -> f32 {
+/// `near` is each diver's hand, if they hold still by it. Returns how far it is through its breathing.
+pub fn Cephalopod.step(mut c: Cephalopod, b: rules.Beast, o: rules.Octopus, at: math.Vec3, near: [Option<math.Vec3>; 2], reef: rules.Reef, dt: f32) -> f32 {
     c.clock += dt
     let t = c.clock
     c.unseen = o.hidden()
@@ -62,6 +66,12 @@ pub fn Cephalopod.step(mut c: Cephalopod, b: rules.Beast, o: rules.Octopus, at: 
     c.shake = near_to(c.shake, if o.shaking() { 1.0 } else { 0.0 }, 10.0, dt)
     c.pale = near_to(c.pale, if o.shaking() { 1.0 } else { o.warning().to_f32() * (0.65 + 0.35 * std.f32.sin(t * 14.0)) }, 14.0, dt)
     c.flare = near_to(c.flare, o.reach().to_f32(), 12.0, dt)
+    c.ease = near_to(c.ease, if o.at_ease { 1.0 } else { 0.0 }, 0.7, dt)
+    for i in 0u64..2 {
+        let hand = if o.at_ease { near[i] } else { Option<math.Vec3>.None }
+        if hand is .Some(it) { c.hands[i] = if c.offers[i] < 0.02 { it } else { c.hands[i].lerp(it, 1.0 - std.f32.exp(-6.0 * dt)) } }
+        c.offers[i] = near_to(c.offers[i], if hand.is_some() { 1.0 } else { 0.0 }, if hand.is_some() { 0.9 } else { 1.8 }, dt)
+    }
     // In every verse but the first its skin alone shows the next note, so it holds still until that is played.
     let notes = b.notes()
     let long = notes[std.num.min(b.song.answered, notes.len() - 1)].beat == rules.Beat.Long
@@ -83,6 +93,7 @@ pub fn Cephalopod.step(mut c: Cephalopod, b: rules.Beast, o: rules.Octopus, at: 
         let turn = yaw + (if i == 0 { 0.32f32 } else if i == 1 { -0.32 } else { 0.42 + (i - 1).to_f32() * 0.78 })
         let root = at.add(v3(std.f32.sin(turn) * 0.20, 0.06, std.f32.cos(turn) * 0.20))
         if i < 2 && !(o.arms[i] is .Loose) { c.reach_out(i, root, o, reef) } else { c.lie(i, root, turn, reef) }
+        if i < 2 && c.offers[i] > 0.01 { c.offer(i, root) }
     }
     c.breath
 }
@@ -109,6 +120,26 @@ fn Cephalopod.lie(mut c: Cephalopod, i: u64, root: math.Vec3, turn: f32, reef: r
         let y = if c.drawn > 0.5 { root.y } else { std.f32.max(low.y, c.arms[i][k - 1].y - step * 0.9) }
         let lifted = std.f32.max(std.f32.sin(t * 0.9 + n * 2.1), 0.0) * s * s * 0.10 * still * (1.0 - c.shake)
         c.arms[i][k] = v3(at.x, y + lifted, at.z)
+    }
+}
+
+/// Lifts front arm `i` off the ground and out to a diver's hand, its tip feeling round it.
+fn Cephalopod.offer(mut c: Cephalopod, i: u64, root: math.Vec3) {
+    let t = c.clock
+    let way = c.hands[i].sub(root)
+    let far = way.length()
+    // It is only so long, and never pulls.
+    let goal = root.add(way.scale(std.f32.min(1.0, LIMB * 1.12 / std.f32.max(far, 0.01))))
+    let side = v3(way.z, 0.0, -way.x).normalize_or_zero()
+    let k = c.offers[i] * c.offers[i] * (3.0 - 2.0 * c.offers[i])
+    for j in 1u64..JOINTS {
+        let s = j.to_f32() / (JOINTS - 1).to_f32()
+        let slack = std.f32.sin(s * 3.1415927)
+        // The last of it curls about the glove.
+        let tip = rise(0.78, 1.0, s)
+        let at = root.lerp(goal, std.f32.min(s * 1.12, 1.0)).add(side.scale(std.f32.sin(s * 5.0 - t * 1.1) * 0.13 * slack + std.f32.sin(tip * 4.4 + t * 0.8) * 0.13 * tip)).add(v3(0.0, -0.22 * slack + std.f32.cos(tip * 4.4 + t * 0.8) * 0.10 * tip, 0.0))
+        // It uncurls from its root outward.
+        c.arms[i][j] = c.arms[i][j].lerp(at, rise(s * 0.45, 0.55 + s * 0.45, k))
     }
 }
 
@@ -160,7 +191,7 @@ pub fn Mesh.octopus(mut m: Mesh, c: Cephalopod, health: Health) {
     // Its signs have to read from the far side of the plate, so they stand on a skin that hardly glows.
     let signs = std.f32.max(c.spot, c.band)
     let glow = if c.unseen { math.Vec3.ZERO } else { health.signs(0.0).scale(0.30 * (1.0 - signs * 0.75) * (1.0 - c.hide)).add(v3(0.9, 0.24, 0.05).scale(c.flare * 0.22)).add(v3(0.46, 0.36, 0.30).scale(c.band * 1.2)) }
-    let rest = rgb(0x9a4a30).lerp(rgb(0xa8623e), c.calm).lerp(rgb(0x6a5a40), c.hide * 0.8)
+    let rest = rgb(0x9a4a30).lerp(rgb(0xa8623e), c.calm).lerp(rgb(0xc07a5c), c.ease * (0.5 + 0.5 * std.f32.sin(c.clock * 0.37))).lerp(rgb(0x6a5a40), c.hide * 0.8)
     // The skin goes pale round a red band and dark round a pale spot.
     let paint = rest.lerp(rgb(0xd9b39a), std.f32.max(c.band, c.pale * 0.85)).lerp(rgb(0x5a1c12), c.spot * 0.75)
     let mottle = if c.hide > 0.02 { 1.0 + c.hide } else { 0.75 * (1.0 - signs) }
@@ -302,7 +333,7 @@ pub fn octopus_words(o: rules.Octopus) -> Words {
         latin: "Enteroctopus dofleini", name: "Giant Pacific octopus"
         found: "An octopus! It was lying there in the colours of the rock."
         closer: "Swim closer to calm it"
-        calm: "It rests at its door, level at last, and watches you."
+        calm: if o.at_ease { "It lies easy among its shells, and holds an arm out to you." } else { "It rests at its door, level at last, and watches you." }
         busy: "Wait until it settles"
         sung: if o.verse == 1 { "Its song, whole. It pours itself into the pipe. Watch its skin now." } else { "Its song, whole. It makes for its door, and it knows the tune as well as you." }
         calmed: "You calmed the octopus. It lets go, and gives up what it was holding."
@@ -317,8 +348,8 @@ fn octopus_act(d: rules.Dive, me: u64, o: rules.Octopus) -> Option<(str, bool)> 
     if d.in_arms(me) { return .Some((if o.unwritten() { "It has hold of you: play the note on its skin to get free" } else { "It has hold of you: play its song to get free" }, true)) }
     if o.pouring() { return .Some((if o.verse == 1 { "It is in the pipe. Follow it" } else { "It is going back through the pipe to its door. Follow it" }, false)) }
     if o.reaching() {
-        if d.target(me) is rules.Target.Calm { if kit_act(d, me) is .Some(act) { return .Some((act, true)) } }
-        return .Some((if o.arms[me] is .Sent { .. } { "An arm is coming: turn and swim aside" } else { "It is reaching for your buddy" }, true))
+        let busy = if o.arms[me] is .Sent { .. } { "An arm is coming: turn and swim aside" } else { "It is reaching for your buddy" }
+        return .Some((if d.target(me) is rules.Target.Calm { kit_act(d, me, busy) } else { busy }, true))
     }
     if o.awake() && o.unwritten() && d.target(me) is rules.Target.Calm { return .Some(("Watch its skin: tap [Space] for a pale spot, hold for a red band", false)) }
     .None

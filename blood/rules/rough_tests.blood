@@ -1,0 +1,417 @@
+/// What a rough evening promises a party, and what re-rigging does to their gear.
+namespace rules
+
+const NIGHT: Sky = Sky { night: true }
+const RESTLESS: Sky = Sky { restless: true }
+
+/// A log that opens rough evenings.
+fn seasoned() -> Log {
+    let l = well_read()
+    l.finds.push(Find { item: .BlackGrit, by: [A.clone()], trip: 2 })
+    l
+}
+
+/// Both divers at the station of a party that knows the usual evening.
+fn at_the_station(reef: Reef) -> Dive {
+    let d = Dive.new(reef, seasoned())
+    d.seat(reef, 0, A)
+    d.seat(reef, 1, B)
+    d
+}
+
+/// An evening with this sky, which both divers asked for.
+fn having(reef: Reef, sky: Sky) -> Dive {
+    let d = at_the_station(reef)
+    if sky.night && sky.restless { d.log.prizes = 1 }
+    for i in 0u64..2 { d.choose(reef, i, .Tonight { sky }) }
+    d
+}
+
+/// Diver `by` sings animal `i` right through, note by note.
+fn Dive.soothe(mut d: Dive, i: u64, by: u64 = 0) {
+    for _n in 0..60 {
+        if d.beasts[i].calm { return }
+        d.beasts[i].song.listening = 0.0
+        d.beasts[i].back_off(1.0)
+        let b = d.beasts[i]
+        d.answer(i, by, b.notes()[b.song.answered].beat)
+    }
+}
+
+fn Dive.prize(d: Dive) -> Loot {
+    for l in d.haul { if l.from == .Some(d.prize_mark()) { return l } }
+    Loot { thing: .Gear { piece: Piece {} }, lot: .Away, at: P3.ZERO, home: P3.ZERO }
+}
+
+test "rough evenings are offered in Cannery Row once page one is worked out and the slough has been dived, and both conditions at once after a prize" {
+    let reef = Reef.cannery_row()
+    let new = Dive.new(reef, well_read())
+    new.log.finds.retain { f => f.item.zone() == Zone.CanneryRow }
+    new.seat(reef, 0, A)
+    assert new.shelf(0).outlook.offers.len() == 0
+    new.choose(reef, 0, .Tonight { sky: NIGHT })
+    assert !new.tonight.rough()
+    let d = at_the_station(reef)
+    assert [o.sky for o in d.shelf(0).outlook.offers] == [NIGHT, RESTLESS]
+    d.log.prizes = 1
+    assert d.shelf(0).outlook.offers.len() == 3
+    d.travel(Zone.ElkhornSlough.reef())
+    assert d.shelf(0).outlook.offers.len() == 0
+}
+
+test "a rough evening begins once both divers at the station ask for the same one, and asking twice takes it back" {
+    let reef = Reef.cannery_row()
+    let d = at_the_station(reef)
+    d.choose(reef, 0, .Tonight { sky: NIGHT })
+    d.choose(reef, 1, .Tonight { sky: RESTLESS })
+    assert !d.tonight.rough()
+    d.choose(reef, 0, .Tonight { sky: NIGHT })
+    assert d.shelf(0).outlook.asks[0].is_none() && d.shelf(0).outlook.asks[1] == .Some(RESTLESS)
+    d.divers[1].aboard = false
+    d.choose(reef, 0, .Tonight { sky: RESTLESS })
+    assert !d.tonight.rough()
+    d.divers[1].aboard = true
+    d.fight(reef, DT)
+    assert d.tonight == RESTLESS
+}
+
+test "an evening the party has begun on gives way to a rough one only when every animal is calm" {
+    let reef = Reef.cannery_row()
+    let d = at_the_station(reef)
+    d.soothe(0)
+    d.choose(reef, 0, .Tonight { sky: NIGHT })
+    assert d.shelf(0).outlook.asks[0].is_none()
+    d.soothe(1)
+    d.soothe(2)
+    for i in 0u64..2 { d.choose(reef, i, .Tonight { sky: NIGHT }) }
+    assert d.tonight == NIGHT && !d.beasts[0].calm
+}
+
+test "the last animal calmed frees one prize for the slot its card showed, which counts once it is logged" {
+    let reef = Reef.cannery_row()
+    for (sky, k) in [(NIGHT, 0u64), (RESTLESS, 1), (Sky { night: true, restless: true }, 2)] {
+        let d = at_the_station(reef)
+        d.log.prizes = if k == 2 { 1 } else { 0 }
+        let slot = d.shelf(0).outlook.offers[k].slot
+        let before = d.log.prizes
+        for i in 0u64..2 { d.choose(reef, i, .Tonight { sky }) }
+        for i in 0u64..2 { d.divers[i].aboard = false }
+        d.soothe(0)
+        d.soothe(1)
+        assert d.prize().lot == Lot.Away
+        d.soothe(2)
+        let l = d.prize()
+        assert l.lot == Lot.Lying
+        if l.thing is .Gear { piece } { assert piece.slot == slot && piece.tier() is .Rare | .Named }
+        assert d.evening_waits().is_some()
+        let mark = d.prize_mark()
+        for x in mut d.haul { if x.from == .Some(mark) { x.lot = .Bagged { by: 0 } } }
+        d.climb(0)
+        assert d.log.prizes == before + 1
+        assert (Log.read(d.log.write()) ?? Log.new()).prizes == before + 1
+    }
+}
+
+test "a prize has only what does something for the diver who frees it, with their kit and what they wear in the other slots" {
+    let reef = Reef.cannery_row()
+    for (by, slot) in [(0u64, Slot.Rig), (1, .Rig), (1, .Tank)] { for seed in 0u32..40 {
+        let d = having(reef, RESTLESS)
+        d.chance = Rng.new(seed * 7919 + 11)
+        d.prize = slot
+        // Diver 0 calms as fast as gear can make them. Diver 1 has room for a little more guard on a rig, and for one line on a tank.
+        d.dress(0, a_piece(1, .Fins, .Tuned, [Perk { stat: .Swim, amount: 10 }, Perk { stat: .Calm, amount: 40 }]))
+        d.dress(0, a_piece(2, .Lamp, .Tuned, [Perk { stat: .Light, amount: 25 }, Perk { stat: .Calm, amount: 40 }]))
+        d.dress(0, a_piece(3, .Rig, .Tuned, [Perk { stat: .Guard, amount: 60 }, Perk { stat: .Luck, amount: 80 }]))
+        d.dress(1, a_piece(4, .Tank, .Tuned, [Perk { stat: .Air, amount: 15 }, Perk { stat: .Guard, amount: 45 }]))
+        d.dress(1, a_piece(5, .Rig, .Tuned, [Perk { stat: .Guard, amount: 35 }, Perk { stat: .Bag, amount: 2 }]))
+        d.divers[0].kit = .Some(Kit.Harpoon)
+        d.divers[1].kit = .Some(Kit.Sonar)
+        for i in 0u64..2 { d.divers[i].aboard = false }
+        for i in 0u64..3 { d.soothe(i, by) }
+        let .Gear { piece } = d.prize().thing else { continue }
+        assert piece.slot == slot && piece.lines()[0].stat == slot.facts().main
+        let s = d.shelf(by)
+        let gives = s.build_with(slot, .Some(piece)).swings(s.build_with(slot, .None), d.having(by))
+        assert gives.len() > 1 && !gives.any({ g => g.good && g.idle })
+    } }
+}
+
+test "calling a rough evening off keeps every animal as it is and forgoes the prize" {
+    let reef = Reef.cannery_row()
+    let d = having(reef, RESTLESS)
+    d.soothe(0)
+    for i in 0u64..2 { d.choose(reef, i, .Tonight { sky: Sky {} }) }
+    assert !d.tonight.rough() && d.beasts[0].calm && !d.beasts[1].calm
+    assert [n.beat for n in d.beasts[1].notes()] == [n.beat for n in cabezon_song()]
+    d.soothe(1)
+    d.soothe(2)
+    assert d.prize().lot == Lot.Away
+}
+
+test "a restless animal changes one note that is never the first, and another each time its song is finished" {
+    let reef = Reef.cannery_row()
+    let d = having(reef, RESTLESS)
+    for i in 0u64..3 {
+        let usual = d.beasts[i].own_notes()
+        let last = Option<u64>.None
+        while !d.beasts[i].calm {
+            let notes = d.beasts[i].notes()
+            let odd = [k for k in 0..notes.len() if notes[k].beat != usual[k].beat]
+            assert notes.len() == usual.len() && odd.len() == 1 && odd[0] > 0
+            assert d.beasts[i].changed() == .Some(odd[0]) && last != .Some(odd[0])
+            last = .Some(odd[0])
+            for n in notes {
+                d.beasts[i].song.listening = 0.0
+                d.beasts[i].back_off(1.0)
+                d.answer(i, 0, n.beat)
+            }
+            // It sings back the song the divers finished, not the one it wants next.
+            assert [n.beat for n in d.beasts[i].heard_notes()] == [n.beat for n in notes]
+            assert d.beasts[i].stands_out() == .Some(odd[0])
+        }
+    }
+}
+
+test "by night a sick animal hears a diver who holds still and not one who swims, and by day hears both" {
+    let reef = Reef.cannery_row()
+    for sky in [Sky {}, NIGHT] {
+        for swims in [false, true] {
+            let d = by_the_lingcod(reef, 0.0, -3.0, 0.8)
+            d.tonight = sky
+            d.beasts[LING].cooldown = 5.0
+            let held = d.divers[0].body
+            for _i in 0..20 {
+                d.divers[0].body = held
+                d.divers[0].stroke = Stroke { x: if swims { 0.7 } else { 0.0 } }
+                d.fight(reef, DT)
+            }
+            assert !d.beasts[LING].busy()
+            d.divers[0].stroke = Stroke { beat: .Short, x: if swims { 0.7 } else { 0.0 } }
+            d.fight(reef, DT)
+            assert (d.beasts[LING].song.answered == 1) == (!swims || !sky.night)
+        }
+    }
+}
+
+test "whoever joins late has the same evening, and their browser is told all of it" {
+    let reef = Reef.cannery_row()
+    let d = Dive.new(reef, seasoned())
+    d.seat(reef, 0, A)
+    d.log.prizes = 1
+    let sky = Sky { night: true, restless: true }
+    d.choose(reef, 0, .Tonight { sky })
+    d.soothe(0)
+    d.seat(reef, 1, B)
+    let far = Dive.new(reef, Log.new())
+    let told = far.read(d.write(1, 0, true))
+    assert told.is_some()
+    assert far.tonight == sky && far.prize == d.prize && far.begun && !far.won
+    for i in 0..d.beasts.len() { assert far.beasts[i].changed() == d.beasts[i].changed() }
+    if told is .Some(t) { if t.shelf is .Some(shelf) { assert shelf.outlook.offers == d.shelf(1).outlook.offers } else { assert false } }
+}
+
+test "a rough evening goes on where it was after a trip to the slough" {
+    let reef = Reef.cannery_row()
+    let d = having(reef, RESTLESS)
+    d.soothe(0)
+    let changed = d.beasts[1].changed()
+    let prize = d.prize
+    d.travel(Zone.ElkhornSlough.reef())
+    assert !d.tonight.rough()
+    d.travel(reef)
+    assert d.tonight == RESTLESS && d.prize == prize && d.beasts[0].calm && d.beasts[1].changed() == changed
+}
+
+test "in a row that is well, a rough evening leaves the octopus and a sea lion the party calmed as they are" {
+    let reef = Reef.cannery_row()
+    let l = log_with(all_calmed(), true)
+    l.finds.push(Find { item: .BlackGrit, by: [A.clone()], trip: 2 })
+    let d = Dive.new(reef, move l)
+    d.seat(reef, 0, A)
+    d.waits_ashore(reef, 1.0)
+    d.choose(reef, 0, .Tonight { sky: RESTLESS })
+    assert d.beasts[LION_AT].calm && d.beasts[OCTO].calm && d.beasts[LION_AT].changed().is_none()
+    d.soothe(0)
+    d.soothe(1)
+    assert d.prize().lot == Lot.Lying
+}
+
+test "on a restless evening the octopus changes a note of her first two verses, and in her last only the one she always does" {
+    let reef = Reef.cannery_row()
+    let d = having(reef, RESTLESS)
+    let calm = having(reef, Sky {})
+    for verse in 0u64..3 {
+        for twist in 2u64..6 {
+            d.beasts[OCTO].mind = .Octopus(Octopus { verse, twist })
+            calm.beasts[OCTO].mind = .Octopus(Octopus { verse, twist })
+            let same = [n.beat for n in d.beasts[OCTO].notes()] == [n.beat for n in calm.beasts[OCTO].notes()]
+            assert same == (verse == 2) && d.beasts[OCTO].changed().is_none() == (verse == 2)
+        }
+    }
+}
+
+/// Plays the lingcod and the cabezon through as someone would who holds still to sing, waits to hear what changed
+/// and slips aside from a strike. Returns whether they calmed it before they ran out of air.
+fn plays_through(reef: Reef, i: u64, kit: Kit) -> bool {
+    let d = having(reef, Sky { night: true, restless: true })
+    d.leave(1)
+    d.holds[1] = 0.0
+    d.divers[0] = Diver { aboard: false, kit: .Some(kit), unsurfaced: false, ..d.divers[0] }
+    for l in mut d.haul { l.lot = .Away }
+    if i == CAB { d.beasts[CAB].mind = .Cabezon(Cabezon { doing: .Perch }) }
+    let nest = if i == CAB { CABEZON_NEST } else { LINGCOD_NEST }
+    d.divers[0].body.at = uv(nest.u, nest.v - 3.2).at_height(d.beasts[i].home.y + 0.8)
+    let wound: f64 = 0.0
+    let rested: f64 = 0.0
+    let side: f64 = 1.0
+    for _step in 0..(90.0 / DT).to_u64() {
+        let b = d.beasts[i]
+        if b.calm { return true }
+        if d.divers[0].down { return false }
+        rested += DT
+        let to = b.body.at.less(d.divers[0].body.at)
+        let ahead = P3 { y: 0.0, ..to }.unit()
+        let s = Stroke {}
+        if b.busy() {
+            wound += DT
+            if wound > 0.35 { s = Stroke { x: ahead.z * side, z: -ahead.x * side } }
+        } else {
+            if wound > 0.0 { side = -side }
+            wound = 0.0
+            if !(d.target(0) is .Calm { .. }) { s = Stroke { x: ahead.x, y: std.f64.clamp(to.y + 0.4, -1.0, 1.0), z: ahead.z } }
+            else if rested > 0.6 && !b.song.replying() {
+                rested = if b.changed() == .Some(b.song.answered) { -2.0 } else { 0.0 }
+                s = Stroke { beat: b.notes()[b.song.answered].beat }
+            }
+        }
+        d.step_alone(reef, 0, s)
+    }
+    false
+}
+
+test "a lone diver can calm the lingcod and the cabezon on a restless night with any kit" {
+    let reef = Reef.cannery_row()
+    for kit in Kit.values() { for i in [LING, CAB] { assert plays_through(reef, i, kit) } }
+}
+
+/// A party with these pieces in its locker.
+fn with_gear(reef: Reef, pieces: [Piece]) -> Dive {
+    let d = at_the_station(reef)
+    d.log.locker.pieces.clear()
+    for p in pieces { d.log.locker.pieces.push(p) }
+    d
+}
+
+fn lamp(id: u16, title: Title, lines: [(Stat, i32)]) -> Piece {
+    let p = Piece { id, slot: .Lamp, title }
+    for (stat, amount) in lines { p.with(Perk { stat, amount }) }
+    p
+}
+
+const KEPT: Title = Title.Rare { first: 1, second: 2 }
+
+test "re-rigging moves one line onto a kept piece and breaks up the spare, again and again on a rare piece" {
+    let reef = Reef.cannery_row()
+    let d = with_gear(reef, [lamp(1, KEPT, [(.Light, 35), (.Calm, 20)]), lamp(2, .Tuned, [(.Light, 45), (.Luck, 40)]), lamp(3, .Tuned, [(.Light, 25), (.Ping, 40)])])
+    d.choose(reef, 0, .Wear { piece: 1 })
+    d.choose(reef, 0, .Rerig { keep: 1, spare: 2, line: 1, over: 0 })
+    let kept = d.log.locker.find(1) ?? Piece {}
+    assert kept.lines() == [Perk { stat: .Light, amount: 35 }, Perk { stat: .Calm, amount: 20 }, Perk { stat: .Luck, amount: 40 }]
+    assert d.log.locker.find(2).is_none()
+    assert d.divers[0].build.share(.Luck) > 0.2
+    d.choose(reef, 0, .Rerig { keep: 1, spare: 3, line: 1, over: 0 })
+    assert d.log.locker.find(3).is_none()
+    kept = d.log.locker.find(1) ?? Piece {}
+    assert kept.lines().len() == 4
+    // It is kept in the party's log.
+    let back = Log.read(d.log.write()) ?? Log.new()
+    let again = back.locker.find(1) ?? Piece {}
+    assert again.lines() == kept.lines() && again.rerigged()
+}
+
+test "a named or tuned piece takes one new line and has those it holds raised again and again, and nobody re-rigs before finding something rare" {
+    let reef = Reef.cannery_row()
+    for title in [Title.Named { power: .Midshipman }, .Tuned] {
+        let once = lamp(1, title, [(.Light, 25), (.Calm, 20)]).with_line(lamp(2, .Tuned, [(.Light, 25), (.Luck, 40)]), 1, 0) ?? Piece {}
+        assert once.lines().len() == 3
+        assert once.with_line(lamp(3, .Tuned, [(.Light, 25), (.Ping, 40)]), 1, 0).is_none()
+        let raised = once.with_line(lamp(3, .Tuned, [(.Light, 35), (.Ping, 40)]), 0, 0) ?? Piece {}
+        assert raised.lines()[0].amount == 35 && raised.with_line(lamp(4, .Tuned, [(.Light, 45), (.Ping, 40)]), 0, 0).is_some()
+    }
+    for (title, can) in [(Title.Tuned, false), (KEPT, true)] {
+        let d = with_gear(reef, [lamp(1, title, [(.Light, 25), (.Calm, 20)]), lamp(2, .Tuned, [(.Light, 25), (.Luck, 40)])])
+        d.choose(reef, 0, .Rerig { keep: 1, spare: 2, line: 1, over: 0 })
+        assert d.log.locker.find(2).is_none() == can
+    }
+}
+
+test "a power moves onto a rare or named piece for any slot, for the named spare and eight plain or tuned ones" {
+    let reef = Reef.cannery_row()
+    let raft = Piece { id: 90, slot: .Tank, title: .Named { power: .Raft } }
+    for (spares, keep, can) in [(8u16, Title.Named { power: .Midshipman }, true), (8, KEPT, true), (8, .Tuned, false), (7, KEPT, false)] {
+        let d = with_gear(reef, [lamp(1, keep, [(.Light, 25), (.Calm, 20)]), raft, lamp(91, KEPT, [(.Light, 25)])])
+        for i in 0..spares { d.log.locker.pieces.push(Piece { slot: if i % 2 == 0 { .Rig } else { .Fins }, ..lamp(10 + i, if i < 3 { .Plain } else { .Tuned }, [(.Guard, 25), (.Swim, 10)]) }) }
+        d.choose(reef, 0, .Wear { piece: 1 })
+        d.choose(reef, 0, .Rerig { keep: 1, spare: 90, line: POWER, over: 0 })
+        assert d.divers[0].build.has(.Raft) == can
+        assert d.log.locker.pieces.len() == (if can { 2 } else { 3 + spares.to_u64() })
+        // A rare spare is never among the eight.
+        assert d.log.locker.find(91).is_some()
+    }
+}
+
+test "a knack moves for its spare and two plain or tuned ones, and a named piece holds it in place of a new line" {
+    let reef = Reef.cannery_row()
+    let knack = Option<Knack>.Some(Knack { when: .Still, perk: Perk { stat: .Air, amount: 30 } })
+    for (moved, can) in [(false, true), (true, false)] {
+        let d = with_gear(reef, [Piece { moved, ..lamp(1, .Named { power: .Midshipman }, [(.Light, 35)]) }, Piece { knack, ..lamp(2, KEPT, [(.Light, 25)]) }, lamp(3, .Tuned, [(.Light, 25), (.Luck, 40)]), lamp(4, .Plain, [(.Light, 25)]), lamp(5, .Tuned, [(.Light, 25), (.Luck, 40)])])
+        d.choose(reef, 0, .Rerig { keep: 1, spare: 2, line: KNACK, over: 0 })
+        let kept = d.log.locker.find(1) ?? Piece {}
+        assert (kept.knack == knack) == can
+        // The plainest go first, then the oldest.
+        assert [p.id for p in d.log.locker.pieces] == (if can { [1u16, 5] } else { [1u16, 2, 3, 4, 5] })
+        assert kept.with_line(lamp(6, .Tuned, [(.Light, 25), (.Luck, 40)]), 1, 0).is_none()
+    }
+}
+
+test "a moved line replaces a weaker one like it, or the one the diver gives up on a full piece, and never the first" {
+    let full = lamp(1, KEPT, [(.Light, 12), (.Calm, 9), (.Luck, 20), (.Ping, 15)])
+    let spare = lamp(2, .Tuned, [(.Light, 20), (.Depth, 25)])
+    let better = full.with_line(spare, 0, 0) ?? full
+    assert better.lines()[0] == Perk { stat: .Light, amount: 20 } && better.lines().len() == 4
+    assert full.with_line(spare, 1, 0).is_none()
+    let swapped = full.with_line(spare, 1, 2) ?? full
+    assert [l.stat for l in swapped.lines()] == [Stat.Light, Stat.Calm, Stat.Depth, Stat.Ping]
+    assert full.with_line(lamp(3, .Tuned, [(.Light, 11), (.Calm, 8)]), 1, 2).is_none()
+}
+
+test "a line moved onto a piece takes the place of the one it has no room for beside it, but never of one a named piece came with" {
+    let tank = Piece { id: 1, slot: .Tank, title: KEPT }
+    for (stat, amount) in [(Stat.Air, 20i32), (.Swim, 10), (.Depth, 40)] { tank.with(Perk { stat, amount }) }
+    let spare = Piece { id: 2, slot: .Tank }
+    for (stat, amount) in [(Stat.Air, 15i32), (.Guard, 25), (.Calm, 20)] { spare.with(Perk { stat, amount }) }
+    let guarded = tank.with_line(spare, 1, 1) ?? tank
+    assert [l.stat for l in guarded.lines()] == [Stat.Air, Stat.Swim, Stat.Guard] && !tank.picks(spare.lines()[1])
+    let gentle = guarded.with_line(spare, 2, 1) ?? guarded
+    assert [l.stat for l in gentle.lines()] == [Stat.Air, Stat.Calm, Stat.Guard]
+    // One that has both keeps both as either is raised.
+    let both = tank
+    both.with(Perk { stat: .Guard, amount: 15 })
+    assert (both.with_line(spare, 1, 1) ?? both).lines() == [Perk { stat: .Air, amount: 20 }, Perk { stat: .Swim, amount: 10 }, Perk { stat: .Depth, amount: 40 }, Perk { stat: .Guard, amount: 25 }]
+    let raft = Power.Raft.piece(0)
+    assert raft.with_line(spare, 1, 1).is_none() && raft.with_line(spare, 2, 1).is_some()
+}
+
+test "a named or worn piece is never broken up, a line stays in its slot, and what it costs its wearer does not move" {
+    let reef = Reef.cannery_row()
+    let fins = Piece { id: 5, slot: .Fins }
+    fins.with(Perk { stat: .Swim, amount: 7 })
+    fins.with(Perk { stat: .Calm, amount: 15 })
+    let d = with_gear(reef, [lamp(1, KEPT, [(.Light, 12)]), lamp(2, .Named { power: .Midshipman }, [(.Light, 12), (.Calm, 12)]), lamp(3, .Tuned, [(.Light, 20), (.Luck, 25)]), lamp(4, KEPT, [(.Light, 11), (.Depth, -18)]), fins])
+    d.choose(reef, 1, .Wear { piece: 3 })
+    for (spare, line) in [(2u16, 1u64), (3, 1), (4, 1), (5, 1), (1, 0)] { d.choose(reef, 0, .Rerig { keep: 1, spare, line, over: 1 }) }
+    assert d.log.locker.pieces.len() == 5
+    // Nor onto a piece the other diver has on.
+    d.choose(reef, 0, .Rerig { keep: 3, spare: 4, line: 0, over: 1 })
+    assert d.log.locker.pieces.len() == 5
+}

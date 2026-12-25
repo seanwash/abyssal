@@ -22,6 +22,10 @@ pub struct Place {
     tide: Vec<Uv>
     /// The corners of a drone's patrol, and how deep each is. Without any, no drone comes here.
     patrol: Vec<(Uv, f64)>
+    /// How far from the first of them it follows anyone.
+    leash: f64 = 1.0e9
+    /// How high it goes. One that works beside a hammer keeps down where the blows reach it.
+    keeps_under: f64 = SURFACE_Y
     /// Where hammers stand, if any do.
     hammers: Vec<Footing> = []
     /// Where harbor seals live, if any do.
@@ -30,6 +34,8 @@ pub struct Place {
     gated: bool = false
     /// Whether the tide runs here.
     tidal: bool = false
+    /// Whether the ebb pump stands here.
+    pumped: bool = false
 }
 
 pub fn Zone.place(z: Zone) -> Place { match z { .CanneryRow => cannery_place(), .Trial => trial_place(), .ElkhornSlough => slough_place() } }

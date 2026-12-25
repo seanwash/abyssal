@@ -136,6 +136,13 @@ const UNWINDS: f64 = 1.8
     /// Who sang the last of her song, and whether she has left what she leaves.
     by: u64 = 0
     gave: bool = false
+    /// How far along her way through the docks she is, once she has left Seal Bend, in lead.blood. Then how
+    /// many of her rests are behind her, and the seconds of this one.
+    pub way: Option<f64> = Option<f64>.None
+    rests: u64 = 0
+    rested: f64 = 0.0
+    /// Seconds the last diver in the docks has been too far behind her.
+    strayed: f64 = 0.0
 }
 
 fn otter(home: P3) -> Beast {
@@ -360,7 +367,7 @@ fn Beast.fetch(mut b: Beast, mut o: Otter, speed: f64, dt: f64) {
 /// She is well. She takes the pup and keeps it.
 fn Dive.otter_rests(mut d: Dive, mut b: Beast, mut o: Otter, dt: f64) {
     if o.pup is .Home { gone } {
-        b.floats(dt)
+        if !o.gave || !d.otter_leads(mut b, mut o, dt) { b.floats(dt) }
         o.at = b.chest()
         o.pup = .Home { gone: gone + dt }
         if o.gave { return }
@@ -375,6 +382,15 @@ fn Dive.otter_rests(mut d: Dive, mut b: Beast, mut o: Otter, dt: f64) {
     b.fetch(mut o, HURRIES_AT, dt)
 }
 
+/// Has every animal well already, and the otter's own moment behind her, for looking at what comes after.
+pub fn Dive.all_well(mut d: Dive) {
+    for b in mut d.beasts {
+        b.calm = true
+        b.meter = 1.0
+        if b.mind is .Otter(o) { b.mind = .Otter(Otter { pup: .Home { gone: REUNION }, gave: true, ..o }) }
+    }
+}
+
 /// Whether an otter mother has just been calmed and has not yet had her moment with her pup, and how long
 /// she has held it.
 pub fn Dive.reunion(d: Dive) -> Option<f64> {
@@ -384,6 +400,14 @@ pub fn Dive.reunion(d: Dive) -> Option<f64> {
         .Home { gone } => if gone < REUNION { .Some(gone) } else { .None }
         _ => .Some(0.0)
     }
+}
+
+/// Whether the otter has her pup, by this evening or by the slough's as the party left it. A new evening parts them
+/// again, and one that nobody has seen yet counts as that.
+pub fn Dive.pup_home(d: Dive) -> bool {
+    let all = d.beasts.clone()
+    for e in d.evenings { for b in e.beasts { all.push(b) } }
+    all.any({ b => b.calm && b.mind is .Otter(o) && o.pup is .Home { .. } })
 }
 
 /// Whether animal `i`, just calmed by diver `by`, keeps what it leaves for now. She does, until she has her pup.
@@ -504,6 +528,7 @@ fn Otter.write(o: Otter, mut p: Pen) {
     p.byte(std.num.min(o.lost, 255).to_u8())
     p.byte((if o.tries { 1u8 } else { 0 }) + (if o.tried { 2u8 } else { 0 }))
     p.num(o.watched)
+    p.num(o.way ?? -1.0)
 }
 
 fn read_otter(mut r: std.bytes.Reader) -> Option<Otter> {
@@ -521,5 +546,7 @@ fn read_otter(mut r: std.bytes.Reader) -> Option<Otter> {
     }
     let o = Otter { pup, at: read_p3(mut r)?, wound: read_num(mut r)?, dazed: read_num(mut r)?, lost: r.u8()?.to_u64() }
     let flags = r.u8()?
-    .Some(Otter { tries: flags & 1 != 0, tried: flags & 2 != 0, watched: read_num(mut r)?, ..o })
+    let watched = read_num(mut r)?
+    let way = read_num(mut r)?
+    .Some(Otter { tries: flags & 1 != 0, tried: flags & 2 != 0, watched, way: if way < 0.0 { .None } else { .Some(way) }, ..o })
 }

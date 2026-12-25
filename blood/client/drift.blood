@@ -1,0 +1,98 @@
+/// The fish that show the way out along the Anchovy Line. Two strands of them start at the kelp's edge, one
+/// from each side that divers come from, meet where the line leaves the kelp, and run on down into the dark,
+/// thicker the farther out they are. While the bloom lasts they are dying: they roll over and sink, and stir
+/// up a thread of cold light as they go. Once the row has healed they swim out along the same way.
+///
+/// Where each one is follows from the dive's clock alone, so two divers see the same fish.
+namespace client
+
+/// The strands on the chart, each from the kelp's edge out to the line's far end.
+const STRANDS: [[rules.Uv; 5]; 2] = [
+    [rules.Uv { u: 44.0, v: 9.0 }, rules.Uv { u: 59.0, v: 13.5 }, rules.Uv { u: 73.0, v: 21.5 }, rules.Uv { u: 87.0, v: 37.0 }, rules.Uv { u: 101.0, v: 51.0 }],
+    [rules.Uv { u: 104.0, v: -8.0 }, rules.Uv { u: 90.0, v: 6.0 }, rules.Uv { u: 74.0, v: 21.5 }, rules.Uv { u: 87.0, v: 37.0 }, rules.Uv { u: 101.0, v: 51.0 }],
+]
+/// How many fish each strand has. The second stops where it meets the first.
+const STRUNG: [u64; 2] = [90, 34]
+/// Seconds a dying fish takes to sink past, and how far it falls.
+const SINKS_FOR: f64 = 26.0
+const FALLS_BY: f64 = 4.2
+/// How fast well ones swim along it.
+const STREAMS: f64 = 0.85
+
+/// How deep divers cross the kelp, where the strands begin.
+const KELP_DEEP: f64 = -4.2
+
+fn strand_long(n: u64) -> f64 {
+    let far: f64 = 0.0
+    let last: u64 = if n == 0 { 5 } else { 3 }
+    for i in 1..last { far += rules.hyp2(STRANDS[n][i].u - STRANDS[n][i - 1].u, STRANDS[n][i].v - STRANDS[n][i - 1].v) }
+    far
+}
+
+/// The place `far` metres along strand `n` on the chart, and which way it runs there.
+fn strand_at(n: u64, far: f64) -> (rules.Uv, rules.Uv) {
+    let left = std.f64.max(far, 0.0)
+    for i in 1u64..5 {
+        let (a, b) = (STRANDS[n][i - 1], STRANDS[n][i])
+        let long = rules.hyp2(b.u - a.u, b.v - a.v)
+        let way = rules.uv((b.u - a.u) / long, (b.v - a.v) / long)
+        if left <= long || i == 4 { return (rules.uv(a.u + way.u * left, a.v + way.v * left), way) }
+        left -= long
+    }
+    (STRANDS[n][0], rules.uv(1.0, 0.0))
+}
+
+/// How high the strand hangs there: from where divers cross the kelp down to just over the floor of the line.
+fn strand_high(reef: rules.Reef, p: rules.Uv, far: f64) -> f64 {
+    let at = p.at_height(0.0)
+    let low = reef.ground.height_at(at.x, at.z) + 1.9
+    std.f64.max(low, KELP_DEEP + (low - KELP_DEEP) * rules.smooth(6.0, 34.0, far))
+}
+
+/// Adds the fish of both strands that are in view, and returns where the dying ones are.
+fn Troop.strands(mut t: Troop, d: rules.Dive, reef: rules.Reef, cam: Camera, clock: f64) -> Vec<math.Vec3> {
+    let sinking: Vec<math.Vec3> = []
+    let well = d.healed()
+    for n in 0u64..2 {
+        let long = strand_long(n)
+        for i in 0..STRUNG[n] {
+            let seed = i.to_f32() * 0.137 + n.to_f32() * 3.1
+            // More of them farther out.
+            let k = std.f64.pow((i.to_f64() + 0.5) / STRUNG[n].to_f64(), 0.72)
+            let far = k * long
+            if well {
+                let gone = (far + clock * STREAMS) / long
+                far = (gone - gone.floor()) * long
+            }
+            let (p, way) = strand_at(n, far)
+            let aside = (lot(seed, 1.0).to_f64() - 0.5) * 2.6
+            let at = rules.uv(p.u - way.v * aside, p.v + way.u * aside)
+            let y = strand_high(reef, at, far)
+            let size = 0.34 + lot(seed, 2.0) * 0.08
+            // It is small where it comes and where it goes, so none is seen to appear.
+            if well {
+                let here = to_v3(at.at_height(y + 0.6 + (lot(seed, 3.0).to_f64() - 0.5) * 1.6 + std.f64.sin(clock * 0.6 + i.to_f64()) * 0.15))
+                if !cam.sees(here, 0.4) { continue }
+                let ends = rules.smooth(0.0, 3.0, far) * rules.smooth(long, long - 3.0, far)
+                let ahead = to_v3(way.at_height(0.0))
+                let beat = (clock * 11.0 - (clock * 11.0 / 6000.0).floor() * 6000.0).to_f32() + seed * 40.0
+                t.add(Stance { f: Frame.new(here, std.f32.atan2(ahead.x, ahead.z) + std.f32.sin(clock.to_f32() * 0.5 + seed * 9.0) * 0.18, 0.0, 0.0), how: [beat, 0.10, 0.0, 0.0], size: size * ends.to_f32() })
+                continue
+            }
+            let turn = clock / SINKS_FOR + lot(seed, 4.0).to_f64()
+            let falls = turn - turn.floor()
+            let here = to_v3(at.at_height(y + FALLS_BY * (0.62 - falls))).add(v3(std.f32.sin(clock.to_f32() * 0.4 + seed * 8.0) * 0.25, 0.0, std.f32.cos(clock.to_f32() * 0.33 + seed * 6.0) * 0.25))
+            let floor = reef.ground.height_at(here.x.to_f64(), here.z.to_f64()).to_f32()
+            here.y = std.f32.max(here.y, floor + 0.08)
+            if !cam.sees(here, 0.4) { continue }
+            let ends = (rules.smooth(0.0, 0.08, falls) * rules.smooth(1.0, 0.90, falls)).to_f32()
+            // It goes round on its side, and now and then beats its tail to right itself.
+            let tries = std.f32.pow(std.f32.max(std.f32.sin(clock.to_f32() * 0.9 + seed * 17.0), 0.0), 12.0)
+            let spin = clock.to_f32() * (0.25 + lot(seed, 5.0) * 0.3) + seed * 20.0
+            let f = Frame.new(here, spin, 0.35 * std.f32.sin(spin * 1.3), 1.7 + 1.1 * std.f32.sin(clock.to_f32() * 0.7 + seed * 11.0) - tries * 1.2)
+            t.add(Stance { f, how: [clock.to_f32() * 6.0 + seed * 40.0, 0.02 + tries * 0.12, 0.10, 0.0], size: size * ends })
+            if here.y > floor + 0.3 && ends > 0.5 { sinking.push(here) }
+        }
+    }
+    sinking
+}

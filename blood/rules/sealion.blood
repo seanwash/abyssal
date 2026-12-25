@@ -19,6 +19,9 @@ const FLAIL_AIR: f64 = 6.0
 @derive(Copy) pub enum Sealion {
     Rest { left: f64 },
     Seize { left: f64, flailed: bool },
+    /// Well and out in the water, where it swims `like` a harbor seal: as curious, and as careful of divers. It `owes`
+    /// the party its gear until the evening's first step.
+    Swims { like: Seal, owes: bool },
 }
 
 fn sealion(home: P3) -> Beast {
@@ -34,7 +37,7 @@ pub fn Sealion.busy(s: Sealion) -> bool { s is .Seize { .. } }
 pub fn Sealion.fit(s: Sealion) -> f64 {
     match s {
         .Seize { left, .. } => std.f64.sin(std.f64.clamp(1.0 - left / BOUT, 0.0, 1.0) * 3.141592653589793)
-        .Rest { .. } => 0.0
+        .Rest { .. } | .Swims { .. } => 0.0
     }
 }
 /// Nothing stops a seizure once it has begun, but the next can be held off.
@@ -42,12 +45,16 @@ fn Sealion.held_off(s: Sealion) -> Sealion {
     match s {
         .Rest { left } => .Rest { left: std.f64.max(left, HELD_OFF) }
         .Seize { left, flailed } => .Seize { left, flailed }
+        .Swims { like, owes } => .Swims { like, owes }
     }
 }
 
 /// One step of its sickness.
-fn Dive.sealion_step(mut d: Dive, mut s: Beast, doing: Sealion, dt: f64) {
-    if s.calm { return }
+fn Dive.sealion_step(mut d: Dive, mut s: Beast, doing: Sealion, reef: Reef, dt: f64) {
+    if s.calm {
+        d.lion_well(mut s, doing, reef, dt)
+        return
+    }
     match doing {
         .Rest { left } => {
             let now = left - dt
@@ -61,6 +68,7 @@ fn Dive.sealion_step(mut d: Dive, mut s: Beast, doing: Sealion, dt: f64) {
             let quiet = QUIET + (d.clock * 7.3) % QUIET_SPREAD + s.meter * 4.0
             s.mind = .Sealion(if now <= 0.0 { .Rest { left: quiet } } else { .Seize { left: now, flailed: flailed || strong } })
         }
+        .Swims { .. } => {}
     }
 }
 
@@ -69,22 +77,29 @@ fn Dive.sealion_flail(mut d: Dive, mut s: Beast) {
     for i in 0u64..2 {
         let to = d.divers[i].body.at.less(s.body.at)
         if !d.divers[i].swimming() || to.length() > FLAIL { continue }
-        d.divers[i].body.vel = d.divers[i].body.vel.plus(P3 { y: 0.0, ..to }.unit().times(3.0))
+        d.shove(i, P3 { y: 0.0, ..to }.unit().times(3.0))
         d.wound(mut s, i, FLAIL_AIR)
     }
 }
 
 fn Sealion.write(s: Sealion, mut p: Pen) {
+    if s is .Swims { like, .. } {
+        p.byte(2)
+        like.doing.write(mut p)
+        return
+    }
     let (doing, left): (u8, f64) = match s {
         .Rest { left } => (0, left)
         .Seize { left, .. } => (1, left)
+        .Swims { .. } => (2, 0.0)
     }
     p.byte(doing)
     p.num(left)
 }
 
-fn read_sealion(mut r: std.bytes.Reader) -> Option<Sealion> {
+fn read_sealion(mut r: std.bytes.Reader, at: P3) -> Option<Sealion> {
     let doing = r.u8()?
+    if doing == 2 { return .Some(.Swims { like: Seal { bed: at, body: Body { at, vel: P3.ZERO, yaw: 0.0 }, doing: read_seals(mut r)? }, owes: false }) }
     let left = read_num(mut r)?
     .Some(match doing {
         0 => .Rest { left }
