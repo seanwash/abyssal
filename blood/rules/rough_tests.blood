@@ -102,7 +102,7 @@ test "the last animal calmed frees one prize for the slot its card showed, which
         d.soothe(2)
         let l = d.prize()
         assert l.lot == Lot.Lying
-        if l.thing is .Gear { piece } { assert piece.slot == slot && piece.tier() != Tier.Tuned }
+        if l.thing is .Gear { piece } { assert piece.slot == slot && piece.tier() is .Rare | .Named }
         assert d.evening_waits().is_some()
         let mark = d.prize_mark()
         for x in mut d.haul { if x.from == .Some(mark) { x.lot = .Bagged { by: 0 } } }
@@ -286,21 +286,39 @@ fn lamp(id: u16, title: Title, lines: [(Stat, i32)]) -> Piece {
 
 const KEPT: Title = Title.Rare { first: 1, second: 2 }
 
-test "re-rigging moves one line onto a kept piece, breaks up the spare, and is done once to a piece" {
+test "re-rigging moves one line onto a kept piece and breaks up the spare, again and again on a rare piece" {
     let reef = Reef.cannery_row()
-    let d = with_gear(reef, [lamp(1, KEPT, [(.Light, 12), (.Calm, 9)]), lamp(2, .Tuned, [(.Light, 20), (.Luck, 25)]), lamp(3, .Tuned, [(.Light, 11), (.Ping, 30)])])
+    let d = with_gear(reef, [lamp(1, KEPT, [(.Light, 35), (.Calm, 20)]), lamp(2, .Tuned, [(.Light, 45), (.Luck, 40)]), lamp(3, .Tuned, [(.Light, 25), (.Ping, 40)])])
     d.choose(reef, 0, .Wear { piece: 1 })
     d.choose(reef, 0, .Rerig { keep: 1, spare: 2, line: 1, over: 0 })
     let kept = d.log.locker.find(1) ?? Piece {}
-    assert kept.lines() == [Perk { stat: .Light, amount: 12 }, Perk { stat: .Calm, amount: 9 }, Perk { stat: .Luck, amount: 25 }]
+    assert kept.lines() == [Perk { stat: .Light, amount: 35 }, Perk { stat: .Calm, amount: 20 }, Perk { stat: .Luck, amount: 40 }]
     assert d.log.locker.find(2).is_none()
     assert d.divers[0].build.share(.Luck) > 0.2
     d.choose(reef, 0, .Rerig { keep: 1, spare: 3, line: 1, over: 0 })
-    assert d.log.locker.find(3).is_some()
+    assert d.log.locker.find(3).is_none()
+    kept = d.log.locker.find(1) ?? Piece {}
+    assert kept.lines().len() == 4
     // It is kept in the party's log.
     let back = Log.read(d.log.write()) ?? Log.new()
     let again = back.locker.find(1) ?? Piece {}
     assert again.lines() == kept.lines() && again.rerigged()
+}
+
+test "a named or tuned piece takes one new line and has those it holds raised again and again, and nobody re-rigs before finding something rare" {
+    let reef = Reef.cannery_row()
+    for title in [Title.Named { power: .Midshipman }, .Tuned] {
+        let once = lamp(1, title, [(.Light, 25), (.Calm, 20)]).with_line(lamp(2, .Tuned, [(.Light, 25), (.Luck, 40)]), 1, 0) ?? Piece {}
+        assert once.lines().len() == 3
+        assert once.with_line(lamp(3, .Tuned, [(.Light, 25), (.Ping, 40)]), 1, 0).is_none()
+        let raised = once.with_line(lamp(3, .Tuned, [(.Light, 35), (.Ping, 40)]), 0, 0) ?? Piece {}
+        assert raised.lines()[0].amount == 35 && raised.with_line(lamp(4, .Tuned, [(.Light, 45), (.Ping, 40)]), 0, 0).is_some()
+    }
+    for (title, can) in [(Title.Tuned, false), (KEPT, true)] {
+        let d = with_gear(reef, [lamp(1, title, [(.Light, 25), (.Calm, 20)]), lamp(2, .Tuned, [(.Light, 25), (.Luck, 40)])])
+        d.choose(reef, 0, .Rerig { keep: 1, spare: 2, line: 1, over: 0 })
+        assert d.log.locker.find(2).is_none() == can
+    }
 }
 
 test "a moved line replaces a weaker one like it, or the one the diver gives up on a full piece, and never the first" {

@@ -26,9 +26,12 @@ fn sky_of(bits: u8) -> Sky { Sky { night: bits & 1 != 0, restless: bits & 2 != 0
 /// The slots the prizes go round, one on for each prize the party has logged, so none stays away for long.
 const ROUND: [Slot; 4] = [Slot.Lamp, Slot.Rig, Slot.Tank, Slot.Fins]
 /// The chance of a named prize with one condition and with two, before luck, and the most luck can make it.
-const ONE_NAMED: f64 = 0.25
-const TWO_NAMED: f64 = 0.50
-const LUCKIEST: f64 = 0.75
+const ONE_NAMED: f64 = 0.20
+const TWO_NAMED: f64 = 0.35
+const LUCKIEST: f64 = 0.60
+
+/// The luck a rare prize's lines are rolled with, besides the divers' own.
+const PRIZED: f64 = 1.0
 
 /// Whether the party knows the usual evening well enough to be offered another: it has worked out page one, and
 /// has brought something back from the zone that opened.
@@ -37,7 +40,7 @@ pub fn Log.seasoned(l: Log) -> bool { l.board.worked_out(.One) && l.finds.any({ 
 /// The named pieces a prize for `slot` could be: those chance brings that the party does not have.
 fn Dive.prize_pool(d: Dive, slot: Slot) -> Vec<Power> {
     let had = d.all_gear()
-    [p for p in Power.values() if !p.given() && p.facts().slot == slot && !had.any({ g => g.title == (Title.Named { power: p }) })]
+    [p for p in Power.values() if !p.given() && p.facts().slot == slot && (d.paired() || p.needs() != Needs.Buddy) && !had.any({ g => g.title == (Title.Named { power: p }) })]
 }
 
 fn Dive.named_chance(d: Dive, sky: Sky, slot: Slot) -> f64 {
@@ -184,7 +187,7 @@ fn Dive.free_prize(mut d: Dive, i: u64, by: u64) {
 fn Dive.roll_prize(mut d: Dive, sky: Sky, slot: Slot) -> Piece {
     let pool = d.prize_pool(slot)
     let named = d.chance.next() < d.named_chance(sky, slot)
-    let piece = if named { pool[d.chance.below(pool.len())].piece(d.chance.below(3)) } else { d.chance.fill(slot, true) }
+    let piece = if named { pool[d.chance.below(pool.len())].piece(d.chance.below(3)) } else { d.chance.fill(slot, .Rare, Odds { luck: d.bounty() + PRIZED, buddy: d.paired() }) }
     Piece { id: d.new_id(), ..piece }
 }
 
@@ -201,20 +204,19 @@ fn Dive.read_tonight(mut d: Dive, mut r: std.bytes.Reader) -> Option<()> {
     .Some(())
 }
 
-/// The evenings on the shelf's page: whether the party is offered any anywhere, those here, and what each diver
+/// The evenings on the shelf's page: those on offer here, and what each diver
 /// has asked for.
-pub struct Outlook { pub open: bool, pub offers: Vec<Offer>, pub asks: [Option<Sky>; 2] }
+pub struct Outlook { pub offers: Vec<Offer>, pub asks: [Option<Sky>; 2] }
 
-fn Dive.outlook(d: Dive, seat: u64) -> Outlook { Outlook { open: d.log.seasoned(), offers: d.offers(), asks: [d.asks[seat], d.asks[1 - seat]] } }
+fn Dive.outlook(d: Dive, seat: u64) -> Outlook { Outlook { offers: d.offers(), asks: [d.asks[seat], d.asks[1 - seat]] } }
 
 fn Outlook.write(o: Outlook, mut p: Pen) {
-    p.byte(if o.open { 1 } else { 0 })
     p.byte(o.offers.len().to_u8())
     for it in o.offers { for b in [it.sky.bits(), it.slot.tag().to_u8(), it.named.to_u8()] { p.byte(b) } }
     for a in o.asks { p.byte(match a { .Some(sky) => sky.bits(), .None => NO_ONE }) }
 }
 fn read_outlook(mut r: std.bytes.Reader) -> Option<Outlook> {
-    let o = Outlook { open: r.u8()? == 1, offers: [], asks: [.None, .None] }
+    let o = Outlook { offers: [], asks: [.None, .None] }
     for _i in 0..r.u8()? { o.offers.push(Offer { sky: sky_of(r.u8()?), slot: Slot.at(r.u8()?.to_u64())?, named: r.u8()?.to_u64() }) }
     for i in 0u64..2 {
         let b = r.u8()?

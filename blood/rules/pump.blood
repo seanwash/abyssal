@@ -467,7 +467,7 @@ fn Dive.leave_pump(mut d: Dive, by: u64) {
         if l.thing is .Find { item } { if d.log.done_with(item) { continue } }
         let at = by_pump(aside, 1.8, WORKS_HIGH - 0.6)
         aside += 2.2
-        let thing: Thing = if l.thing is .Gear { .. } { .Gear { piece: d.roll_piece(d.luck(), true, .Some(.LeopardShark)) } } else { l.thing }
+        let thing: Thing = if l.thing is .Gear { .. } { .Gear { piece: d.roll_piece(d.bounty(), true, .Some(.LeopardShark)) } } else { l.thing }
         d.haul[k] = Loot { thing, lot: .Lying, at, home: at, fall: -0.2, fresh: SEEN, held_off: .Some(by), ..l }
         d.events.push(Event.Left { find: k })
     }

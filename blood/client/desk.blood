@@ -540,8 +540,8 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
             let _ = h.kit_card(d, me, k, x, p.top, width, size)
         }
         .Locker => if !h.rig(s, k.gear, p) {
-            h.locker(s, k.gear, p)
-            h.locker_card(s, k.gear, p)
+            h.locker(d.having(me), s, k.gear, p)
+            h.locker_card(d.having(me), s, k.gear, p)
         }
         .Board => {
             h.board_list(d, me, s, k.board, p)

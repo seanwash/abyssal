@@ -186,7 +186,7 @@ fn Hud.evening_words(mut h: Hud, s: rules.Shelf, now: Choosing, x: f32, top: f32
         for g in s.gear.hung { if g.by == by && g.piece.slot == o.slot { worn = .Some(g.piece) } }
         if by == rules.Holder.Buddy && worn.is_none() { continue }
         let after = h.left("$who ", x, y, Set { size: 20.0 * size, ink: SOFT })
-        match worn { .Some(w) => { let _ = h.fitted(w.name(), after, y, x + width - after, Set { size: 20.0 * size, ink: tier_ink(w.tier()) }) }, .None => { let _ = h.left("plain issue there", after, y, Set { size: 20.0 * size, ink: SOFT }) } }
+        match worn { .Some(w) => { let _ = h.fitted(w.name(), after, y, x + width - after, Set { size: 20.0 * size, ink: tier_ink(w.tier()) }) }, .None => { let _ = h.left("standard issue there", after, y, Set { size: 20.0 * size, ink: SOFT }) } }
         y += line
     }
     y - line

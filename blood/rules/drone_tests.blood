@@ -219,8 +219,9 @@ test "the evening's first drone always leaves rare or named gear, and later ones
     for seed in 1u32..=40 {
         let d = alone_by_the_drone(reef, .Medic)
         d.chance = Rng.new(seed)
+        d.log.trips = 8
         d.wreck_drone(reef)
-        if d.salvage() is .Some(p) && p.tier() != Tier.Tuned { first += 1 }
+        if d.salvage() is .Some(p) && p.tier() is .Rare | .Named { first += 1 }
         for l in mut d.haul { if l.from == .Some(d.beasts.len()) { l.lot = .Away } }
         d.drone = d.place.drone(1)
         d.wreck_drone(reef)
@@ -245,7 +246,7 @@ test "fine gear left lying is not lost to a later drone's plainer piece" {
             assert false
             return
         }
-        assert p.tier() != Tier.Tuned
+        assert p.tier() is .Rare | .Named
     }
 }
 
@@ -347,7 +348,7 @@ test "gear that carries a ping farther opens the plating from farther off, and f
     d.divers[0].body.at = d.drone.body.at.plus(P3 { x: 0.0, y: 0.0, z: PING_REACH * 1.1 })
     d.open_drone(0)
     assert d.drone.opened == 0.0
-    d.divers[0].build = a_piece(7, .Lamp, .Tuned, [Perk { stat: .Light, amount: 10 }, Perk { stat: .Ping, amount: 30 }]).build()
+    d.divers[0].build = a_piece(7, .Lamp, .Tuned, [Perk { stat: .Light, amount: 10 }, Perk { stat: .Ping, amount: 40 }]).build()
     d.open_drone(0)
     assert d.drone.opened > OPENED * 1.2
 }
