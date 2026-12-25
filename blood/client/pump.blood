@@ -360,6 +360,9 @@ fn murk_by(d: rules.Dive, p: rules.P3, clock: f64) -> f64 {
     if d.pump.here && (rules.in_basin(p) || (at.u - rules.PUMP.u).abs() < rules.FACE_HALF && at.v >= rules.PUMP.v) { d.pump.murk() } else { d.tide.murk(clock) }
 }
 
+/// How strongly the outline of a diver at `p` has to stand out: only in the pump's basin, while its waste browns the water.
+fn fouled(d: rules.Dive, p: rules.P3) -> f32 { if d.pump.here && rules.in_basin(p) { rise(0.30, 0.85, d.pump.murk().to_f32()) } else { 0.0 } }
+
 /// The part of the jetty the water clears before, for a diver at `p`: the mouth that draws, then the way through, then
 /// the pipe past the grille.
 fn pump_by(d: rules.Dive, p: rules.P3) -> Option<math.Vec3> {

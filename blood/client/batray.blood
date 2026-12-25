@@ -418,7 +418,13 @@ void main() {
     c = vec3(0.33, 0.245, 0.125) * daylight(p.y) * mix(0.35, 1.35, smoothstep(-0.8, 0.8, q.y * 0.6 + (fold - 0.5) * 3.0));
     c += vec3(0.33, 0.245, 0.125) * (landed(beam(p, G[8], G[9], to)) + landed(beam(p, G[14], G[15], to))) * 0.22;
     // Rust brown, and thick enough to show in any light.
-    if (h.z > 1.5) c = c * vec3(0.9, 0.55, 0.35) + vec3(0.115, 0.060, 0.022) * mix(0.4, 1.5, fold);
+    if (h.z > 1.5) {
+      c = c * vec3(0.9, 0.55, 0.35) + vec3(0.115, 0.060, 0.022) * mix(0.4, 1.5, fold);
+      // It parts over a diver, so that a blast hides neither of them.
+      vec3 mine = p - DIVER, theirs = p - G[11].xyz;
+      float by = min(length(mine - BACK * dot(mine, BACK)), G[11].w > 0.0 ? length(theirs - BACK * dot(theirs, BACK)) : 1e4);
+      a *= mix(0.15, 1.0, smoothstep(0.7, 1.9, by));
+    }
   }
   color = vec4(murk(c, p) * a, a);
 }"#

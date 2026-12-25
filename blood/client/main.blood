@@ -706,7 +706,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         g.poses[i].step(bodies[i], Doing { drive: std.f32.min(drive, 1.0), down: d.down, acting, to: g.reaches_for(i), grips: both_hands(g.dive, i), cradles: g.dive.carries_pup(i), fires: g.gadgets.at_work(i) || g.dive.on_harpoon(i).is_some() }, dt)
         let frame = g.poses[i].frame(bodies[i])
         frames[i] = frame
-        g.flesh.diver(frame, g.poses[i], d, i, if i == g.me { g.hurt * 0.6 } else { 0.0 })
+        g.flesh.diver(frame, g.poses[i], d, i, if i == g.me { g.hurt * 0.6 } else { 0.0 }, fouled(g.dive, bodies[i].at))
         movers.push(Mover { at: to_v3(bodies[i].at), vel, r: 0.45, girth: 0.30, nose: frame.out(v3(0.0, 0.05, 0.62)), tail: frame.out(v3(0.0, -0.05, -1.45)) })
         g.poses[i].glow *= std.f32.exp(-(if d.stroke.act { 0.6f32 } else { 5.0 }) * dt)
         if !d.down { g.breathe(i, g.poses[i].mouth(frame), vel, g.poses[i].effort, dt) }
