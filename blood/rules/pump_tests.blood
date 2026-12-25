@@ -254,17 +254,18 @@ test "a tap hits a mite even with a hand on a rope, and three taps wreck it" {
     assert !d.pump.mites[0].flies()
 }
 
-test "when everyone is out of air it starts afresh, and says what undid them" {
+test "when everyone is out of air it says what undid them, and only the part they were at is whole again" {
     let reef = Zone.ElkhornSlough.reef()
     for (breath, aside, up, why) in [(Breath.Draws, 0.0f64, MOUTH_HIGH, Harm.Bars), (Breath.Blows, MOUTH_APART, MOUTH_HIGH, Harm.Blast), (Breath.Draws, 9.5, 6.0, Harm.Breathing)] {
         let d = by_the_pump(reef, .None, by_pump(aside, 1.0, up))
         d.pump.broken = 2
+        d.pump.works = 0.5
         d.breathes(breath)
         d.divers[0].air = 5.0
         while d.wiped <= 0.0 { d.runs(reef, DT) }
         assert d.pump.undid[0] == why
         d.runs(reef, WIPE_RESET + 0.1)
-        assert !d.divers[0].down && d.pump.broken == 0 && d.pump.breath == Breath.Sleeps
+        assert !d.divers[0].down && d.pump.broken == 2 && d.pump.works == 0.0 && d.pump.breath == Breath.Sleeps
     }
 }
 

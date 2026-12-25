@@ -440,6 +440,12 @@ fn Game.hear_pump(mut g: Game, e: rules.Event) needs { Speaker } {
     }
 }
 
+/// What a party that starts again has not lost at the pump.
+fn stays_wrecked(d: rules.Dive) -> str {
+    if d.pump.wrecked() || d.pump.broken == 0 || !d.divers.any({ v => v.down && rules.in_basin(v.body.at) }) { return "" }
+    (if d.pump.broken == 1 { " The part of it you wrecked stays wrecked." } else { " The two parts of it you wrecked stay wrecked." }).clone()
+}
+
 /// What put diver `i` out of air at the pump, for the news as the party starts again.
 fn undone_by(k: rules.Pump, i: u64) -> str {
     match k.undid[i] {
@@ -478,7 +484,7 @@ fn pump_caption(d: rules.Dive, me: u64) -> Option<Caption> {
         else if pulled { ("It has hold of you: swim aside, or rise [K] above the corks", false) }
         else { pump_act(d, me, target) }
     // A diver short of air is told that first, unless their hands are on something that ends the danger.
-    if v.air < LOW_AIR && !danger && !pulled && !(target is .Works) && !(target is .Rope { .. }) { return .None }
+    if v.air < LOW_AIR && !danger && !pulled && !(target is .Works) && !(target is .Rope { by_hand, .. } && by_hand) { return .None }
     let left = rules.PUMP_PARTS - k.broken
     .Some(Caption { kick: "MACHINE", title: "The ebb pump", sub: (match left { 1 => "One part of it still turns", 2 => "Two parts of it still turn", _ => "Three parts of it turn" }).clone(), act: act.clone(), alarm: danger || pulled, stuck })
 }
