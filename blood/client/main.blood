@@ -124,7 +124,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
     // Bubbles in view from the first frame, so that everything has been drawn once before the page
     // shows the dive: a graphics card finishes building a shader only when it is first drawn.
     bubbles.burst(to_v3(start.at))
-    stage.creatures = each_creature(dive, [])
+    stage.creatures = each_creature(dive, [], [])
     let g = Game {
         mood: Mood.of(dive.water_in(rules.area_at(dive.place.areas, start.at.x, start.at.z))).darkened(lights.night)
         lights

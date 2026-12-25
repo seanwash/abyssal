@@ -31,12 +31,18 @@ fn Built.raise(reef: rules.Reef) -> Built needs { Gpu } { match reef.zone { .Can
 /// Whether the sardines circle here.
 fn has_shoal(zone: rules.Zone) -> bool { match zone { .CanneryRow => true, .Trial | .ElkhornSlough => false } }
 
-/// A body and a voice for each animal in the dive, using the voice of the same kind if one of `met` has it.
-fn each_creature(d: rules.Dive, met: [Stage]) -> Vec<Creature> needs { Gpu, Speaker } {
+/// The voice of the same kind as `b`, if one of `met` has it.
+fn voice_among(b: rules.Beast, met: [Creature]) -> Option<Voice> {
+    for c in met { if c.kind == b.kind() { return .Some(c.voice) } }
+    .None
+}
+
+/// A body for each animal in the dive as it is now, and a voice, which is `had`'s or another zone's if one has it.
+fn each_creature(d: rules.Dive, had: [Creature], met: [Stage]) -> Vec<Creature> needs { Gpu, Speaker } {
     let all: Vec<Creature> = []
     for b in d.beasts {
-        let voice = Option<Voice>.None
-        for s in met { for c in s.creatures { if c.kind == b.kind() { voice = .Some(c.voice) } } }
+        let voice = voice_among(b, had)
+        for s in met { if voice.is_none() { voice = voice_among(b, s.creatures) } }
         all.push(Creature.new(b, voice))
     }
     all
@@ -62,7 +68,7 @@ fn Game.turn_to(mut g: Game, zone: rules.Zone) needs { Gpu, Speaker } {
 
 /// Takes in a dive that was somewhere else until now, and starts everything drawn afresh.
 fn Game.settle_in(mut g: Game) needs { Gpu, Speaker } {
-    if g.stage.creatures.len() == 0 { g.stage.creatures = each_creature(g.dive, g.stages) }
+    g.stage.creatures = each_creature(g.dive, g.stage.creatures, g.stages)
     g.line.arrive()
     g.machine.arrive()
     g.hammers.arrive(g.dive)
