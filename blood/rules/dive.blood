@@ -306,7 +306,6 @@ fn Dive.restart(mut d: Dive, reef: Reef) {
     }
     if d.pump.here && !d.pump.wrecked() {
         let basin = by_pump(0.0, 8.0, 0.0)
-        // It starts afresh, but for what the plate says undid them.
         if lost.contains(area_at(all, basin.x, basin.z)) { d.pump = d.place.pump_here() }
     }
     d.wiped = 0.0

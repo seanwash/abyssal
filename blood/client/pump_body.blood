@@ -1,0 +1,267 @@
+/// The ebb pump's body: a wall of riveted plate from bank to bank, its ochre paint nearly gone. Three bell
+/// mouths of cast bronze open along its foot, with a lung between each two, and its works lie behind two
+/// bronze plates over the middle one. What never moves stays on the card, and the rest is drawn afresh each
+/// frame. What it does is in pump.blood, and its rules are in `rules/pump.blood`.
+namespace client
+
+/// How wide a mouth is inside, how wide its bell is, and how high the wall behind it stands.
+const MOUTH: f32 = 1.5
+const BELL: f32 = 1.98
+const WALL: f32 = 5.4
+/// Where its lungs stand to each side of the middle, and how far back.
+const LUNG_ASIDE: f32 = 3.0
+const LUNG_BACK: f32 = -0.35
+const MOUTH_LAMPS: u64 = 12
+
+const INTAKE: math.Vec3 = math.Vec3 { x: 0.30, y: 1.75, z: 1.45 }
+const BLASTS: math.Vec3 = math.Vec3 { x: 3.2, y: 0.34, z: 0.10 }
+
+fn cast_bronze() -> Skin { Skin { color: rgb(0xa87c38), glow: v3(0.040, 0.030, 0.016), mottle: 0.30, stuff: BRONZE } }
+fn worn_plate() -> Skin { Skin { glow: v3(0.030, 0.028, 0.020), ..steel(OCHRE, 0.52) } }
+fn mill_scale() -> Skin { Skin { glow: v3(0.016, 0.019, 0.019), ..steel(OCHRE, 0.0) } }
+
+/// The middle of the foot of its face: +x is east, +y up, and +z out into its basin.
+fn pump_frame() -> Frame {
+    let ahead = to_v3(rules.uv(0.0, -1.0).at_height(0.0))
+    Frame { at: to_v3(rules.by_pump(0.0, 0.0, 0.0)), side: math.Vec3.Y.cross(ahead), up: math.Vec3.Y, ahead }
+}
+
+/// A frame at `p` in `f` for something turned about the way out of the pump's face.
+fn Frame.outward(f: Frame, p: math.Vec3) -> Frame { Frame { at: f.out(p), side: f.side, up: f.ahead, ahead: f.up.scale(-1.0) } }
+/// The same, turned about the line that runs along the face.
+fn Frame.sideways(f: Frame, p: math.Vec3) -> Frame { Frame { at: f.out(p), side: f.up, up: f.side, ahead: f.ahead.scale(-1.0) } }
+
+fn mouth_x(i: u64) -> f32 { (rules.mouth_u(i) - rules.PUMP.u).to_f32() }
+const MID: f32 = 1.7
+
+/// A small round thing, `half` its length each way and `r` wide, for fewer points than a lump.
+fn Mesh.stud(mut m: Mesh, at: math.Vec3, half: math.Vec3, r: f32, skin: Skin) { m.tube([rib(at.sub(half), 0.0, 0.0), rib(at.sub(half.scale(0.5)), r * 0.87, r * 0.87), rib(at.add(half.scale(0.5)), r * 0.87, r * 0.87), rib(at.add(half), 0.0, 0.0)], math.Vec3.Y, skin) }
+
+fn Mesh.rivet(mut m: Mesh, f: Frame, x: f32, y: f32, z: f32, r: f32, skin: Skin) { m.turned(f.outward(v3(x, y, z)), [(0.0, r), (r * 0.5, r * 0.8), (r * 0.6, 0.0)], 6, skin) }
+
+/// Everything of it that never moves.
+fn pump_shell() -> Mesh {
+    let m = Mesh.new()
+    m.near = true
+    let f = pump_frame()
+    let (plate, scale, bronze) = (worn_plate(), mill_scale(), cast_bronze())
+    let deep = rules.PUMP_DEEP.to_f32()
+    let half = rules.FACE_HALF.to_f32()
+    let door = rules.THROUGH_HALF.to_f32()
+    let head = rules.THROUGH_TOP.to_f32()
+    // The hull: a block to each side of the way through its middle, and one over that.
+    for s in [-1.0f32, 1.0] { m.slab(Frame { at: f.out(v3(s * (door + half) * 0.5, WALL * 0.5 - 0.6, -deep * 0.5)), ..f }, v3((half - door) * 0.5, WALL * 0.5 + 0.6, deep * 0.5), scale) }
+    m.slab(Frame { at: f.out(v3(0.0, (head + WALL) * 0.5, -deep * 0.5)), ..f }, v3(door, (WALL - head) * 0.5, deep * 0.5), scale)
+    m.pump_plating(f, plate, scale)
+
+    for i in 0..rules.MOUTHS {
+        let bell = f.outward(v3(mouth_x(i), MID, 0.0))
+        m.turned(bell, [(0.0, BELL), (0.12, BELL + 0.02), (0.22, 1.90), (0.31, 1.72), (0.33, 1.60), (0.30, MOUTH), (0.02, MOUTH - 0.03)], 48, bronze)
+        m.turned(bell, [(0.0, BELL + 0.14), (0.07, BELL + 0.14), (0.08, BELL + 0.02)], 40, scale)
+        for n in 0..MOUTH_LAMPS {
+            let (s, c) = std.f32.sin_cos(n.to_f32() / MOUTH_LAMPS.to_f32() * 6.2831853)
+            let (bs, bc) = std.f32.sin_cos((n.to_f32() + 0.5) / MOUTH_LAMPS.to_f32() * 6.2831853)
+            // Caged lamps round the bell, and a bolt between each two.
+            m.turned(f.outward(v3(mouth_x(i) + s * 1.83, MID + c * 1.83, 0.20)), [(0.0, 0.135), (0.07, 0.135), (0.085, 0.110), (0.10, 0.092)], 12, scale)
+            m.turned(f.outward(v3(mouth_x(i) + s * 1.83, MID + c * 1.83, 0.20)), [(0.075, 0.092), (0.090, 0.0)], 12, Skin { stuff: WET, ..Skin.plain(0x14100c) })
+            m.rivet(f, mouth_x(i) + bs * 1.90, MID + bc * 1.90, 0.20, 0.075, scale)
+        }
+        if i != 1 {
+            m.turned(bell, [(0.035, MOUTH), (0.035, 0.0)], 32, Skin.plain(0x020303))
+            m.mouth_bars(Frame { at: f.out(v3(mouth_x(i), 0.0, 0.0)), ..f })
+        }
+    }
+
+    for s in [-1.0f32, 1.0] {
+        // A lung: a bronze cylinder, hooped with iron, that a ram rides in and out of between two rails.
+        let lung = Frame { at: f.out(v3(s * LUNG_ASIDE, 0.0, LUNG_BACK)), ..f }
+        m.turned(lung, [(0.0, 0.88), (0.22, 0.88), (0.24, 0.76), (2.16, 0.76), (2.18, 0.88), (2.34, 0.88), (2.36, 0.62), (2.36, 0.0)], 36, bronze)
+        for y in [0.75f32, 1.25, 1.75] { m.turned(lung, [(y - 0.05, 0.76), (y - 0.05, 0.81), (y + 0.05, 0.81), (y + 0.05, 0.76)], 36, scale) }
+        for x in [-0.76f32, 0.76] {
+            m.bar(lung.out(v3(x, 2.3, 0.10)), lung.out(v3(x, 4.95, 0.10)), 0.05, scale)
+            m.turned(Frame { at: lung.out(v3(x, 4.9, 0.10)), ..f }, [(-0.05, 0.0), (-0.05, 0.10), (0.06, 0.10), (0.08, 0.0)], 6, scale)
+        }
+        // The hatch its mites come out of.
+        m.turned(f.outward(v3(s * LUNG_ASIDE, 4.86, 0.04)), [(0.0, 0.46), (0.10, 0.46), (0.12, 0.36), (0.02, 0.34), (0.02, 0.0)], 24, scale)
+        // Bronze pipes down from the drum into each outer mouth's bell, and hoses that sag between them.
+        m.tube([rib(f.out(v3(s * 6.0, 6.3, -1.4)), 0.50, 0.50), rib(f.out(v3(s * 6.0, 5.6, -0.25)), 0.50, 0.50), rib(f.out(v3(s * 6.0, 4.7, 0.02)), 0.50, 0.50), rib(f.out(v3(s * 6.0, 3.6, 0.0)), 0.52, 0.52)], f.side, bronze)
+        for y in [4.75f32, 3.85] { m.turned(Frame { at: f.out(v3(s * 6.0, y, 0.0)), ..f }, [(-0.09, 0.50), (-0.09, 0.66), (0.09, 0.66), (0.09, 0.50)], 28, scale) }
+        m.slung(f.out(v3(s * 1.2, 5.2, 0.15)), f.out(v3(s * 5.5, 5.0, 0.25)), 0.34, 0.055, Skin { color: rgb(0x0c0e0f), glow: math.Vec3.ZERO, stuff: WET })
+        m.slung(f.out(v3(s * 6.6, 4.6, 0.25)), f.out(v3(s * 11.6, 4.9, 0.25)), 0.7, 0.065, Skin { color: rgb(0x0c0e0f), glow: math.Vec3.ZERO, stuff: WET })
+        // Rakers that hold its face up against the sea.
+        for x in [9.1f32, 12.2] {
+            m.girder(f.out(v3(s * x, -0.3, 0.30)), f.out(v3(s * x, WALL + 0.2, 0.30)), f.ahead, 0.44, 0.52, plate)
+            m.girder(f.out(v3(s * x, -0.3, 2.3)), f.out(v3(s * x, 4.4, 0.45)), f.ahead, 0.34, 0.40, scale)
+        }
+        // A bronze dome at each end.
+        m.turned(Frame { at: f.out(v3(s * 11.0, WALL, -1.9)), ..f }, [(0.0, 1.40), (0.14, 1.40), (0.15, 1.24), (0.85, 1.20), (1.35, 0.98), (1.65, 0.60), (1.78, 0.22), (2.0, 0.20), (2.0, 0.0)], 36, bronze)
+        // Stacks that stand up out of the water.
+        m.turned(Frame { at: f.out(v3(s * 3.4, 7.0, -2.3)), ..f }, [(0.0, 0.62), (0.3, 0.50), (1.1, 0.48), (1.1, 0.58), (1.25, 0.58), (1.25, 0.48), (2.4, 0.46), (2.4, 0.60), (2.55, 0.60), (2.55, 0.34)], 28, scale)
+    }
+    m.pump_drum(f, plate, scale)
+    m.pump_casing_seat(f, scale, bronze)
+    m.near = false
+    m
+}
+
+/// The bars over a mouth whose foot is at `f`.
+fn Mesh.mouth_bars(mut m: Mesh, f: Frame) {
+    let bare = mill_scale()
+    for n in 0..7 {
+        let x = (n.to_f32() - 3.0) * 0.42
+        let tall = std.f32.sqrt(MOUTH * MOUTH - x * x)
+        m.bar(f.out(v3(x, MID - tall, 0.27)), f.out(v3(x, MID + tall, 0.27)), 0.052, bare)
+    }
+    for y in [-0.62f32, 0.62] {
+        let wide = std.f32.sqrt(MOUTH * MOUTH - y * y)
+        m.slab(Frame { at: f.out(v3(0.0, MID + y, 0.21)), ..f }, v3(wide, 0.06, 0.03), bare)
+    }
+}
+
+/// Its plates, each riveted round its edge, and the pale band as high as its water ever reaches.
+fn Mesh.pump_plating(mut m: Mesh, f: Frame, plate: Skin, scale: Skin) {
+    for s in [-1.0f32, 1.0] {
+        for i in 0..4 {
+            for j in 0..3 {
+                let x = s * (3.0 + i.to_f32() * 2.86)
+                let y = 0.92 + j.to_f32() * 1.80
+                // No two sit quite alike.
+                let proud = 0.020 + 0.016 * ((i * 5 + j * 3) % 4).to_f32()
+                let paint = Skin { mottle: plate.mottle * (0.55 + 0.25 * ((i * 7 + j * 5) % 4).to_f32()), ..plate }
+                m.slab(Frame { at: f.out(v3(x, y, proud)), ..f }, v3(1.40, 0.87, 0.030), paint)
+                for k in 0..7 { for e in [-1.0f32, 1.0] { m.rivet(f, x + (k.to_f32() - 3.0) * 0.42, y + e * 0.76, proud + 0.028, 0.050, scale) } }
+                for k in 0..3 { for e in [-1.0f32, 1.0] { m.rivet(f, x + e * 1.29, y + (k.to_f32() - 1.0) * 0.40, proud + 0.028, 0.050, scale) } }
+            }
+        }
+        let pale = Skin { glow: rgb(0xf0e6cc).scale(0.05), ..steel(0xe8e0cc, 0.80) }
+        m.slab(Frame { at: f.out(v3(s * 5.0, rules.LANE_TOP.to_f32(), 0.075)), ..f }, v3(3.4, 0.055, 0.030), pale)
+        m.girder(f.out(v3(s * 0.1, WALL + 0.05, 0.10)), f.out(v3(s * 13.0, WALL + 0.05, 0.10)), f.ahead, 0.36, 0.46, plate)
+        m.slab(Frame { at: f.out(v3(s * 7.6, 0.05, 0.16)), ..f }, v3(5.6, 0.16, 0.20), scale)
+    }
+}
+
+/// The great drum along its top, hooped and riveted, that all its water goes through.
+fn Mesh.pump_drum(mut m: Mesh, f: Frame, plate: Skin, scale: Skin) {
+    let drum = f.sideways(v3(0.0, 6.35, -2.3))
+    m.turned(drum, [(-9.5, 0.0), (-9.45, 0.45), (-9.25, 0.85), (-8.9, 1.10), (-8.5, 1.18), (8.5, 1.18), (8.9, 1.10), (9.25, 0.85), (9.45, 0.45), (9.5, 0.0)], 44, plate)
+    for i in 0..9 {
+        let y = (i.to_f32() - 4.0) * 2.05
+        m.turned(drum, [(y - 0.13, 1.18), (y - 0.13, 1.25), (y + 0.13, 1.25), (y + 0.13, 1.18)], 44, scale)
+        for k in 0..14 {
+            let (s, c) = std.f32.sin_cos(k.to_f32() * 0.448799)
+            m.turned(Frame { at: drum.out(v3(s * 1.25, y, c * 1.25)), side: drum.up, up: drum.turn(v3(s, 0.0, c)), ahead: drum.turn(v3(-c, 0.0, s)) }, [(0.0, 0.055), (0.03, 0.045), (0.035, 0.0)], 6, scale)
+        }
+    }
+    for s in [-1.0f32, 1.0] { for x in [2.0f32, 7.6] { m.girder(f.out(v3(s * x, WALL, -1.2)), f.out(v3(s * x, WALL, -3.4)), f.up, 0.5, 0.5, scale) } }
+}
+
+/// The seat its works lie in, over the middle mouth.
+fn Mesh.pump_casing_seat(mut m: Mesh, f: Frame, scale: Skin, bronze: Skin) {
+    let seat = f.outward(v3(0.0, rules.WORKS_HIGH.to_f32(), 0.0))
+    m.turned(seat, [(0.0, 1.18), (0.12, 1.18), (0.16, 1.10), (0.16, 0.98), (0.05, 0.94), (0.05, 0.0)], 40, bronze)
+    for n in 0..10 {
+        let (s, c) = std.f32.sin_cos((n.to_f32() + 0.5) * 0.6283185)
+        m.rivet(f, s * 1.09, rules.WORKS_HIGH.to_f32() + c * 1.09, 0.15, 0.062, scale)
+    }
+    m.slab(Frame { at: f.out(v3(0.0, 5.42, 0.36)), ..f }, v3(0.86, 0.13, 0.08), scale)
+    for i in 0..rules.PUMP_PARTS { m.turned(f.outward(v3((i.to_f32() - 1.0) * 0.55, 5.42, 0.42)), [(0.0, 0.15), (0.06, 0.15), (0.08, 0.11)], 14, scale) }
+}
+
+/// What moves of it, as `e` has it now. `held` is the part your key reaches.
+fn Mesh.pump_moves(mut m: Mesh, e: Engine, k: rules.Pump, held: rules.Target) {
+    let f = pump_frame()
+    let live = 1.0 - e.dead
+    let shake = (e.jar * 0.05 + e.strain * 0.018) * live
+    let bronze = cast_bronze()
+    let scale = mill_scale()
+    let hub = Frame { at: f.at.add(v3(std.f32.sin(e.clock * 71.0) * shake, std.f32.sin(e.clock * 83.0) * shake, 0.0)), ..f }
+    for i in 0..rules.MOUTHS {
+        // The middle mouth's bars and blades fall out as it runs down, which leaves the way through.
+        let base = if i == 1 && e.fallen > 0.0 {
+            let (s, c) = std.f32.sin_cos(e.fallen * e.fallen * 1.50)
+            Frame { at: f.out(v3(0.0, 0.10, 0.10 + 0.5 * e.fallen)), side: f.side, up: f.up.scale(c).add(f.ahead.scale(s)), ahead: f.ahead.scale(c).sub(f.up.scale(s)) }
+        } else { Frame { at: hub.out(v3(mouth_x(i), 0.0, 0.0)), ..f } }
+        if i == 1 {
+            if e.fallen < 0.04 { m.turned(base.outward(v3(0.0, MID, 0.0)), [(0.035, MOUTH), (0.035, 0.0)], 32, Skin.plain(0x020303)) }
+            m.mouth_bars(base)
+        }
+        let deep = base.outward(v3(0.0, MID, 0.10))
+        m.turned(deep, [(-0.04, 0.30), (0.05, 0.26), (0.10, 0.12), (0.11, 0.0)], 14, bronze)
+        let lit = e.glow[i].scale(0.10)
+        for b in 0..5 {
+            let (s, c) = std.f32.sin_cos(e.spin[i] + b.to_f32() * 1.2566371)
+            let way = deep.turn(v3(s, 0.0, c))
+            let across = deep.turn(v3(c, 0.55, -s)).normalize_or_zero()
+            m.tube([rib(deep.at.add(way.scale(0.22)), 0.12, 0.020), rib(deep.at.add(way.scale(0.85)), 0.30, 0.018), rib(deep.at.add(way.scale(1.38)), 0.36, 0.012)], way.cross(across), Skin { glow: bronze.glow.add(lit), ..bronze })
+        }
+        for n in 0..MOUTH_LAMPS {
+            let (s, c) = std.f32.sin_cos(n.to_f32() / MOUTH_LAMPS.to_f32() * 6.2831853)
+            let lens = f.out(v3(mouth_x(i) + s * 1.83, MID + c * 1.83, 0.29))
+            let on = n.to_f32() < e.share[i] * MOUTH_LAMPS.to_f32() - 0.001
+            if on { m.stud(lens, f.ahead.scale(0.065), 0.092, Skin { color: rgb(0xffe0c0), glow: e.glow[i] }) }
+        }
+    }
+
+    for s in [-1.0f32, 1.0] {
+        // The ram climbs as it draws breath, and is driven down as it blasts.
+        let ram = Frame { at: hub.out(v3(s * LUNG_ASIDE, 2.30 + e.lung * 1.65, LUNG_BACK)), ..f }
+        m.near = true
+        m.turned(ram, [(-1.7, 0.58), (-0.02, 0.58), (0.0, 0.74), (0.14, 0.74), (0.16, 0.66), (0.24, 0.50), (0.24, 0.0)], 32, scale)
+        m.near = false
+        m.slab(Frame { at: ram.out(v3(0.0, 0.07, 0.10)), ..f }, v3(0.88, 0.055, 0.12), scale)
+        for y in [-0.35f32, -0.75, -1.15] { m.turned(ram, [(y - 0.03, 0.588), (y + 0.03, 0.588)], 28, Skin { color: rgb(0x120806), glow: EMBER.scale((0.05 + e.strain * 0.9) * live) }) }
+    }
+    // Its open works would hide a diver who has gone through.
+    if e.shown { m.pump_works(hub, e, k, held is .Works) }
+}
+
+/// Its works and the two plates over them, which fall wide open while it chokes.
+fn Mesh.pump_works(mut m: Mesh, f: Frame, e: Engine, k: rules.Pump, reached: bool) {
+    let live = 1.0 - e.dead
+    let mid = v3(0.0, rules.WORKS_HIGH.to_f32(), 0.0)
+    let bronze = cast_bronze()
+    let scale = mill_scale()
+    let beat = 0.8 + std.f32.sin(e.clock * 11.0) * 0.2
+    let hot = EMBER.scale((e.gape * (if reached { 1.9f32 } else { 1.3 }) * beat + 0.05) * live)
+    m.turned(f.outward(v3(mid.x, mid.y, 0.07)), [(0.0, 0.90), (0.02, 0.0)], 28, Skin { color: rgb(0x2a1008), glow: hot.scale(0.10) })
+    // Three gears, one for each part of it. A wrecked one hangs dark and crooked.
+    for i in 0..rules.PUMP_PARTS {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 2.0943951 + 0.5)
+        let gone = i < k.broken
+        let worn = if i == k.broken { k.works.to_f32() } else { 0.0 }
+        let rattle = std.f32.sin(e.clock * 53.0 + i.to_f32()) * worn * 0.05
+        let axle = f.outward(v3(s * 0.45 + rattle, mid.y + c * 0.45 - (if gone { 0.10f32 } else { 0.0 }), 0.12))
+        let turn = e.spin[1] * (if gone { 0.0f32 } else { 0.5 }) * (if i % 2 == 0 { 1.0f32 } else { -1.0 })
+        let (ts, tc) = std.f32.sin_cos(turn)
+        let gear = Frame { at: axle.at, up: if gone { axle.up.add(axle.side.scale(0.35)).normalize_or_zero() } else { axle.up }, side: axle.side.scale(tc).add(axle.ahead.scale(ts)), ahead: axle.ahead.scale(tc).sub(axle.side.scale(ts)) }
+        let skin = if gone { scale } else { Skin { glow: hot.scale(0.22), ..bronze } }
+        m.turned(gear, [(0.0, 0.34), (0.10, 0.34), (0.11, 0.24), (0.07, 0.22), (0.07, 0.09), (0.18, 0.08), (0.18, 0.0)], 20, skin)
+        for t in 0..9 {
+            let (gs, gc) = std.f32.sin_cos(t.to_f32() * 0.6981317)
+            m.block(Frame { at: gear.out(v3(gs * 0.375, 0.05, gc * 0.375)), side: gear.turn(v3(gc, 0.0, -gs)), up: gear.up, ahead: gear.turn(v3(gs, 0.0, gc)) }, v3(0.055, 0.048, 0.045), skin)
+        }
+        if !gone { m.lump(f, v3(s * 0.45 + rattle, mid.y + c * 0.45, 0.32), v3(0.075, 0.075, 0.05), Skin { color: rgb(0xffb050), glow: hot.scale(1.3) }) }
+        let lamp = f.out(v3((i.to_f32() - 1.0) * 0.55, 5.42, 0.51))
+        m.lump(Frame { at: lamp, ..f }, math.Vec3.ZERO, v3(0.105, 0.105, 0.07), if gone { Skin { color: rgb(0x15110c), glow: math.Vec3.ZERO, stuff: WET } } else { Skin { color: rgb(0xffc860), glow: v3(1.5, 0.85, 0.25).scale(live) } })
+    }
+    // Each plate is half a dished shield, hung at its outer edge.
+    let (ss, sc) = std.f32.sin_cos(e.gape * 1.95)
+    for side in [-1.0f32, 1.0] {
+        m.bar(f.out(v3(side * 1.06, mid.y - 0.55, 0.22)), f.out(v3(side * 1.06, mid.y + 0.55, 0.22)), 0.06, scale)
+        let skin = Skin { color: rgb(0x5a4e38).lerp(rgb(0xd0a552), e.gape), glow: rgb(0xd0a552).scale(0.008 + 0.05 * e.gape * live), mottle: 0.10 + 0.55 * e.gape, stuff: BRONZE }
+        let first = m.count
+        for i in 0..=8 {
+            let x = 1.02 * i.to_f32() / 8.0
+            let tall = std.f32.sqrt(std.f32.max(1.05 - (1.02 - x) * (1.02 - x), 0.02))
+            for j in 0..=8 {
+                let y = (j.to_f32() / 4.0 - 1.0) * tall
+                let dish = 0.20 * std.f32.max(1.0 - ((1.02 - x) * (1.02 - x) + y * y) / 1.06, 0.0)
+                let at = v3(side * (1.06 - x * sc + dish * ss), mid.y + y, 0.22 + x * ss + dish * sc)
+                let out = v3(side * (ss + (1.02 - x) * 0.4 * sc), y * 0.4, sc).normalize_or_zero()
+                m.corner(f.out(at), f.turn(out), skin, v3(x, y, dish))
+            }
+        }
+        m.grid(first, 9, 9)
+        for y in [-0.45f32, 0.0, 0.45] { m.lump(f, v3(side * (1.06 - 0.55 * sc + 0.16 * ss), mid.y + y, 0.24 + 0.55 * ss + 0.16 * sc), v3(0.05, 0.05, 0.04), scale) }
+    }
+}

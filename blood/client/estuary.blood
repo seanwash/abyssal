@@ -56,10 +56,10 @@ fn Estuary.open(zone: rules.Zone) -> Estuary needs { Speaker } {
     }
 }
 
-/// The water's light as the tide leaves it, less where it is `steady`.
-fn Mood.tidal(m: Mood, t: rules.Tide, clock: f64, steady: f64) -> Mood {
+/// The water's light as the tide leaves it, for water `murky` 0 to 1, less where it is `steady`.
+fn Mood.tidal(m: Mood, t: rules.Tide, murky: f64, steady: f64) -> Mood {
     if !t.here { return m }
-    let murk = 0.35 + (t.murk(clock).to_f32() - 0.35) * (1.0 - steady.to_f32())
+    let murk = 0.35 + (murky.to_f32() - 0.35) * (1.0 - steady.to_f32())
     let brown = std.f32.max(murk - 0.35, 0.0) / 0.65
     let clear = std.f32.max(0.35 - murk, 0.0) / 0.35
     Mood {
@@ -97,7 +97,8 @@ fn Estuary.sound(mut e: Estuary, d: rules.Dive, me: u64, dt: f32) needs { Speake
     if e.next_rush <= 0.0 && speed.abs() > 0.05 {
         // The ebb is a low rush, and the flood a lighter, higher one.
         let rate: f32 = if speed > 0.0 { 0.75 } else { 1.45 }
-        let loud = std.f32.min(speed.abs() * (0.30 + 0.25 * share), 0.7)
+        // Once the pump is stopped, the water can hardly be heard going by.
+        let loud = std.f32.min(speed.abs() * (0.30 + 0.25 * share), 0.7) * (if d.quiet() { 0.4 } else { 1.0 })
         Speaker.play(e.rush, loud, rate, 0.0)
         e.next_rush = RUSH_LASTS * 0.5 / rate
     }

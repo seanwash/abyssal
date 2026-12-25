@@ -10,12 +10,15 @@ const BASIN_DOOR: f64 = 4.5
 const CUT_HALF: f64 = 4.6
 const CUT_DEEP: f64 = -11.4
 pub const GRILLE: f64 = 24.0
-/// The pipe's middle, east of the way through the pump, and half how thick it is.
-pub const PIPE_ASIDE: f64 = -2.2
+/// The pipe's middle, west of the way through the pump, and half how thick it is.
+pub const PIPE_ASIDE: f64 = -3.0
 pub const PIPE_THICK: f64 = 0.9
 
 /// How far north of the pump's face `p` is.
 fn north_of_pump(p: Uv) -> f64 { p.v - PUMP.v }
+
+/// Whether `p` is at the jetty, where nothing lives until the pump is still.
+pub fn at_jetty(p: Uv) -> bool { (p.u - PUMP.u).abs() < BASIN_HALF + 3.0 && north_of_pump(p) > -BASIN_LONG - 3.0 }
 
 /// How high the cut's floor lies, `on` metres past the pump.
 pub fn cut_floor(on: f64) -> f64 { PUMP_FLOOR + (CUT_DEEP - PUMP_FLOOR) * smooth(PUMP_DEEP, GRILLE + 4.0, on) }
@@ -43,6 +46,32 @@ fn stop_at_grille(mut s: Body) {
     s.vel = uv(to_map(s.vel.x, s.vel.z).u, 0.0).at_height(s.vel.y)
 }
 
+/// How thick the jetty's piles are.
+pub const JETTY_PILE: f64 = 0.36
+
+/// The jetty's piles: down both sides of the basin, clear of every lane, and on past the pump.
+pub fn jetty_piles() -> Vec<Uv> {
+    let out: Vec<Uv> = []
+    for (aside, on) in [(10.3f64, -3.6f64), (10.3, -9.4), (10.3, -15.0), (4.9, 11.0)] {
+        for side in [-1.0f64, 1.0] { out.push(uv(PUMP.u + aside * side, PUMP.v + on)) }
+    }
+    out
+}
+
+/// The middle of the pipe, `on` metres past the pump's face.
+pub fn pump_pipe(on: f64) -> P3 { uv(PUMP.u + PIPE_ASIDE, PUMP.v + on).at_height(cut_floor(on) + PIPE_THICK + 0.25) }
+
+/// Stands the jetty's piles and the pump's pipe in the reef.
+fn raise_jetty(g: Ground, mut out: Vec<Boulder>) {
+    for p in jetty_piles() {
+        let at = p.at_height(0.0)
+        at.y = g.height_at(at.x, at.z) * 0.5
+        let r = JETTY_PILE / 0.92
+        if at.y < -0.5 { out.push(stand_in(at, r, -at.y * 1.15 / r)) }
+    }
+    for i in 0..18 { out.push(stand_in(pump_pipe(PUMP_DEEP + 1.2 + i.to_f64()), PIPE_THICK / 0.92, 1.0)) }
+}
+
 /// The jetty's areas: the basin, and the cut behind the pump.
-fn basin_area() -> Area { area("The Jetty", "Dark water under old piles", uv(PUMP.u, PUMP.v - 8.0), 14.0, 0x2c4a4c, 0.93, 0.95, 0.45) }
-fn cut_area() -> Area { area("Behind the Pump", "A pipe, going on into the dark", uv(PUMP.u, PUMP.v + 16.0), 12.0, 0x0c1c26, 0.97, 0.62, 0.10) }
+fn basin_area() -> Area { area("The Jetty", "Dark water under old piles", uv(PUMP.u, PUMP.v - 8.0), 14.0, 0x3c5450, 0.80, 1.9, 0.70) }
+fn cut_area() -> Area { area("Behind the Pump", "A pipe, going on into the dark", uv(PUMP.u, PUMP.v + 16.0), 12.0, 0x0e2430, 0.95, 0.95, 0.16) }

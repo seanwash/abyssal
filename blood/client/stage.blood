@@ -54,6 +54,7 @@ fn Game.go_to(mut g: Game, zone: rules.Zone) needs { Gpu, Speaker } {
     g.line.arrive()
     g.machine.arrive()
     g.hammers.arrive(g.dive)
+    g.engine.arrive(g.dive.pump)
     g.bubbles.all.clear()
     g.takes.clear()
     g.was = g.dive.bodies()

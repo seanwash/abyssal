@@ -1,5 +1,539 @@
-/// The ebb pump's body, sounds and words.
+/// The ebb pump as it is seen and heard at work. Its beat reads without sound: the caged lamps round a mouth
+/// turn sea green to draw and red to blast, and go out one by one as that runs down. Marks on the floor show
+/// how wide each lane is and which way it runs, the corks of the nets float as high as it reaches, and the
+/// two rams between its mouths climb with each breath and drop with each blast.
+/// Its body is in pump_body.blood, its nets in nets.blood, and its rules in `rules/pump.blood`.
 namespace client
 
-fn Game.hear_pump(mut g: Game, e: rules.Event) { let _ = e }
-fn Mesh.black_grit(mut m: Mesh, f: Frame, lit: f32) { m.lump(f, math.Vec3.ZERO, v3(0.1, 0.1, 0.1), shiny(0x101010, 0xc09040, lit)) }
+/// Metres its breath carries, and its other noises.
+const BREATHES: f64 = 48.0
+const RATTLES: f64 = 26.0
+const MOTES: u64 = 110
+/// Metres the view leans up its face, so that its works are in sight from the nets.
+const LEANS: f32 = 1.7
+/// Seconds of one stretch of its drawing. The next begins half way through it.
+const DRAW_LASTS: f32 = 2.6
+
+/// A shred of silt in its lanes, in metres from the middle of its face.
+@derive(Copy) struct Mote { aside: f32, out: f32, up: f32 }
+
+pub struct Engine {
+    clock: f32 = 0.0
+    /// How far its blades have turned, how far its rams are up, and how far its plates are open.
+    spin: [f32; 3] = [0.0, 0.0, 0.0]
+    lung: f32 = 0.1
+    gape: f32 = 0.0
+    /// How hard it was just jarred, how hard it labours, how dead it is, and how far its middle mouth has fallen out.
+    jar: f32 = 0.0
+    strain: f32 = 0.0
+    dead: f32 = 0.0
+    fallen: f32 = 0.0
+    /// How far the view leans up its face, 0 to 1, for a diver in its basin.
+    lean: f32 = 0.0
+    /// Whether its works are drawn: not for a diver behind it.
+    shown: bool = true
+    /// The light of each mouth's lamps, and the share of them that burn.
+    glow: [math.Vec3; 3] = [math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO]
+    share: [f32; 3] = [0.0, 0.0, 0.0]
+    /// How far each diver's rope work had come when last heard, and the works.
+    ropes: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    works: f64 = 0.0
+    /// What it was doing when last heard, and since when.
+    was: rules.Breath = rules.Breath.Sleeps
+    gone: f64 = 0.0
+    next: f32 = 0.0
+    motes: Vec<Mote>
+    rng: rules.Rng
+    mites: [Buzz; 2] = [Buzz {}, Buzz {}]
+    sounds: PumpVoices
+}
+
+/// Its sounds, by number.
+@derive(Copy) struct PumpVoices { wake: u32, fill: u32, draw: u32, cough: u32, blast: u32, choke: u32, fray: u32, part: u32, wrench: u32, breaks: u32, stops: u32, call: u32, wind: u32, zap: u32, swat: u32 }
+
+pub fn Engine.open() -> Engine needs { Speaker } {
+    let e = Engine { motes: [], rng: rules.Rng.new(73), sounds: PumpVoices.open() }
+    for _i in 0..MOTES { e.motes.push(Mote { aside: 0.0, out: -9.0, up: 0.0 }) }
+    e
+}
+
+fn PumpVoices.open() -> PumpVoices needs { Speaker } {
+    let wake = Tape.new(rules.WAKES)
+    wake.tone(0.0, 2.9, 31.0, 62.0, 0.50, 1.4, 0.03, Swell { attack: 0.8, hold: 2.4, fade: 6.0 })
+    wake.tone(0.4, 2.4, 138.0, 203.0, 0.10, 1.8, 0.07, Swell { attack: 0.6, hold: 1.6, fade: 5.0 })
+    for i in 0..4 { wake.tone(0.5 + i.to_f64() * 0.62, 0.4, 88.0, 46.0, 0.34, 0.8, 0.0, Swell { attack: 0.003, fade: 11.0 }) }
+    let fill = Tape.new(rules.FILLS)
+    fill.hiss(0.0, 2.5, 0.012, 0.16, 1.5, 1.6)
+    fill.tone(0.0, 2.5, 48.0, 84.0, 0.24, 1.0, 0.02, Swell { attack: 1.6, hold: 2.3, fade: 9.0 })
+    // Water hauled in, with the beat of the blades in it.
+    let draw = Tape.new(DRAW_LASTS.to_f64())
+    draw.hiss(0.0, DRAW_LASTS.to_f64(), 0.008, 0.10, 2.0, 1.0)
+    for i in 0..6 { draw.tone(i.to_f64() * 0.433, 0.38, 72.0, 52.0, 0.24, 0.9, 0.0, Swell { attack: 0.03, hold: 0.05, fade: 9.0 }) }
+    // Four knocks closer and closer together, and a whistle that ends as it blasts.
+    let cough = Tape.new(rules.COUGHS)
+    for (at, gain) in [(0.0f64, 0.42f64), (0.85, 0.50), (1.50, 0.58), (1.95, 0.64), (2.22, 0.70)] { cough.tone(at, 0.45, 104.0, 40.0, gain, 0.9, 0.0, Swell { attack: 0.003, fade: 9.0 }) }
+    cough.tone(0.2, 2.28, 230.0, 690.0, 0.12, 0.9, 0.015, Swell { attack: 1.4, hold: 2.28, fade: 4.0 })
+    let blast = Tape.new(rules.BLOWS)
+    blast.hiss(0.0, 5.0, 0.004, 0.07, 3.0, 0.45)
+    blast.hiss(0.0, 1.4, 0.03, 0.35, 0.8, 0.40)
+    blast.tone(0.0, 4.6, 58.0, 34.0, 0.44, 1.0, 0.03, Swell { attack: 0.01, hold: 1.4, fade: 0.9 })
+    // A net in its blades: they catch, slip and catch again.
+    let choke = Tape.new(2.6)
+    choke.tone(0.0, 1.0, 330.0, 74.0, 0.26, 1.9, 0.10, Swell { attack: 0.004, hold: 0.5, fade: 5.0 })
+    for i in 0..9 {
+        let at = 0.25 + i.to_f64() * 0.24
+        choke.tone(at, 0.2, 190.0 - i.to_f64() * 9.0, 92.0, 0.30, 1.6, 0.05, Swell { attack: 0.004, fade: 13.0 })
+        choke.hiss(at, 0.08, 0.05, 0.6, 0.6, 0.6)
+    }
+    let fray = Tape.new(0.14)
+    fray.hiss(0.0, 0.10, 0.25, 0.85, 0.6, 0.5)
+    fray.tone(0.0, 0.10, 210.0, 170.0, 0.10, 1.4, 0.0, Swell { attack: 0.002, fade: 40.0 })
+    let part = Tape.new(0.9)
+    part.tone(0.0, 0.7, 392.0, 118.0, 0.30, 0.9, 0.04, Swell { attack: 0.002, fade: 8.0 })
+    part.hiss(0.0, 0.14, 0.05, 0.8, 0.9, 0.4)
+    let wrench = Tape.new(0.3)
+    wrench.tone(0.0, 0.26, 148.0, 104.0, 0.26, 1.8, 0.06, Swell { attack: 0.006, fade: 14.0 })
+    for (hz, gain) in [(690.0f64, 0.08f64), (1130.0, 0.05)] { wrench.tone(0.0, 0.28, hz, hz * 0.98, gain, 0.0, 0.0, Swell { attack: 0.002, fade: 18.0 }) }
+    let breaks = Tape.new(2.2)
+    breaks.tone(0.0, 1.8, 88.0, 30.0, 0.62, 0.7, 0.0, Swell { attack: 0.004, hold: 0.05, fade: 3.0 })
+    breaks.hiss(0.0, 1.5, 0.01, 0.35, 1.2, 0.4)
+    for (at, hz) in [(0.0f64, 311.0f64), (0.16, 466.0), (0.37, 262.0), (0.62, 377.0)] { breaks.tone(at, 1.1, hz, hz * 0.96, 0.13, 0.9, 0.0, Swell { attack: 0.002, fade: 5.0 }) }
+    // It runs down: each beat later and softer than the last, and one long breath out. Then nothing.
+    let stops = Tape.new(rules.RUNS_DOWN)
+    stops.tone(0.0, 5.2, 118.0, 24.0, 0.32, 1.3, 0.03, Swell { attack: 0.02, hold: 1.2, fade: 0.8 })
+    stops.hiss(0.0, 6.6, 0.006, 0.08, 1.5, 0.5)
+    let at: f64 = 0.0
+    for i in 0..7 {
+        stops.tone(at, 0.7, 80.0 - i.to_f64() * 4.0, 36.0, 0.52 * std.f64.pow(0.80, i.to_f64()), 0.7, 0.0, Swell { attack: 0.004, fade: 7.0 })
+        at += 0.45 + i.to_f64() * 0.15
+    }
+    let call = Tape.new(0.9)
+    for i in 0..3 { call.tone(i.to_f64() * 0.2, 0.18, 587.0 + i.to_f64() * 147.0, 622.0 + i.to_f64() * 147.0, 0.13, 1.0, 0.0, Swell { attack: 0.004, hold: 0.09, fade: 26.0 }) }
+    let wind = Tape.new(rules.MITE_WINDS)
+    wind.tone(0.0, rules.MITE_WINDS, 260.0, 1480.0, 0.15, 0.7, 0.01, Swell { attack: 0.4, hold: 1.05, fade: 30.0 })
+    let zap = Tape.new(0.5)
+    zap.hiss(0.0, 0.08, 0.03, 0.95, 0.8, 0.3)
+    zap.tone(0.0, 0.4, 330.0, 82.0, 0.28, 1.5, 0.06, Swell { attack: 0.002, fade: 10.0 })
+    let swat = Tape.new(0.4)
+    swat.tone(0.0, 0.10, 260.0, 120.0, 0.34, 0.6, 0.0, Swell { attack: 0.002, fade: 24.0 })
+    for (hz, gain) in [(845.0f64, 0.12f64), (1911.0, 0.06)] { swat.tone(0.0, 0.38, hz, hz * 0.995, gain, 0.0, 0.0, Swell { attack: 0.002, fade: 13.0 }) }
+    PumpVoices {
+        wake: Speaker.load(wake.s, false), fill: Speaker.load(fill.s, false), draw: Speaker.load(draw.s, false), cough: Speaker.load(cough.s, false)
+        blast: Speaker.load(blast.s, false), choke: Speaker.load(choke.s, false), fray: Speaker.load(fray.s, false), part: Speaker.load(part.s, false)
+        wrench: Speaker.load(wrench.s, false), breaks: Speaker.load(breaks.s, false), stops: Speaker.load(stops.s, false), call: Speaker.load(call.s, false)
+        wind: Speaker.load(wind.s, false), zap: Speaker.load(zap.s, false), swat: Speaker.load(swat.s, false)
+    }
+}
+
+/// Takes up the pump of the zone the party is in, as it stands.
+fn Engine.arrive(mut e: Engine, k: rules.Pump) {
+    e.was = k.breath
+    e.gone = k.gone
+    e.ropes = k.ropes
+    e.works = k.works
+    e.dead = if k.wrecked() { 1.0 } else { 0.0 }
+    e.fallen = e.dead
+    e.gape = e.dead
+    e.lung = 0.1
+    e.mites = [Buzz {}, Buzz {}]
+}
+
+/// The lamps of mouth `i`: how many of them burn, 0 to 1, and in what light.
+fn mouth_lamps(k: rules.Pump, i: u64, clock: f32) -> (f32, math.Vec3) {
+    let live = i == k.live
+    let done = (k.gone / k.breath.lasts()).to_f32()
+    let slow = 0.55 + 0.45 * std.f32.sin(clock * 2.4)
+    match k.breath {
+        .Sleeps => (1.0, EMBER.scale(0.05 + 0.10 * std.f32.max(std.f32.sin(clock * 0.9), 0.0)))
+        .Wakes => (done, EMBER.scale(0.6))
+        .Fills => if live { (std.f32.min(done * 1.2, 1.0), INTAKE.scale(1.1)) } else { (0.0, math.Vec3.ZERO) }
+        // They count down what is left of the draw.
+        .Draws => if live { (1.0 - done, INTAKE.scale(1.4 + 0.3 * std.f32.sin(clock * 9.0))) } else { (0.0, math.Vec3.ZERO) }
+        .Chokes => if live { (1.0 - done, EMBER.scale(0.9 + 0.5 * std.f32.sin(clock * 23.0))) } else { (0.0, math.Vec3.ZERO) }
+        .Coughs => if live { (1.0, INTAKE.scale(0.35 * slow)) } else { (std.f32.min(done * 1.15 + 0.08, 1.0), BLASTS.scale(0.7 + done * 0.8)) }
+        .Blows => if live { (1.0, INTAKE.scale(0.35 * slow)) } else { (1.0 - done, BLASTS.scale(1.5 + 0.4 * std.f32.sin(clock * 31.0))) }
+        .Stops => (std.f32.max(1.0 - (k.gone / rules.RUNS_DOWN).to_f32() * 1.3, 0.0), EMBER.scale(0.5))
+    }
+}
+
+/// Carries the pump on to now, and sounds what it has begun to do.
+fn Game.pump_works(mut g: Game, dt: f32) needs { Speaker } {
+    let k = g.dive.pump
+    if !k.here {
+        g.engine.lean = 0.0
+        return
+    }
+    let (loud, side) = g.heard(rules.by_pump(0.0, 1.0, 2.0), BREATHES)
+    let (near, _) = g.heard(rules.by_pump(0.0, 1.0, 2.0), RATTLES)
+    if g.dive.divers[g.me].aboard {
+        loud = 0.0
+        near = 0.0
+    }
+    let e = g.engine.sounds
+    if k.breath != g.engine.was || k.gone < g.engine.gone - 0.5 {
+        let of: Option<(u32, f32)> = match k.breath {
+            .Wakes => .Some((e.wake, 0.8)), .Fills => .Some((e.fill, 0.7)), .Coughs => .Some((e.cough, 0.75))
+            .Blows => .Some((e.blast, 0.75)), .Chokes => .Some((e.choke, 0.8)), .Stops => .Some((e.stops, 0.9)), .Sleeps | .Draws => .None
+        }
+        if of is .Some((sound, gain)) { Speaker.play(sound, loud * gain, 1.0, side) }
+        g.engine.next = 0.0
+    }
+    g.engine.was = k.breath
+    g.engine.gone = k.gone
+    g.engine.next -= dt
+    if k.breath == rules.Breath.Draws && g.engine.next <= 0.0 && k.left() > 0.8 {
+        // It labours faster as it nears the end of its breath.
+        let rate = 1.0 + 0.28 * (k.gone / rules.PUMP_DRAWS).to_f32()
+        Speaker.play(e.draw, loud * 0.6, rate, side)
+        g.engine.next = DRAW_LASTS * 0.5 / rate
+    }
+    for r in 0..rules.MOUTHS * 2 {
+        if (k.ropes[r] * 8.0).floor() > (g.engine.ropes[r] * 8.0).floor() && k.ropes[r] < 1.0 { Speaker.play(e.fray, near * 0.6, 0.85 + k.ropes[r].to_f32() * 0.4, 0.0) }
+        g.engine.ropes[r] = k.ropes[r]
+    }
+    if (k.works * 10.0).floor() > (g.engine.works * 10.0).floor() {
+        Speaker.play(e.wrench, near * 0.7, 0.85 + k.works.to_f32() * 0.5, 0.0)
+        g.engine.jar = std.f32.max(g.engine.jar, 0.35)
+    }
+    g.engine.works = k.works
+    for n in 0u64..2 {
+        let winds = k.mites[n].winding() > 0.0
+        let (hum, aside) = g.heard(k.mites[n].body.at, RATTLES)
+        if winds && !g.engine.mites[n].winds { Speaker.play(e.wind, hum, 1.0, aside) }
+        g.engine.mites[n].winds = winds
+    }
+    g.engine.lean = near_to(g.engine.lean, if rules.in_basin(g.dive.divers[g.me].body.at) && !k.wrecked() { 1.0 } else { 0.0 }, 1.2, dt)
+    g.engine.shown = rules.to_map(g.dive.divers[g.me].body.at.x, g.dive.divers[g.me].body.at.z).v < rules.PUMP.v + 1.0
+    g.engine.step(k, dt)
+}
+
+fn Engine.step(mut e: Engine, k: rules.Pump, dt: f32) {
+    e.clock += dt
+    e.jar *= std.f32.exp(-5.0 * dt)
+    let done = (k.gone / k.breath.lasts()).to_f32()
+    let (draws, blows) = (k.draught().to_f32(), k.blast().to_f32())
+    let full = match k.breath {
+        .Sleeps => 0.12 + 0.05 * std.f32.sin(e.clock * 0.9), .Wakes => 0.12, .Fills => 0.12 + 0.15 * done, .Draws => 0.27 + 0.73 * done
+        .Chokes => e.lung, .Coughs => 1.0, .Blows => std.f32.max(1.0 - done * 1.15, 0.0), .Stops => 0.0
+    }
+    e.lung = near_to(e.lung, full, if k.wrecked() { 0.5 } else { 7.0 }, dt)
+    let strain: f32 = match k.breath { .Chokes => 1.0, .Coughs => done, .Blows => 0.8 * blows, .Draws => 0.25 * done, _ => 0.0 }
+    e.strain = near_to(e.strain, strain, 9.0, dt)
+    e.gape = near_to(e.gape, if k.breath == rules.Breath.Chokes || k.wrecked() { 1.0 } else { 0.0 }, if k.breath == rules.Breath.Chokes { 9.0 } else { 14.0 }, dt)
+    e.dead = if k.wrecked() { std.f32.clamp((k.gone / rules.RUNS_DOWN).to_f32(), 0.0, 1.0) } else { 0.0 }
+    e.fallen = if k.wrecked() { std.f32.clamp(((k.gone - 1.6) / 1.7).to_f32(), 0.0, 1.0) } else { 0.0 }
+    for i in 0..rules.MOUTHS {
+        let live = i == k.live
+        let turning: f32 = if k.breath == rules.Breath.Chokes && live { std.f32.max(std.f32.sin(e.clock * 21.0), 0.0) * 3.5 } else if live { draws * 13.0 } else { -blows * 17.0 }
+        if k.breath == rules.Breath.Wakes || live && k.breath == rules.Breath.Fills { turning = 5.0 * done }
+        e.spin[i] += turning * dt
+        let (share, glow) = mouth_lamps(k, i, e.clock)
+        e.share[i] = share
+        e.glow[i] = glow
+    }
+    for n in 0u64..2 { e.mites[n].step(k.mites[n], dt) }
+    e.carry(k, dt)
+}
+
+fn Engine.some(mut e: Engine) -> f32 { e.rng.next().to_f32() * 2.0 - 1.0 }
+
+/// Carries the silt in its lanes on the water there.
+fn Engine.carry(mut e: Engine, k: rules.Pump, dt: f32) {
+    let ahead = pump_frame().ahead
+    for i in 0..e.motes.len() {
+        let mote = e.motes[i]
+        let fast = to_v3(k.push(rules.by_pump(mote.aside.to_f64(), mote.out.to_f64(), mote.up.to_f64()))).dot(ahead)
+        mote.out += fast * dt
+        if fast.abs() < 0.3 || mote.out < 0.4 || mote.out > rules.LANE_LONG.to_f32() - 0.6 {
+            // Somewhere in a lane that runs now.
+            let draws = k.draught() > 0.0
+            let lane = if draws { k.live } else { (k.live + 1 + i % 2) % rules.MOUTHS }
+            let from = if fast.abs() < 0.3 { 0.5 + e.rng.next().to_f32() * 12.5 } else if draws { 8.0 + e.rng.next().to_f32() * 5.0 } else { 0.5 }
+            let wide = rules.funnel(if draws { rules.PULL_WIDE } else { rules.BLAST_WIDE }, from.to_f64()).to_f32()
+            mote = Mote { aside: mouth_x(lane) + e.some() * wide * 0.95, out: from, up: 0.15 + e.rng.next().to_f32() * (rules.LANE_TOP.to_f32() - 0.4) }
+        }
+        e.motes[i] = mote
+    }
+}
+
+/// The marks of a lane that runs or is about to: its edges on the floor, and arrows going the way it goes.
+fn Mesh.lane(mut m: Mesh, i: u64, wide: f64, inward: bool, light: math.Vec3, clock: f32, far: f32) {
+    let f = pump_frame()
+    let skin = Skin { color: rgb(0xd8d0c0), glow: light }
+    let x = mouth_x(i)
+    for s in [-1.0f32, 1.0] {
+        let ribs: Vec<Rib> = []
+        for n in 0..=10 {
+            let out = 0.7 + (far - 0.7) * n.to_f32() / 10.0
+            ribs.push(rib(f.out(v3(x + s * rules.funnel(wide, out.to_f64()).to_f32(), 0.07, out)), 0.035, 0.035))
+        }
+        m.tube(ribs, math.Vec3.Y, skin)
+    }
+    for n in 0..5 {
+        let k = (n.to_f32() + (clock * (if inward { -0.55f32 } else { 0.85 }))) / 5.0
+        k -= k.floor()
+        let out = 1.0 + (far - 1.6) * k
+        let half = rules.funnel(wide, out.to_f64()).to_f32() * 0.42
+        let point: f32 = if inward { -0.55 } else { 0.55 }
+        let dim = Skin { glow: light.scale(0.8 * std.f32.min(std.f32.min(k, 1.0 - k) * 6.0, 1.0)), ..skin }
+        m.tube([rib(f.out(v3(x - half, 0.07, out)), 0.030, 0.030), rib(f.out(v3(x, 0.07, out + point)), 0.045, 0.030), rib(f.out(v3(x + half, 0.07, out)), 0.030, 0.030)], math.Vec3.Y, dim)
+    }
+}
+
+/// Adds the pump, its nets, its lanes and the silt in them to the frame's flesh.
+fn Mesh.pump(mut m: Mesh, e: Engine, d: rules.Dive, me: u64, cam: Camera) {
+    let k = d.pump
+    let held = d.target(me)
+    m.pump_moves(e, k, held)
+    let long = rules.LANE_LONG.to_f32()
+    match k.breath {
+        .Fills | .Draws => m.lane(k.live, rules.PULL_WIDE, true, INTAKE.scale(if k.breath == rules.Breath.Draws { 0.8 } else { 0.45 }), e.clock, long)
+        .Coughs | .Blows => {
+            let done = (k.gone / rules.COUGHS).to_f32()
+            let red = BLASTS.scale(if k.breath == rules.Breath.Blows { 0.9 } else { 0.35 + 0.5 * done })
+            // It runs out to where the blast will reach before that comes.
+            for i in 0..rules.MOUTHS { if k.vents(i) { m.lane(i, rules.BLAST_WIDE, false, red, e.clock, if k.breath == rules.Breath.Blows { long } else { std.f32.clamp(done * 1.7, 0.15, 1.0) * long }) } }
+        }
+        _ => {}
+    }
+    for n in 0..rules.MOUTHS { m.pump_net(e, k, n, held, cam) }
+    let f = pump_frame()
+    let (draws, blows) = (k.draught().to_f32(), k.blast().to_f32())
+    if draws + blows > 0.05 {
+        for mote in e.motes {
+            let fast = to_v3(k.push(rules.by_pump(mote.aside.to_f64(), mote.out.to_f64(), mote.up.to_f64()))).dot(f.ahead)
+            if fast.abs() < 0.5 { continue }
+            let at = f.out(v3(mote.aside, mote.up, mote.out))
+            let skin = if draws > 0.0 { Skin { color: rgb(0x9ab4ac), glow: rgb(0x9ad0c8).scale(0.40 * draws) } } else { Skin { color: rgb(0x9a7a50), glow: rgb(0xb08a50).scale(0.25 * blows) } }
+            m.strand([at.sub(f.ahead.scale(fast * 0.10)), at.add(f.ahead.scale(fast * 0.10))], 0.011, cam, skin)
+        }
+    }
+}
+
+/// A ribbon through `points`, turned to face the camera: rope, twine and streaks, for less than a tube costs.
+fn Mesh.strand(mut m: Mesh, points: [math.Vec3], thick: f32, cam: Camera, skin: Skin) {
+    let first = m.count
+    for i in 0..points.len() {
+        let a = points[if i > 0 { i - 1 } else { 0 }]
+        let b = points[std.num.min(i + 1, points.len() - 1)]
+        let across = b.sub(a).cross(cam.back).normalize_or_zero().scale(thick)
+        m.dot(points[i].sub(across), cam.back, skin)
+        m.dot(points[i].add(across), cam.back, skin)
+    }
+    m.grid(first, points.len().to_u32(), 2)
+}
+
+/// The waste it blasts out: brown clouds that burst from each mouth that blows and roll down its lane.
+fn Mud.blast(mut m: Mud, e: Engine, k: rules.Pump, cam: Camera) {
+    if !k.here || k.breath != rules.Breath.Blows && k.breath != rules.Breath.Fills { return }
+    let f = pump_frame()
+    if !cam.sees(f.out(v3(0.0, 1.5, 6.0)), 14.0) { return }
+    let since = if k.breath == rules.Breath.Blows { k.gone.to_f32() } else { (rules.BLOWS + k.gone).to_f32() }
+    let long = rules.LANE_LONG.to_f32()
+    for i in 0..rules.MOUTHS {
+        // The mouth that draws next stays quiet, and so does its lane as the waste thins out.
+        if i == k.live { continue }
+        for n in 0..46 {
+            let odd = ((n * 29) % 46).to_f32() / 46.0
+            let odder = ((n * 17 + 5) % 46).to_f32() / 46.0
+            let flight = 2.4 + odd * 0.6
+            let born = n.to_f32() / 46.0 * flight
+            let turns = ((since - born) / flight).floor()
+            let age = since - born - turns * flight
+            // Nothing is born once the blast is over.
+            if since - age < 0.0 || since - age > rules.BLOWS.to_f32() - 0.5 { continue }
+            let way = age / flight
+            let out = 0.4 + (long - 0.4) * (1.0 - (1.0 - way) * (1.0 - way))
+            let size = 0.60 + 1.05 * way
+            let wide = std.f32.max(rules.funnel(rules.BLAST_WIDE, out.to_f64()).to_f32() - size * 0.55, 0.2)
+            let up = std.f32.min(MID + (odder * 2.0 - 1.0) * (0.5 + 1.6 * way), rules.LANE_TOP.to_f32() - size * 0.55)
+            let p = f.out(v3(mouth_x(i) + (odd * 2.0 - 1.0) * wide, std.f32.max(up, size * 0.4), out))
+            let dense = 0.85 * std.f32.min(way * 9.0, 1.0) * (1.0 - way * way)
+            for x in [p.x, p.y, p.z, size, dense, odd * 40.0, 2.0] { m.data.push(x) }
+        }
+    }
+}
+
+/// How murky the water is at `p`: what the pump makes of it in its basin and past it, and the tide elsewhere.
+fn murk_by(d: rules.Dive, p: rules.P3, clock: f64) -> f64 {
+    let at = rules.to_map(p.x, p.z)
+    if d.pump.here && (rules.in_basin(p) || (at.u - rules.PUMP.u).abs() < rules.FACE_HALF && at.v >= rules.PUMP.v) { d.pump.murk() } else { d.tide.murk(clock) }
+}
+
+/// The part of the jetty the water clears before, for a diver at `p`: the mouth that draws, then the way through, then
+/// the pipe past the grille.
+fn pump_by(d: rules.Dive, p: rules.P3) -> Option<math.Vec3> {
+    if !d.pump.here { return .None }
+    if rules.in_basin(p) { return .Some(to_v3(if d.pump.wrecked() { rules.by_pump(0.0, -2.0, 1.0) } else { rules.by_pump(mouth_x(d.pump.live).to_f64(), 0.6, 2.2) })) }
+    let at = rules.to_map(p.x, p.z)
+    let past = at.v - rules.PUMP.v
+    if past > rules.GRILLE - 11.0 && (at.u - rules.PUMP.u).abs() < 8.0 { .Some(to_v3(rules.pump_pipe(rules.GRILLE + 2.2))) } else { .None }
+}
+
+/// How hard the pump shakes the water at `p`, 0 to 1.
+fn Engine.shakes(e: Engine, k: rules.Pump, p: rules.P3) -> f32 {
+    if !k.here || k.wrecked() { return 0.0 }
+    let near = 1.0 - rise(9.0, 24.0, p.dist(rules.by_pump(0.0, 1.0, 2.0)).to_f32())
+    near * (k.blast().to_f32() * 0.5 + e.jar * 0.7 + e.strain * 0.10)
+}
+
+/// What happened at the pump, in words and effects.
+fn Game.hear_pump(mut g: Game, e: rules.Event) needs { Speaker } {
+    let s = g.engine.sounds
+    let works = to_v3(rules.works_at())
+    let mine: f32 = match e {
+        .Sliced { by, .. } | .RopeCut { by, .. } | .MiteHit { by, .. } | .MiteWrecked { by, .. } => if by == g.me { 1.0 } else { 0.5 }
+        _ => 1.0
+    }
+    match e {
+        .PumpWoke => g.hud.tell("Something under the jetty draws a breath.", ALARM, 4.0)
+        .Choked { .. } => {
+            g.engine.jar = 1.0
+            g.bubbles.burst(to_v3(rules.by_pump(mouth_x(g.dive.pump.live).to_f64(), 0.8, 1.7)))
+            g.hud.tell("It has swallowed the net. Its casing is open!", PAPER, 4.0)
+        }
+        .PartBroken { left, .. } => {
+            Speaker.play(s.breaks, 1.0, 1.0, 0.0)
+            g.engine.jar = 1.0
+            for _i in 0..2 { g.bubbles.burst(works) }
+            g.hud.tell(if left == 2 { "One part of it is wrecked. Two to go, and it is calling for help." } else { "One part to go. Now it breathes in at a different mouth each time." }, PAPER, 5.0)
+        }
+        .PumpStopped { by } => {
+            Speaker.play(s.breaks, 1.0, 0.8, 0.0)
+            g.engine.jar = 1.0
+            for _i in 0..4 { g.bubbles.burst(works) }
+            g.hud.tell(if by == g.me { "You stopped it. Listen: the hammering has stopped too." } else { "Your buddy stopped it. Listen: the hammering has stopped too." }, PAPER, 9.0)
+        }
+        .Sliced { rope, by } => {
+            g.gadgets.fire(by, to_v3(rules.rope_at(rope)), mine)
+            g.poses[by].glow = 1.0
+            Speaker.play(s.fray, mine, 0.8, 0.0)
+        }
+        .RopeCut { rope, .. } => {
+            Speaker.play(s.part, mine, 1.0, 0.0)
+            if g.dive.pump.ropes[rope / 2 * 2] < 1.0 || g.dive.pump.ropes[rope / 2 * 2 + 1] < 1.0 { g.hud.tell("One rope is through. The other still holds the net.", PAPER, 2.5) }
+        }
+        .NetSunk { .. } => g.hud.tell("The net sank. It has to come loose while its own mouth draws.", ALARM, 4.0)
+        .MitesCalled => {
+            Speaker.play(s.call, 0.8, 1.0, 0.0)
+            g.hud.tell("Mites! Tap [Space] beside one to break it.", ALARM, 4.0)
+        }
+        .MiteShocked { mite } => {
+            let (loud, side) = g.heard(g.dive.pump.mites[mite].body.at, RATTLES)
+            Speaker.play(s.zap, loud, 1.0, side)
+            g.engine.mites[mite].since = 0.0
+        }
+        .MiteHit { mite, by } | .MiteWrecked { mite, by } => {
+            let at = to_v3(g.dive.pump.mites[mite].body.at)
+            if g.dive.divers[by].carries(.Harpoon) { g.gadgets.fire(by, at, mine) }
+            g.poses[by].glow = 1.0
+            g.engine.mites[mite].hit = 1.0
+            Speaker.play(s.swat, mine, if e is .MiteWrecked { .. } { 0.7 } else { 1.1 }, 0.0)
+            if e is .MiteWrecked { .. } { g.bubbles.burst(at) }
+        }
+        _ => {}
+    }
+}
+
+/// What put diver `i` out of air at the pump, for the news as the party starts again.
+fn undone_by(k: rules.Pump, i: u64) -> str {
+    match k.undid[i] {
+        .Breathing => "Out of air."
+        .Bars => "It held you against its bars. Its pull never reaches above the corks."
+        .Blast => "Its blast took your air. A mouth with red lamps is about to blow."
+        .Mite => "A mite’s shock took your air. Tap [Space] to break one, or swim off as it winds up."
+    }
+}
+
+/// What the plate says of the pump to diver `me`.
+fn pump_caption(d: rules.Dive, me: u64) -> Option<Caption> {
+    let k = d.pump
+    if !k.here { return .None }
+    let v = d.divers[me]
+    let at = rules.to_map(v.body.at.x, v.body.at.z)
+    let out = rules.PUMP.v - at.v
+    if k.wrecked() {
+        if (at.u - rules.PUMP.u).abs() < 7.0 && out < 4.0 - rules.GRILLE && out > -rules.GRILLE { return .Some(Caption { act: "The pipe goes on through the grille, into the dark." }) }
+        if !rules.in_basin(v.body.at) || out > 9.0 || k.gone < 5.0 { return .None }
+        return .Some(Caption { kick: "WRECKED", title: "The ebb pump", act: "Its middle mouth has fallen open. There is a way through." })
+    }
+    if !rules.in_basin(v.body.at) { return .None }
+    let high = v.body.at.y - rules.PUMP_FLOOR
+    let under = high < rules.LANE_TOP + 0.3
+    let before = Option<u64>.None
+    for i in 0..rules.MOUTHS {
+        let wide = if i == k.live { rules.PULL_WIDE } else { rules.BLAST_WIDE }
+        if (at.u - rules.mouth_u(i)).abs() < rules.funnel(wide, out) + 0.4 && out < rules.LANE_LONG { before = .Some(i) }
+    }
+    let target = d.target(me)
+    let danger = match before { .Some(i) => under && k.vents(i), .None => false }
+    let pulled = before == .Some(k.live) && under && k.breath == rules.Breath.Draws && out < 4.2
+    let (act, stuck) = if danger { ("Red lamps: this mouth is about to blast. Get aside, or rise [K] above the corks", false) }
+        else if pulled { ("It has hold of you: swim aside, or rise [K] above the corks", false) }
+        else { pump_act(d, me, target) }
+    // A diver short of air is told that first, unless their hands are on something that ends the danger.
+    if v.air < LOW_AIR && !danger && !pulled && !(target is .Works) && !(target is .Rope { .. }) { return .None }
+    let left = rules.PUMP_PARTS - k.broken
+    .Some(Caption { kick: "MACHINE", title: "The ebb pump", sub: (match left { 1 => "One part of it still turns", 2 => "Two parts of it still turn", _ => "Three parts of it turn" }).clone(), act: act.clone(), alarm: danger || pulled, stuck })
+}
+
+/// What a diver out of danger can do to the pump now, and whether holding the key does nothing yet.
+fn pump_act(d: rules.Dive, me: u64, target: rules.Target) -> (str, bool) {
+    let k = d.pump
+    let v = d.divers[me]
+    let acting = v.stroke.act
+    let bare = !v.carries(.Harpoon)
+    if target is .Works { return (if acting { "It’s giving. Keep holding [Space]" } else { "Hold [Space] to wreck its works" }, false) }
+    if k.breath == rules.Breath.Chokes { return ("Its works are bare: get up [K] to them, over the middle mouth", true) }
+    if target is .Mite { .. } { return (if bare { "Tap [Space] to hit the mite" } else { "Press [Space] to shoot the mite" }, !bare && v.reload > 0.0) }
+    if target is .Rope { rope, by_hand } {
+        let net = rope / 2
+        let fellow = k.ropes[if rope % 2 == 0 { rope + 1 } else { rope - 1 }]
+        let draws = net == k.live && (k.breath == rules.Breath.Draws || k.breath == rules.Breath.Fills)
+        // From afar a rope is always in reach, so what the mouths are about to do matters more.
+        if !by_hand && !draws { return pump_beat(k) }
+        if !draws && fellow >= 1.0 { return ("Wait. Cut this last rope while its own mouth draws", true) }
+        if !by_hand { return ("Press [Space] to slice the rope from here", v.reload > 0.0) }
+        if !draws && net != k.live { return ("This mouth isn’t drawing. A net cut loose here only sinks", !acting) }
+        return (if acting { "It’s fraying. Keep holding [Space]" } else if fellow >= 1.0 { "Hold [Space] to cut the last rope" } else { "Hold [Space] to cut the net’s rope. It has two" }, false)
+    }
+    pump_beat(k)
+}
+
+/// What the pump is doing, and what that asks of a diver whose key reaches nothing.
+fn pump_beat(k: rules.Pump) -> (str, bool) {
+    (match k.breath {
+        .Sleeps | .Wakes => "It’s waking. Watch the lamps round its mouths"
+        .Fills => "Green lamps: this mouth draws next. Get to a rope of its net"
+        .Draws => "Cut the net loose before the green mouth, and it will swallow it"
+        .Coughs => "Red lamps: those mouths blast next. The green one stays quiet"
+        .Blows => "Wait by the green mouth. It draws next"
+        .Chokes | .Stops => ""
+    }, true)
+}
+
+/// How far each rope is cut and the works are wrecked, over them, and the way to whichever matters if it is off the plate.
+fn Hud.pump(mut h: Hud, d: rules.Dive, me: u64, cam: Camera) {
+    let k = d.pump
+    if !k.here || k.wrecked() || !rules.in_basin(d.divers[me].body.at) { return }
+    for r in 0..rules.MOUTHS * 2 { if k.nets[r / 2] is .Hung && k.ropes[r] > 0.0 && k.ropes[r] < 1.0 { h.meter(to_v3(rules.rope_at(r)).add(v3(0.0, -0.55, 0.0)), cam, k.ropes[r].to_f32(), BRASS) } }
+    if k.breath == rules.Breath.Chokes {
+        h.meter(to_v3(rules.works_at()).add(v3(0.0, -1.25, 0.0)), cam, k.works.to_f32(), GOLD)
+        let _ = h.points_to(to_v3(rules.works_at()), "Its works", GOLD, cam)
+    } else if k.breath == rules.Breath.Fills || k.breath == rules.Breath.Draws {
+        let _ = h.points_to(to_v3(rules.by_pump(mouth_x(k.live).to_f64(), rules.NET_OUT, 1.6)), "It draws here", SONAR, cam)
+    }
+}
+
+/// What its strainer caught: a dish of wire with a heap of black grit in it, a glint of brass here and there.
+fn Mesh.black_grit(mut m: Mesh, f: Frame, lit: f32) {
+    m.turned(f, [(0.02, 0.0), (0.02, 0.17), (0.09, 0.25), (0.11, 0.25), (0.11, 0.22), (0.05, 0.16)], 24, Skin { glow: rgb(0xffd070).scale(lit * 0.25), ..steel(OCHRE, 0.2) })
+    m.lump(f, v3(0.0, 0.07, 0.0), v3(0.19, 0.085, 0.19), Skin { mottle: 0.8, ..shiny(0x17171a, 0xc8a860, lit * 0.18) })
+    for n in 0u64..22 {
+        let (s, c) = std.f32.sin_cos(n.to_f32() * 2.39996)
+        let r = 0.18 * std.f32.sqrt(n.to_f32() / 22.0)
+        let bright = n % 4 == 0
+        let size: f32 = 0.014 + 0.007 * (n % 3).to_f32()
+        m.block(Frame.new(f.out(v3(s * r, 0.145 - r * r * 2.2, c * r)), n.to_f32(), n.to_f32() * 1.7, 0.4), v3(size, size * 0.7, size * 1.2), if bright { shiny(0xb8903c, 0xffd070, lit) } else { shiny(0x0c0c0e, 0xc8a860, lit * 0.3) })
+    }
+}

@@ -38,6 +38,7 @@ struct Game {
     gadgets: Gadgets
     machine: Machine
     hammers: Hammers
+    engine: Engine
     dive: rules.Dive
     line: Line
     /// What the party has logged, and the screen that shows it.
@@ -112,6 +113,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
         hud: Hud.open(roman, italic, dive)
         lessons: Lessons.new(learned)
         hammers: Hammers.open(dive)
+        engine: Engine.open()
         stage, dive, view
         stages: []
         line: Line.new(if option(asked, "at").is_some() { "" } else { option(asked, "party") ?? "" }, dived)
@@ -344,6 +346,7 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Gpu, Speaker, Wire } {
     g.stage.harbor.sound(g.dive, g.me, dt)
     g.listen()
     g.pound(dt)
+    g.pump_works(dt)
 }
 
 /// The animal your key would play a note to.
@@ -496,7 +499,8 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             }
             .Wiped => {
                 let place = g.dive.place.lines[g.dive.line].name.clone()
-                g.hud.tell(if lost { "Everyone is out of air. You start again at $place, and your bag’s finds are back on the reef." } else { "Everyone is out of air. You start again at $place." }, ALARM, 4.0)
+                if g.dive.pump.undid[g.me] != rules.Harm.Breathing { g.hud.tell("${undone_by(g.dive.pump, g.me)} You start again at $place.", ALARM, 8.0) }
+                else { g.hud.tell(if lost { "Everyone is out of air. You start again at $place, and your bag’s finds are back on the reef." } else { "Everyone is out of air. You start again at $place." }, ALARM, 4.0) }
             }
             .Bagged { by, find } => g.take(find, by, true)
             .Left { .. } => {}
@@ -649,15 +653,15 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     let me = bodies[g.me]
     let at = to_v3(me.at)
     let area = rules.area_at(g.dive.place.areas, me.at.x, me.at.z)
-    g.mood.ease(Mood.of(g.dive.place.areas[area].water).tidal(g.dive.tide, clock, g.dive.place.areas[area].water.steady), 1.0 - std.f32.exp(-1.5 * dt))
+    g.mood.ease(Mood.of(g.dive.place.areas[area].water).tidal(g.dive.tide, murk_by(g.dive, me.at, clock), g.dive.place.areas[area].water.steady), 1.0 - std.f32.exp(-1.5 * dt))
     // The camera leads the way the diver is going, and a bite knocks it.
     g.focus = g.focus.lerp(at.add(to_v3(me.vel).scale(0.30)), 1.0 - std.f32.exp(-5.0 * dt))
-    let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10 + g.dive.shudder(me.at).to_f32() * 0.09
+    let knock = g.hurt * g.hurt * 0.22 + shaken_by(g.dive, at) * 0.10 + g.dive.shudder(me.at).to_f32() * 0.09 + g.engine.shakes(g.dive.pump, me.at) * 0.10
     let shaken = g.focus.add(v3(std.f32.sin(clock.to_f32() * 61.0) * knock, std.f32.sin(clock.to_f32() * 47.0) * knock, 0.0))
     let aspect = w.to_f32() / std.num.max(h, 1).to_f32()
     let hush = g.dive.reunion().is_some()
     g.cove.draw_near(g.dive, at, aspect, dt)
-    let camera = Camera.new(shaken.add(g.cove.pan()), aspect, g.cove.view_height())
+    let camera = Camera.new(shaken.add(g.cove.pan()).add(v3(0.0, g.engine.lean * LEANS, 0.0)), aspect, g.cove.view_height())
 
     g.flesh.clear()
     let movers: Vec<Mover> = []
@@ -721,6 +725,19 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.flesh.hammers(g.hammers, g.dive, g.stage.reef.ground, g.dive.target(g.me), camera)
     g.flats.mud.wall(g.hammers, g.dive, g.stage.reef.ground, camera)
     g.flats.mud.roll(g.hammers, g.dive, g.stage.reef.ground, camera)
+    if g.dive.pump.here && camera.sees(to_v3(rules.by_pump(0.0, 5.0, 3.0)), 16.0) {
+        g.flesh.pump(g.engine, g.dive, g.me, camera)
+        g.flats.mud.blast(g.engine, g.dive.pump, camera)
+    }
+    for n in 0u64..2 {
+        let i = 3 + g.stage.creatures.len() + g.dive.seals.len() + n
+        let k = g.dive.pump.mites[n]
+        // One that has just come out was at home a step ago, which is nowhere.
+        let body = if bodies[i].at.dist(k.body.at) > 3.0 { k.body } else { bodies[i] }
+        let reached = match g.dive.target(g.me) { .Mite { mite } => mite == n, _ => false }
+        g.flesh.mite(g.engine.mites[n], k, body, clock.to_f32(), reached)
+        if k.flies() { movers.push(Mover.ball(to_v3(body.at), to_v3(body.vel), 0.4)) }
+    }
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
     let named: Vec<u64> = []
     g.shafts.begin(at)
@@ -785,7 +802,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
 
     let other = 1 - g.me
     if g.dive.divers[g.me].aboard { g.hud.portrait.ready(g.hud.dot, g.view.dots) }
-    let machine: Option<math.Vec3> = if g.dive.drone.here && hull.at.dist(me.at) < SPOKEN { .Some(drone) } else { g.hammer_by(me.at) }
+    let machine: Option<math.Vec3> = if g.dive.drone.here && hull.at.dist(me.at) < SPOKEN { .Some(drone) } else { match pump_by(g.dive, me.at) { .Some(at) => .Some(at), .None => g.hammer_by(me.at) } }
     g.view.draw(Moment {
         camera
         lamp: lamps[g.me]
