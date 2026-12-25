@@ -3,13 +3,13 @@
 /// All of them read one array of globals, `G`, which `View.globals` fills in.
 namespace client
 
-pub const GLOBALS: u64 = 23
+pub const GLOBALS: u64 = 24
 
 pub const HEAD: str = r#"#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2DShadow;
-uniform vec4 G[23];
+uniform vec4 G[24];
 #define TIME G[3].w
 #define BACK G[3].xyz
 #define DIVER G[10].xyz
@@ -89,7 +89,29 @@ float gaps(vec3 p) {
 float decks(vec3 p) {
   if (G[22].y <= 0.0) return 1.0;
   vec2 q = p.xz + p.y * vec2(0.42, 0.16);
-  return mix(0.06, 1.0, smoothstep(3.5, 4.3, abs(abs((q.x - q.y) * 0.70711 - G[22].x) - G[22].y)));
+  return mix(0.06, 1.0, smoothstep(3.7, 4.1, abs(abs((q.x - q.y) * 0.70711 - G[22].x) - G[22].y)));
+}
+/// The same, with the shade of the railing along each side of a deck: a rail, and a post every 1.5 metres.
+float railed(vec3 p) {
+  if (G[22].y <= 0.0) return 1.0;
+  vec2 q = p.xz + p.y * vec2(0.42, 0.16);
+  float out_by = abs(abs((q.x - q.y) * 0.70711 - G[22].x) - G[22].y) - 3.9, along = -(q.x + q.y) * 0.70711;
+  float soft = 0.05 - p.y * 0.012;
+  float post = smoothstep(0.17 + soft, 0.17 - soft, abs(fract(along / 1.5) - 0.5) * 1.5) * smoothstep(1.55, 1.45, out_by);
+  float rail = smoothstep(0.15 + soft, 0.15 - soft, abs(out_by - 1.4));
+  return decks(p) * (1.0 - 0.45 * max(post, rail) * step(0.0, out_by));
+}
+/// Headlights that spill over a deck's railings as something drives along it. They reach a few metres down.
+/// `G[23]` has where the nearest on each deck is along it and how bright; the two decks run opposite ways.
+vec3 headlights(vec3 p) {
+  if (G[23].y + G[23].w <= 0.0) return vec3(0.0);
+  float u = (p.x - p.z) * 0.70711 - G[22].x, v = -(p.x + p.z) * 0.70711, sum = 0.0;
+  for (int i = 0; i < 2; i++) {
+    vec2 car = i == 0 ? G[23].xy : G[23].zw;
+    float side = i == 0 ? -1.0 : 1.0, ahead = (v - car.x) * side, by = abs(abs(u - side * G[22].y) - 4.9) - 0.45;
+    sum += car.y * exp(-by * by * 14.0) * smoothstep(-0.2, 0.5, ahead) * exp(-max(ahead, 0.0) * 0.42);
+  }
+  return vec3(1.0, 0.88, 0.50) * sum * exp(min(p.y, 0.0) * 0.75);
 }
 /// The bright net the swell throws. Murk smears it away within a few metres of the surface.
 float ripples(vec3 p) {
@@ -103,11 +125,12 @@ float ripples(vec3 p) {
 /// Daylight left at height y: the sea keeps green, and takes red first.
 vec3 daylight(float y) { return SUN * exp(min(y, 0.0) * vec3(0.150, 0.068, 0.080)); }
 vec3 light(vec3 p, vec3 n, vec3 base, float thin, float gloss) {
-  vec3 day = daylight(p.y) * decks(p);
+  vec3 day = daylight(p.y) * railed(p);
   float open = gaps(p);
   vec3 c = base * (mix(vec3(0.014, 0.030, 0.032), vec3(0.17, 0.21, 0.155), n.y * 0.5 + 0.5) * day * (0.55 + 0.65 * open) + 0.004);
   float net = exp(p.y * 0.30);
   if (n.y > 0.0 && thin < 0.5) c += base * day * vec3(0.62, 0.72, 0.46) * n.y * open * (0.34 + (net > 0.06 && p.y < 0.0 ? ripples(p) * net * 1.5 : 0.0));
+  c += base * headlights(p) * 1.6;
   c += base * thin * vec3(1.15, 0.95, 0.38) * day * (0.05 + 0.34 * open);
   for (int i = 0; i < 2; i++) {
     vec4 who = G[10 + i];
@@ -142,7 +165,7 @@ float thick(vec3 p) {
 /// water this side of p that shines, so whatever is lost in it leaves no edge.
 vec3 veil(vec3 p) {
   float up = exp(min(p.y + max(dot(DIVER - p, BACK), 0.0) * BACK.y, 0.0) * 0.26);
-  return WATER * mix(vec3(0.62, 0.96, 1.42), vec3(1.20, 1.04, 0.76), up) * (0.10 + 1.45 * SUN * up * mix(0.25, 1.0, decks(p)));
+  return WATER * mix(vec3(0.62, 0.96, 1.42), vec3(1.20, 1.04, 0.76), up) * (0.10 + 1.45 * SUN * up * mix(0.25, 1.0, railed(p)));
 }
 vec3 murk(vec3 c, vec3 p) { return mix(c, veil(p), thick(p)); }
 /// A surface seen through the water. Alpha keeps how clearly, which the finish softens by.
@@ -535,6 +558,7 @@ void main() {
       if (b.g > 0.002) sum += lamps * b * vec3(0.86, 1.0, 0.80) * shadow(p) * (0.06 + 2.0 * stuff * stuff + 0.42 * noise(p * 4.1 - TIME * 0.2)) * silt * 0.0085 * len;
       sum += lamps * beam(p, G[14], G[15], way) * vec3(0.86, 1.0, 0.80) * silt * 0.009 * len;
       sum += (WATER * 3.5 + vec3(0.09, 0.10, 0.05)) * gaps(p) * decks(p) * (0.4 + 1.2 * stuff) * SUN * exp(p.y * 0.24) * 0.030 * len;
+      sum += headlights(p) * (0.5 + stuff) * 0.16 * len;
     }
   }
   color = vec4(sum, 1.0);

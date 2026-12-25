@@ -8,7 +8,8 @@ pub const BRIDGE_HAMMER: Uv = Uv { u: -112.0, v: 69.0 }
 const BRIDGE_BED: f64 = -6.4
 /// The bridge crosses from south to north on two rows of pilings, a deck over each row.
 pub const BRIDGE_U: f64 = -112.0
-pub const BENTS: [f64; 2] = [-105.4, -118.6]
+/// Rows of piers across the slough, a pair under each deck.
+pub const BENTS: [f64; 4] = [-104.2, -106.6, -117.4, -119.8]
 pub const PILE_V: [f64; 5] = [53.6, 66.0, 71.6, 77.2, 48.0]
 pub const PILE_R: f64 = 0.42
 

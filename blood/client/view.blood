@@ -114,6 +114,8 @@ pub struct Moment {
     pub shade: (f32, f32)
     /// The middle of the highway's two decks along the chart, and how far each lies from it, or 0 without them.
     pub decks: (f32, f32)
+    /// What drives over each deck: how far along it, and how bright its headlights are.
+    pub traffic: [f32; 4]
     /// How far your lamp reaches, as a multiple of the usual.
     pub sight: f32
     /// Whether rock and kelp stay whole, as on a page of the opening where they hide nobody.
@@ -222,6 +224,7 @@ fn View.set_globals(mut v: View, m: Moment, bed: f32) {
     v.row(m.beast, if m.ashore { 1.0 } else { -m.parts })
     v.row(v3(m.shade.0, m.shade.1, 0.0), if m.whole { 1.0 } else { 0.0 })
     v.row(v3(m.decks.0, m.decks.1, 0.0), 0.0)
+    for x in m.traffic { v.globals.push(x) }
 }
 
 /// Sets `G[19]`, which only some passes read.
