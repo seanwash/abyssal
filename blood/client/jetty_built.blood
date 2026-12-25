@@ -32,6 +32,7 @@ const PIPE_FADES: f32 = 35.0
 
 /// Lights the outline of everything in `m` from vertex `first` on, by how nearly edge on each point is to the
 /// camera, which never turns. Water hides more of it the farther on it lies, so it has to burn brighter there.
+/// It catches only where the steel is wet and smooth: in runs along the pipe, with glints in them and dark between.
 fn Mesh.edge_lit(mut m: Mesh, first: u32, bright: f32) {
     let back = Camera.new(math.Vec3.ZERO, 1.0, 1.0).back
     let f = pump_frame()
@@ -42,7 +43,12 @@ fn Mesh.edge_lit(mut m: Mesh, first: u32, bright: f32) {
         // The top of a pipe that runs away from the camera faces halfway to it at most.
         let edge = std.f32.max(1.0 - v3(m.verts[v + 3], m.verts[v + 4], m.verts[v + 5]).dot(back).abs() * 2.0, 0.0)
         let far = std.f32.clamp((on - rules.GRILLE.to_f32()) / (PIPE_FADES - rules.GRILLE.to_f32()), 0.0, 1.0)
-        let lit = rgb(0x7fc0c4).scale(edge * edge * edge * bright * (0.10 + 5.0 * far * (1.0 - far) * (1.0 - far)))
+        let round = std.f32.atan2(m.verts[v + 4], m.verts[v + 3]).to_f64()
+        let runs = rules.value_noise(on.to_f64() * 0.95, round * 1.3, 41).to_f32()
+        let glints = rules.value_noise(on.to_f64() * 2.3, round * 3.0, 42).to_f32()
+        let wet = std.f32.clamp((runs * 0.60 + glints * 0.40 - 0.40) / 0.30, 0.0, 1.0)
+        let catches = 0.10 + 0.90 * wet * wet * (3.0 - 2.0 * wet)
+        let lit = rgb(0x7fc0c4).scale(edge * edge * edge * bright * catches * (0.10 + 5.0 * far * (1.0 - far) * (1.0 - far)))
         m.verts[v + 9] = lit.x
         m.verts[v + 10] = lit.y
         m.verts[v + 11] = lit.z
@@ -56,18 +62,19 @@ fn Built.pump_pipe(mut b: Built) needs { Gpu } {
     let r = rules.PIPE_THICK.to_f32()
     let iron = made_of(0x8a7a64, WHOLE_IRON)
     let ribs: Vec<Rib> = []
-    for i in 0..=22 { ribs.push(rib(to_v3(rules.pump_pipe(rules.PUMP_DEEP - 0.4 + (PIPE_RUNS - rules.PUMP_DEEP) * i.to_f64() / 22.0)), r, r)) }
+    // Short lengths, so that the light can break up along them.
+    for i in 0..=88 { ribs.push(rib(to_v3(rules.pump_pipe(rules.PUMP_DEEP - 0.4 + (PIPE_RUNS - rules.PUMP_DEEP) * i.to_f64() / 88.0)), r, r)) }
     m.near = true
     m.tube(ribs, math.Vec3.Y, iron)
     m.near = false
-    m.edge_lit(0, 0.45)
+    m.edge_lit(0, 0.30)
     for i in 0..14 {
         let on = rules.PUMP_DEEP + 0.4 + i.to_f64() * 3.0
         let (a, z) = (to_v3(rules.pump_pipe(on)), to_v3(rules.pump_pipe(on + 0.24)))
         let way = z.sub(a)
         let joint = m.count
         m.tube([rib(a, r, r), rib(a.add(way.scale(0.05)), r + 0.16, r + 0.16), rib(a.add(way.scale(0.95)), r + 0.16, r + 0.16), rib(z, r, r)], math.Vec3.Y, iron)
-        m.edge_lit(joint, 0.9)
+        m.edge_lit(joint, 0.60)
         let seat = laid(to_v3(rules.pump_pipe(on + 1.3)), to_v3(rules.pump_pipe(on + 1.9)))
         m.block(Frame { at: seat.out(v3(0.0, -r - 0.25, 0.0)), ..seat }, v3(r * 0.95, 0.42, 0.32), made_of(CONCRETE, TIMBER))
     }
