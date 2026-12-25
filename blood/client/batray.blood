@@ -359,9 +359,10 @@ layout(location = 0) in vec2 corner; layout(location = 8) in vec4 where; layout(
 out vec2 q; out vec3 p; flat out vec3 h;
 void main() {
   // What a hammer's blow sends rolling lies flatter, how.z 1, and passes under a diver instead of before them.
-  q = corner; h = how; p = where.xyz + (G[16].xyz * corner.x + G[17].xyz * corner.y * mix(1.0, 0.62, how.z)) * where.w;
+  // The ebb pump's waste, how.z 2, does the same.
+  q = corner; h = how; p = where.xyz + (G[16].xyz * corner.x + G[17].xyz * corner.y * mix(1.0, 0.62, min(how.z, 1.0))) * where.w;
   // It is drawn this side of the floor it hangs over, which would cut it off sharp.
-  gl_Position = project(p + BACK * where.w * mix(1.6, 0.4, how.z));
+  gl_Position = project(p + BACK * where.w * mix(1.6, 0.4, min(how.z, 1.0)));
 }"#
 
 const MUD_FS: str = r#"
@@ -379,6 +380,8 @@ void main() {
     a = h.x * pow(1.0 - r * r, 1.5) * mix(0.30, 1.0, smoothstep(0.25, 0.65, fold));
     c = vec3(0.33, 0.245, 0.125) * daylight(p.y) * mix(0.35, 1.35, smoothstep(-0.8, 0.8, q.y * 0.6 + (fold - 0.5) * 3.0));
     c += vec3(0.33, 0.245, 0.125) * (landed(beam(p, G[8], G[9], to)) + landed(beam(p, G[14], G[15], to))) * 0.22;
+    // Rust brown, and thick enough to show in any light.
+    if (h.z > 1.5) c = c * vec3(0.9, 0.55, 0.35) + vec3(0.115, 0.060, 0.022) * mix(0.4, 1.5, fold);
   }
   color = vec4(murk(c, p) * a, a);
 }"#
