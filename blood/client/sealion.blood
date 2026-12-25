@@ -1,6 +1,6 @@
 /// The sea lion's body: one smooth spine from tail to nose that bends at the hips and the neck. Sick,
 /// it sprawls on its side, panting. A seizure throws its head back and jerks its flippers. Calmed, it
-/// lies on its belly with its chin down and its eyes shut.
+/// lies on its belly with its chin down and its eyes shut. Out in the water it flies on its fore flippers.
 namespace client
 
 const RIBS: u64 = 16
@@ -19,10 +19,19 @@ const SKULL: u64 = 10
     /// How strong its seizure is, and how far it has settled, 0 to 1.
     fit: f32
     rest: f32
+    /// Whether it is out swimming, 0 to 1, how far through a stroke of its flippers, how hard it strokes, and how it leans.
+    swims: f32
+    stroke: f32
+    works: f32
+    pitch: f32
+    roll: f32
+    yaw: f32
+    /// How far its head turns aside to look at a diver.
+    looks: f32
 }
 
 pub fn Lion.new(b: rules.Beast) -> Lion {
-    Lion { body: Frame.new(to_v3(b.body.at), b.body.yaw.to_f32(), 0.0, 0.0), clock: 0.0, breath: 0.0, fit: 0.0, rest: if b.calm { 1.0 } else { 0.0 } }
+    Lion { body: Frame.new(to_v3(b.body.at), b.body.yaw.to_f32(), 0.0, 0.0), clock: 0.0, breath: 0.0, fit: 0.0, rest: if b.calm { 1.0 } else { 0.0 }, swims: 0.0, stroke: 0.0, works: 0.0, pitch: 0.0, roll: 0.0, yaw: b.body.yaw.to_f32(), looks: 0.0 }
 }
 
 /// A square-edged twitch, -1 to 1, like a convulsing muscle.
@@ -39,31 +48,58 @@ pub fn Lion.step(mut l: Lion, b: rules.Beast, doing: rules.Sealion, at: math.Vec
     l.clock += dt
     l.fit += (doing.fit().to_f32() - l.fit) * (1.0 - std.f32.exp(-12.0 * dt))
     l.rest += ((if b.calm { 1.0f32 } else { 0.0 }) - l.rest) * (1.0 - std.f32.exp(-0.9 * dt))
+    let out_ = doing is .Swims { .. }
     l.breath += dt * mix(4.2, 1.5, l.rest)
+    l.swims = near_to(l.swims, if out_ { 1.0 } else { 0.0 }, 2.5, dt)
+    if out_ { l.swim_step(b, doing, dt) }
     let hard = l.fit * l.fit
     let roll = mix(mix(0.80, 0.12, l.rest), 0.45, l.fit) + jerk(l.clock * 23.0) * hard * 0.10
     let lift = jerk(l.clock * 17.0).abs() * hard * 0.05
-    l.body = Frame.new(at.add(v3(0.0, lift, 0.0)), b.body.yaw.to_f32() + std.f32.sin(l.clock * 31.0) * hard * 0.04, 0.0, roll)
+    l.body = Frame.new(at.add(v3(0.0, lift, 0.0)), b.body.yaw.to_f32() + std.f32.sin(l.clock * 31.0) * hard * 0.04, l.pitch * l.swims, mix(roll, l.roll, l.swims))
     l.breath
+}
+
+/// Leans into its turns, strokes harder the faster it goes, and rolls right over beside a diver, as a harbor seal does.
+fn Lion.swim_step(mut l: Lion, b: rules.Beast, doing: rules.Sealion, dt: f32) {
+    let vel = to_v3(b.body.vel)
+    let turned = rules.wrap_angle(b.body.yaw - l.yaw.to_f64()).to_f32()
+    l.yaw += turned
+    let flat = std.f32.sqrt(vel.x * vel.x + vel.z * vel.z)
+    let fast = vel.length()
+    l.pitch = near_to(l.pitch, -std.f32.atan2(vel.y, std.f32.max(flat, 0.8)) * 0.9, 4.0, dt)
+    let leans = std.f32.clamp(turned / std.f32.max(dt, 0.001) * -0.45, -0.9, 0.9)
+    l.works = near_to(l.works, std.f32.clamp(fast / 3.5, 0.18, 1.0), 3.0, dt)
+    l.stroke += dt * (1.5 + std.f32.min(fast, 5.0) * 1.0)
+    let over: f32 = 0.0
+    let looks: f32 = 0.0
+    if doing is .Swims { like } {
+        if like.doing is .Looks { gone, .. } {
+            over = (rules.smooth(3.2, 4.8, gone) - rules.smooth(6.4, 8.0, gone)).to_f32() * 2.7
+            looks = std.f32.sin(l.clock * 0.9) * 0.25
+        }
+    }
+    l.looks = near_to(l.looks, looks, 3.0, dt)
+    l.roll = near_to(l.roll, over + leans * (1.0 - std.f32.min(over, 1.0)), 5.0, dt)
 }
 
 pub fn Mesh.lion(mut m: Mesh, l: Lion, health: Health) {
     let (body, t) = (l.body, l.clock)
     let hard = l.fit * l.fit
     // Its glow lies lightly on it, so that its fur still shows.
-    let glow = health.signs(0.0).scale(0.36).add(rgb(0xa86cff).scale(l.fit * 0.40)).add(v3(0.75, 0.50, 0.26).scale(l.rest * 0.16))
+    let glow = health.signs(0.0).scale(0.36).add(rgb(0xa86cff).scale(l.fit * 0.40)).add(v3(0.75, 0.50, 0.26).scale(l.rest * (0.16 - 0.10 * l.swims)))
     // Its fur dries to gold in the sun as it rests.
-    let fur = Skin { color: rgb(0x6a4426).lerp(rgb(0xa87c4c), l.rest), glow, stuff: COAT, ill: health.ill() }
+    let fur = Skin { color: rgb(0x6a4426).lerp(rgb(0xa87c4c), l.rest * (1.0 - 0.45 * l.swims)), glow, stuff: COAT, ill: health.ill() }
     let leather = Skin { color: rgb(0x2c221b), glow: glow.scale(0.6), stuff: LEATHER, ill: health.ill() }
     let pant = std.f32.sin(l.breath) * mix(0.07, 0.03, l.rest) * (1.0 - l.fit * 0.5)
 
     // It lifts its head to call, and a seizure throws it right back.
-    let neck = mix(-0.10 + health.singing * 0.45 + pant, 0.85, l.fit) + jerk(t * 23.0) * hard * 0.15
+    let wave = std.f32.sin(l.stroke) * 0.10 * l.works * l.swims
+    let neck = mix(mix(-0.10 + health.singing * 0.45 + pant, 0.10 - wave, l.swims), 0.85, l.fit) + jerk(t * 23.0) * hard * 0.15
     let nod = mix(-0.05 + health.singing * 0.15, 0.40, l.fit)
-    let shake = jerk(t * 13.0 + 1.0) * hard * 0.12
-    let hips = l.fit * 0.12 + jerk(t * 21.0 + 2.0) * hard * 0.10
+    let shake = jerk(t * 13.0 + 1.0) * hard * 0.12 + l.looks * l.swims
+    let hips = l.fit * 0.12 + jerk(t * 21.0 + 2.0) * hard * 0.10 + wave * 1.6
     // Whatever is limp hangs down onto the rock.
-    let limp = (1.0 - l.fit) * (1.0 - health.singing * 0.7)
+    let limp = (1.0 - l.fit) * (1.0 - health.singing * 0.7) * (1.0 - l.swims)
     let spine: [math.Vec3; 16] = [body.at; 16]
     let ahead = body.ahead
     for i in MIDDLE + 1..RIBS {
@@ -79,7 +115,7 @@ pub fn Mesh.lion(mut m: Mesh, l: Lion, health: Health) {
         let z = -(ALONG[i] + ALONG[i + 1]) * 0.5
         let bend = hips * rise(0.05, 0.40, z)
         let way = body.turn(v3(0.0, std.f32.sin(bend), -std.f32.cos(bend)))
-        way = way.sub(math.Vec3.Y.scale((1.0 - l.fit * 0.6) * 0.32 * rise(0.05, 0.45, z))).normalize_or_zero()
+        way = way.sub(math.Vec3.Y.scale((1.0 - l.fit * 0.6) * (1.0 - l.swims) * 0.32 * rise(0.05, 0.45, z))).normalize_or_zero()
         spine[i] = spine[i + 1].add(way.scale(ALONG[i + 1] - ALONG[i]))
     }
 
@@ -103,15 +139,17 @@ pub fn Mesh.lion(mut m: Mesh, l: Lion, health: Health) {
     // Long leathery fore flippers, limp along its side until a seizure flings them about.
     for x in [-1.0f32, 1.0] {
         let flail = jerk(t * (26.0 + x * 1.5) + x * 0.85) * hard
-        let up = mix(-0.55, -0.20, l.rest) + flail * 0.75 + l.fit * 0.25
-        let back = mix(0.85, 0.75, l.rest) - l.fit * 0.45 + flail * 0.3
+        // Swimming, both sweep out and down together, then trail back along it as it glides.
+        let sweep = std.f32.sin(l.stroke) * l.works
+        let up = mix(mix(-0.55, -0.20, l.rest) + flail * 0.75 + l.fit * 0.25, -0.15 + sweep * 0.75, l.swims)
+        let back = mix(mix(0.85, 0.75, l.rest) - l.fit * 0.45 + flail * 0.3, 0.55 - std.f32.cos(l.stroke) * 0.40 * l.works, l.swims)
         let out = v3(x * std.f32.cos(up) * std.f32.cos(back), std.f32.sin(up) * std.f32.cos(back), -std.f32.sin(back))
         m.flipper(body.out(v3(x * 0.17, -0.13, 0.30)), body.turn(out), body.ahead, 0.62, 0.105, leather)
     }
     // Hind flippers, trailing together.
     let tail = spine[1].sub(spine[3]).normalize_or_zero()
     for x in [-1.0f32, 1.0] {
-        let flick = jerk(t * 21.0 + x) * hard * 0.25
+        let flick = jerk(t * 21.0 + x) * hard * 0.25 + std.f32.sin(l.stroke - 1.6) * 0.16 * l.swims
         m.flipper(spine[2].add(body.side.scale(x * 0.035)), tail.add(body.side.scale(x * 0.24)).add(body.up.scale(flick)).normalize_or_zero(), body.side, 0.42, 0.065, leather)
     }
 }
@@ -123,7 +161,7 @@ fn Mesh.lion_face(mut m: Mesh, l: Lion, head: Frame, health: Health, fur: Skin, 
     let jaw = Frame { at: head.out(v3(0.0, -0.045, 0.09)), ahead: head.ahead.scale(c).sub(head.up.scale(s)), side: head.side, up: head.up.scale(c).add(head.ahead.scale(s)) }
     m.lump(jaw, v3(0.0, -0.012, 0.085), v3(0.050, 0.026, 0.105), Skin { color: rgb(0x9a7854), ..fur })
     // It shuts its eyes to rest, and they are half shut while it is sick.
-    let lid = mix(mix(0.65, 1.0, health.singing), 0.18, l.rest)
+    let lid = mix(mix(0.65, 1.0, health.singing), 0.18, l.rest * (1.0 - l.swims))
     for x in [-1.0f32, 1.0] {
         m.lump(head, v3(x * 0.088, 0.046, 0.100), v3(0.022, 0.028 * lid, 0.026), Skin { color: rgb(0x080605), glow: math.Vec3.ZERO, stuff: WET })
         m.lump(head, v3(x * 0.106, 0.060, 0.106), v3(0.004, 0.005 * lid, 0.005), Skin { color: rgb(0xb0c4cc), glow: v3(0.5, 0.6, 0.62).scale(lid) })
@@ -165,12 +203,12 @@ fn Mesh.shade_belly(mut m: Mesh, first: u64, up: math.Vec3) {
     }
 }
 
-pub fn sealion_words() -> Words {
+pub fn sealion_words(doing: rules.Sealion) -> Words {
     Words {
         latin: "Zalophus californianus", name: "California sea lion"
         found: ""
         closer: "Swim closer to calm"
-        calm: "It sleeps on the warm rock, breathing slowly."
+        calm: if doing is .Swims { .. } { "It rolls over to look at you, and is off again." } else { "It sleeps on the warm rock, breathing slowly." }
         busy: "It’s seizing: ease back and wait. It keeps your place in the song"
         sung: "Its song, whole. Its breathing slows."
         calmed: "You calmed the sea lion. The seizures let go of it, and it sleeps."

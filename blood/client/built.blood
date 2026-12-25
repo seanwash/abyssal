@@ -75,6 +75,8 @@ pub struct Built {
     flap: Option<u32> = Option<u32>.None
     /// The ebb pump's hull, which is steel and bronze and so has a shader of its own.
     hull: Option<u32> = Option<u32>.None
+    /// The octopus's fresh shells, which are there once the row has healed.
+    shells: Option<Piece> = Option<Piece>.None
 }
 
 fn made_of(color: u32, kind: f32) -> Skin { Skin { mottle: kind, ..Skin.plain(color) } }
@@ -402,6 +404,7 @@ fn cannery_built(g: rules.Ground) -> Built needs { Gpu } {
     b.pier(g, mut rng)
     b.hoard(g, mut rng)
     b.pipe(g)
+    b.lay_shells(g)
     b
 }
 

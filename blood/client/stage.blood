@@ -72,5 +72,5 @@ fn Game.settle_in(mut g: Game) needs { Gpu, Speaker } {
     g.was = g.dive.bodies()
     let at = g.dive.divers[g.me].body.at
     g.focus = to_v3(at)
-    g.mood = Mood.of(g.dive.place.areas[rules.area_at(g.dive.place.areas, at.x, at.z)].water)
+    g.mood = Mood.of(g.dive.water_in(rules.area_at(g.dive.place.areas, at.x, at.z)))
 }
