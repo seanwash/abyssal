@@ -43,6 +43,8 @@ pub const STORY: str = "KeyT"
     kit: Option<rules.Kit> = Option<rules.Kit>.None
     /// The evening you are reading about, while the shelf shows those on offer.
     evening: Option<rules.Sky> = Option<rules.Sky>.None
+    /// Seconds until the big button answers again, so that pressing it twice does not take back what it asked.
+    settles: f32 = 0.0
     gear: Browse = Browse {}
     board: Pinboard = Pinboard {}
 }
@@ -83,6 +85,7 @@ pub fn Desk.press(mut k: Desk, d: rules.Dive, me: u64, s: rules.Shelf, code: str
         // A clue being carried goes back first.
         if p == Page.Shelf && k.page == Page.Board && k.board.put_back() { return .Taken }
         k.evening = .None
+        k.gear.rig = .None
         k.page = if k.page == p { Page.Shelf } else { p }
         k.kit = .None
         if !k.gear.chosen() { k.gear.show_new(s) }
@@ -166,6 +169,7 @@ pub fn Desk.hold(mut k: Desk, s: rules.Shelf, down: bool, dt: f32) -> Option<rul
 /// Moves the screen on. Returns whether a find was just written in.
 pub fn Desk.step(mut k: Desk, s: rules.Shelf, dt: f32) -> bool {
     k.open += dt
+    k.settles = std.f32.max(k.settles - dt, 0.0)
     if k.chimed >= s.fresh.len() + s.gear.fresh || k.open < written(k.chimed) { return false }
     k.chimed += 1
     true
@@ -361,7 +365,7 @@ fn Hud.shelf_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, x
     let (_, board) = board_news(d, me, s)
     if board.len() > 0 { news.push("[C] $board") }
     if s.gear.fresh > 0 { news.push("[G] ${counted(s.gear.fresh, "new piece")} in the locker") }
-    if d.evening_waits().is_none() { news.push("[R] Begin a new evening") }
+    if d.evening_waits().is_none() { news.push(if s.outlook.offers.len() > 0 { "[R] Begin a new calm evening" } else { "[R] Begin a new evening" }) }
     if s.outlook.offers.len() > 0 { news.push(evening_news(s)) }
     for words in news { y = h.fitted_line(words, x, y, width, Set { size: 20.0 * size }) + line + 1.0 }
     if news.len() == 0 {
@@ -473,8 +477,8 @@ fn buddy_words(d: rules.Dive, me: u64, party: bool) -> (str, str) {
 }
 
 /// Under every page: your buddy, what the swim keys do here or what a newcomer has to learn, whether the
-/// sound is off, how to see the opening `again`, and the way back into the water.
-fn Hud.footing(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, keys: str, hint: Option<(Lesson, str)>, again: str, muted: bool, p: Spread) {
+/// sound is off, how to see the opening `again`, and the big button, which says what it does.
+fn Hud.footing(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, keys: str, hint: Option<(Lesson, str)>, again: str, muted: bool, p: Spread) {
     let other = d.divers[1 - me]
     let (words, more) = buddy_words(d, me, s.kept != rules.Kept.Nowhere)
     let top = h.h - 70.0
@@ -485,11 +489,12 @@ fn Hud.footing(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, keys: str, hi
     }
     h.left(words, x, top + 18.0, Set { size: BODY, ink: if other.here && other.down { ALARM } else { PAPER } })
     h.left(more, x, top + 40.0, Set { size: SMALL, ink: SOFT })
-    let wide: f32 = 216.0
+    let (does, ready) = k.space_words(d, me, s)
+    let wide = std.f32.max(216.0, h.run(does, 0.0, 0.0, Set { size: 28.0 }, false) + 44.0)
     let left = p.side + p.broad - wide
-    h.fill(left, top, wide, 43.0, GOLD)
+    h.fill(left, top, wide, 43.0, if ready { GOLD } else { SOFT.fade(0.45) })
     h.frame(left + 3.0, top + 3.0, wide - 6.0, 37.0, Ink { a: 0.45, ..NIGHT })
-    let _ = h.middle("[Space] Dive", left + wide / 2.0, top + 30.0, Set { size: 28.0, ink: Ink { a: 1.0, ..NIGHT }, flat: true })
+    let _ = h.middle(does, left + wide / 2.0, top + 30.0, Set { size: 28.0, ink: Ink { a: 1.0, ..NIGHT }, flat: true })
     let below = if !muted { again.clone() } else if again.len() > 0 { "$again   Sound off · [M]" } else { "Sound off · [M]" }
     let line = top + (if below.len() > 0 { 18.0f32 } else { 29.0 })
     match hint {
@@ -534,7 +539,7 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
             let size = h.fit(p.foot - 56.0, { mut g, size => g.kit_card(d, me, k, x, p.top, width, size) })
             let _ = h.kit_card(d, me, k, x, p.top, width, size)
         }
-        .Locker => {
+        .Locker => if !h.rig(s, k.gear, p) {
             h.locker(s, k.gear, p)
             h.locker_card(s, k.gear, p)
         }
@@ -543,10 +548,10 @@ pub fn Hud.draw_station(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: D
             h.board_card(d, me, s, k.board, p)
         }
     }
-    h.footing(d, me, s, match k.page {
+    h.footing(d, me, s, k, match k.page {
         .Shelf => if k.offered(d, s).is_some() { "[W] [S] Look over the evenings   [Esc] Shelf" } else if s.entries.len() > 1 { "[W A S D] Look over the shelf" } else { "" }
         .Kit => "[W] [S] Look over the kits"
-        .Locker => if s.gear.hung.len() > 0 { "[A] [D] Slot   [W] [S] Piece" } else { "" }
+        .Locker => if k.gear.rig.is_some() { "[W] [S] Look over the lines" } else if s.gear.hung.len() > 0 { "[A] [D] Slot   [W] [S] Piece" } else { "" }
         .Board => if k.board.carrying() { "[W] [S] Choose a question" } else { "[W A S D] Look over the board" }
     }, lessons.station_hint(s, k), if k.page == Page.Shelf && k.offered(d, s).is_none() { "[T] See the opening again" } else { "" }, muted, p)
     h.finish(mut globals)

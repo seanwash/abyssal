@@ -211,11 +211,15 @@ vec3 waterline(vec3 c, vec3 p) {
   float foam = wash * smoothstep(0.50 - wash * 0.20, 1.00 - wash * 0.18, torn);
   return c * (1.0 - 0.35 * by * smoothstep(0.18, 0.0, up) * step(0.0, up)) + vec3(0.17, 0.25, 0.22) * SUN * (foam * 0.85 + wash * 0.10) * by;
 }
-/// Motes of cold light on what lives, waking and fading as slow waves pass over them.
+/// Motes of cold light on what lives, gathered in knots with dark between, waking and fading as slow waves pass.
 float motes(vec3 p, float many) {
+  float knot = smoothstep(0.52, 0.70, noise(p * 0.85 + 7.0));
+  if (knot <= 0.0) return 0.0;
   float wave = smoothstep(0.30, 0.72, noise(p * 0.42 + vec3(TIME * 0.10, 0.0, -TIME * 0.07)));
-  return (smoothstep(1.0 - many, 1.0, noise(p * 13.0 + 3.0)) * (0.55 + 0.45 * sin(TIME * 1.3 + p.x * 5.0 + p.z * 3.0)) + 0.05) * wave;
+  return (smoothstep(1.0 - many, 1.0, noise(p * 13.0 + 3.0)) * (0.55 + 0.45 * sin(TIME * 1.3 + p.x * 5.0 + p.z * 3.0)) + 0.06) * wave * knot;
 }
+/// How nearly edge on a surface is, where a skin of small lives shows most.
+float brink(vec3 n) { float e = 1.0 - abs(dot(n, BACK)); return e * e; }
 /// Adds light of its own to a surface already seen through the water, which hides only some of it.
 vec4 alight(vec4 c, vec3 glow, vec3 p) { return vec4(c.rgb + glow * LIVING * (1.0 - 0.6 * thick(p)), c.a); }
 vec3 bump(vec3 p, vec3 n, float h) {
@@ -310,7 +314,7 @@ void main() {
     lit *= 1.0 - G[21].x * smoothstep(1.0, 0.3, length(vec2(w.y * o.x - w.x * o.y, w.x * o.x + w.y * o.y) / vec2(1.70, 0.85)));
   }
   color = seen(waterline(lit, p), p);
-  if (LIVING > 0.0) color = alight(color, mix(vec3(0.02, 0.30, 0.42), vec3(0.20, 0.10, 0.55), m.y) * motes(p, 0.24) * (1.0 - 0.7 * m.w), p);
+  if (LIVING > 0.0) color = alight(color, mix(vec3(0.02, 0.30, 0.42), vec3(0.20, 0.10, 0.55), m.y) * motes(p, 0.15) * 0.55 * (1.0 - 0.7 * m.w), p);
 }"#
 
 pub const ROCK_VS: str = r#"
@@ -336,7 +340,7 @@ void main() {
   vec3 k = bump(p, g, crag * 0.24 + grit * 0.040 + bloom * 0.03);
   color = seen(waterline(light(p, k, base, 0.0, 0.05), p), p);
   // Strawberry anemones really do shine back red in blue light.
-  if (LIVING > 0.0) color = alight(color, bloom * vec3(0.85, 0.10, 0.26) * 0.8 + vec3(0.02, 0.26, 0.34) * motes(p, 0.20), p);
+  if (LIVING > 0.0) color = alight(color, bloom * vec3(0.85, 0.10, 0.26) * 0.8 + vec3(0.02, 0.26, 0.34) * motes(p, 0.15) * (0.25 + 1.5 * brink(g)), p);
 }"#
 
 /// Reads kelp from the rows `Forest.lay_out` writes: the movers in the first, then for each plant its twist
@@ -473,7 +477,8 @@ void main() {
   // Lacy white crusts on the old ones.
   base = mix(base, vec3(0.42, 0.40, 0.35), smoothstep(0.66, 0.74, wrinkle * 0.7 + worn * 0.3) * step(0.62, fract(skin.z * 2.71)) * 0.8);
   color = seen(light(p, normalize(k + vec3(wrinkle - 0.5, 0.0, worn - 0.5) * 0.5), base, 1.0, 0.05), p);
-  if (LIVING > 0.0) color = alight(color, vec3(0.03, 0.42, 0.50) * motes(p, 0.30) * 1.3, p);
+  // On kelp it runs along the edges of the blades.
+  if (LIVING > 0.0) { float e = smoothstep(0.45, 0.95, abs(skin.y)); color = alight(color, vec3(0.03, 0.42, 0.50) * motes(p, 0.22 + 0.16 * e) * (0.35 + 1.5 * e), p); }
 }"#
 
 pub const FLESH_VS: str = r#"
@@ -522,7 +527,7 @@ void main() {
   // By night an animal keeps an edge of cold light, unless it is hiding. A diver has a fainter one, and so has
   // a machine, in the grey of moonlight on metal, so that only what lives seems to glow.
   bool metal = stuff > 9.5 && stuff < 10.5 || stuff > 14.5 && stuff < 15.5;
-  if (LIVING > 0.0 && stuff > 0.5) color = alight(color, (stuff > 19.5 ? base * 0.5 + 0.03 : metal ? vec3(0.20, 0.21, 0.23) : vec3(0.05, 0.50, 0.66)) * (0.05 + rim * 1.1) * (1.0 - hid), p);
+  if (LIVING > 0.0 && stuff > 0.5) color = alight(color, (stuff > 19.5 ? base * 0.5 + 0.03 : metal ? vec3(0.20, 0.21, 0.23) : vec3(0.05, 0.50, 0.66)) * (0.07 + rim * 1.45) * (1.0 - hid), p);
 }"#
 
 pub const SPECK_VS: str = r#"

@@ -171,7 +171,7 @@ pub fn open(query: [u8], roman: [u8], italic: [u8], chance: u32, dived: bool, le
 
 /// A key went down or up, at `at` milliseconds. `held` marks a repeat the browser sends while it stays down.
 @export("abyssal_key")
-pub fn key(game: u64, code: [u8], down: bool, held: bool, at: f64) -> bool needs { Gpu, Speaker } {
+pub fn key(game: u64, code: [u8], down: bool, held: bool, at: f64) -> bool needs { Gpu, Speaker, Wire } {
     let name = std.text.from_utf8_slice(code) ?? ""
     let .Some(g) = std.hot.try_box_take<Game>(game) else { return false }
     defer { std.hot.box_put<Game>(game, move g) }
@@ -179,7 +179,7 @@ pub fn key(game: u64, code: [u8], down: bool, held: bool, at: f64) -> bool needs
         if !held { g.press_story(name, down) }
         if name == "Space" || name == "Escape" { return true }
     } else if name == "Space" {
-        if g.opening.spent { g.opening.spent = down } else if down { g.strike(at) } else { g.let_go(at) }
+        if g.opening.spent { g.opening.spent = down } else if down { if !g.held_back(held) { g.strike(at) } } else { g.let_go(at) }
         if g.opening.spent { return true }
     }
     let used = g.keys.press(name, down)
@@ -303,6 +303,21 @@ fn Game.toggle_sound(mut g: Game) needs { Speaker } {
     g.lessons.learn(.Mute)
 }
 
+/// Space went down at the station. Returns whether it did something other than dive.
+fn Game.held_back(mut g: Game, held: bool) -> bool needs { Gpu, Speaker, Wire } {
+    if !g.dive.divers[g.me].aboard { return false }
+    match g.desk.space(g.dive, g.shelf) {
+        .Dive => return false
+        .Nothing => {}
+        .Show { sky } => if !held { g.desk.read_about(sky) }
+        .Ask { sky } => if !held {
+            g.desk.read_about(sky)
+            g.choose(.Tonight { sky })
+        }
+    }
+    true
+}
+
 /// Asks the station for `choice`: the server's, or your own when you dive alone.
 fn Game.choose(mut g: Game, choice: rules.Choice) needs { Gpu, Speaker, Wire } {
     // What the plate last said may be about the kit they are changing.
@@ -367,7 +382,10 @@ fn Game.simulate(mut g: Game, dt: f32) needs { Gpu, Speaker, Wire } {
         }
     }
     if g.dive.divers[g.me].aboard {
-        if g.desk.hold(g.shelf, g.keys.part, dt) is .Some(choice) { g.choose(choice) }
+        if g.desk.hold(g.shelf, g.keys.part, dt) is .Some(choice) {
+            if choice is .Rerig { .. } { Speaker.play(g.voices.bagged, 0.7, 0.8, 0.0) }
+            g.choose(choice)
+        }
         g.tend_board(dt)
         g.lessons.visit(g.shelf, g.desk)
         if g.desk.step(g.shelf, dt) { Speaker.play(g.voices.logged, 0.9, 1.0, 0.0) }
@@ -435,6 +453,12 @@ fn Game.strike(mut g: Game, at: f64) needs { Speaker } {
         } else {
             g.reach_out()
         }
+        return
+    }
+    if g.lights.dazzles(g.me) {
+        if !g.taps.waste(at) { return }
+        Speaker.play(g.voices.knock, 0.4, 1.0, 0.0)
+        g.poses[g.me].glow = 0.4
         return
     }
     let notes = g.dive.beasts[beast].notes()
@@ -575,6 +599,7 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                     .Worn => "Your buddy is wearing that."
                     .KitKept => "You keep your kit until your dive ends at the exit."
                     .KitTaken => "Your buddy has that kit."
+                    .PrizeWaits => "Tonight’s prize is still in the water. Bring it up first."
                 }, PAPER, 4.0)
             }
             .Turned { beast, by } => {
@@ -740,6 +765,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         frames[i] = frame
         g.flesh.diver(frame, g.poses[i], d, i, if i == g.me { g.hurt * 0.6 } else { 0.0 }, fouled(g.dive, bodies[i].at))
         movers.push(Mover { at: to_v3(bodies[i].at), vel, r: 0.45, girth: 0.30, nose: frame.out(v3(0.0, 0.05, 0.62)), tail: frame.out(v3(0.0, -0.05, -1.45)) })
+        if g.dive.flares(i) { g.plankton.trail([g.poses[i].palm(frame), frame.out(v3(0.18, -0.05, -1.40)), frame.out(v3(-0.18, -0.05, -1.40))], vel, dt) }
         g.poses[i].glow *= std.f32.exp(-(if d.stroke.act { 0.6f32 } else { 5.0 }) * dt)
         let rafts = g.dive.rafts(i)
         if rafts { g.flesh.wrapped(frame, clock.to_f32(), g.dive.place.zone == rules.Zone.ElkhornSlough) }
@@ -921,7 +947,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         .None => if g.hud.broken > 0.0 && g.spoken_to() == .Some(g.hud.broke) { .Some(Singing { busy: true, ..g.score(g.hud.broke) }) } else { .None }
     }
     let spoken: Option<Near> = match g.spoken_to() {
-        .Some(i) => .Some(Near { beast: i, words: words_of(g.dive.beasts[i]), learned: g.dive.beasts[i].known[g.me], first: !g.lessons.knows(.Sing) })
+        .Some(i) => .Some(Near { beast: i, words: words_of(g.dive.beasts[i]), learned: g.dive.beasts[i].known[g.me], first: !g.lessons.knows(.Sing), dazzled: g.lights.dazzles(g.me) })
         .None => .None
     }
     g.hud.draw(g.dive, Reading {
@@ -950,12 +976,14 @@ fn Game.score(g: Game, i: u64) -> Singing {
         // A finished song stays gold while the animal sings it back, or for a moment if it does not.
         answered: if b.song.replying() || given == 0 && g.taps.growing() == 0.0 && g.stage.creatures[i].health.gold > 0.55 { notes.len() } else { std.num.min(given, notes.len()) }
         replying: b.song.replying()
-        pulse: b.song.pulse(notes)
+        pulse: b.song.pulse(b.heard_notes())
         growing: g.taps.growing()
         touched: g.touched
         busy: b.deaf()
         learned: b.known[g.me]
         written: on_plate(b)
+        changed: b.changed()
+        dazzled: g.lights.dazzles(g.me)
         tended: g.dive.tended(b)
     }
 }

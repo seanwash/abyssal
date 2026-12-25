@@ -9,6 +9,8 @@ namespace client
     pub relief: f32 = 0.0
     /// How strongly it is sounding a note.
     pub singing: f32 = 0.0
+    /// How strongly it is sounding the note it has changed, on a restless evening.
+    pub stirred: f32 = 0.0
     /// A wash of gold when its song is finished, 1 to 0.
     pub gold: f32 = 0.0
     meter: f32 = 0.0
@@ -17,8 +19,13 @@ namespace client
 /// `beat` is how far the animal is through its swimming, which the glow breathes with.
 fn Health.step(mut h: Health, b: rules.Beast, beat: f32, dt: f32) {
     let pulse: f32 = 0.0
-    if b.song.pulse(b.notes()) is .Some(p) { pulse = p.1.to_f32() }
+    let changed: f32 = 0.0
+    if b.song.pulse(b.heard_notes()) is .Some(p) {
+        pulse = p.1.to_f32()
+        if b.stands_out() == .Some(p.0) { changed = pulse }
+    }
     h.singing += (pulse - h.singing) * (1.0 - std.f32.exp(-28.0 * dt))
+    h.stirred += (changed - h.stirred) * (1.0 - std.f32.exp(-28.0 * dt))
     h.gold *= std.f32.exp(-0.9 * dt)
     let meter = b.meter.to_f32()
     let soothed = meter > h.meter + 0.00001
@@ -34,7 +41,7 @@ pub fn Health.ill(h: Health) -> f32 { std.f32.max(1.0 - (1.0 - h.sick) * 1.29, 0
 
 /// The light its skin gives off beside its sickness. `flare` is how near it is to striking, 0 to 1.
 fn Health.signs(h: Health, flare: f32) -> math.Vec3 {
-    v3(1.0, 0.42, 0.14).scale(flare * 1.1).add(v3(0.75, 0.90, 1.0).scale(h.relief * 0.9 + h.singing * 0.55)).add(v3(1.0, 0.72, 0.30).scale(h.gold * 1.3))
+    v3(1.0, 0.42, 0.14).scale(flare * 1.1).add(v3(0.75, 0.90, 1.0).scale(h.relief * 0.9 + h.singing * (1.0 - h.stirred) * 0.55)).add(v3(1.0, 0.72, 0.30).scale(h.gold * 1.3)).add(v3(0.70, 0.36, 1.0).scale(h.stirred * 2.4))
 }
 
 /// An animal's own sounds, by number.

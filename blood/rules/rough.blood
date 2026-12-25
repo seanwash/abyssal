@@ -3,7 +3,8 @@
 /// song has more notes.
 ///
 /// - Night: a lamp sinks to an ember while its diver holds still, so that what lives glows. Swimming makes it
-///   flare. The browser draws all of that, from the strokes it is told of.
+///   flare, and a flared lamp dazzles animals: none hears a note from that diver until it has sunk. So a diver
+///   dodges and then holds still to sing, and cannot do both at once.
 /// - Restless: every animal changes one note of its song, and another each time it has been sung through. The
 ///   plate leaves that note out, and the animal sings it.
 ///
@@ -57,9 +58,27 @@ fn Dive.offers(d: Dive) -> Vec<Offer> {
     out
 }
 
+/// Seconds after a diver stops swimming that their lamp still dazzles.
+const DAZZLES: f64 = 0.5
+
+/// Whether diver `i`'s lamp is flaring. One in an octopus's arms or with a hand on something is not swimming.
+pub fn Dive.flares(d: Dive, i: u64) -> bool {
+    let s = d.divers[i].stroke
+    d.tonight.night && d.divers[i].swimming() && !d.in_arms(i) && hyp3(s.x, s.y, s.z) > 0.1
+}
+/// How long diver `i`'s lamp goes on dazzling, `dt` after it would have for `left`. The browser works it out for
+/// itself, ahead of the server.
+pub fn Dive.glare(d: Dive, i: u64, left: f64, dt: f64) -> f64 { if d.flares(i) { DAZZLES } else { std.f64.max(0.0, left - dt) } }
+
+/// Whether animals are too dazzled by diver `i`'s lamp to hear them. A note may still be on its way as it sinks.
+fn Dive.dazzling(d: Dive, i: u64) -> bool { d.tonight.night && d.glares[i] > LATE }
+
+/// Whether the evening's prize still lies in the water, or is in a bag.
+pub fn Dive.prize_waits(d: Dive) -> bool { d.tonight.rough() && d.won && d.haul.any({ l => l.from == .Some(d.prize_mark()) && l.lot != Lot.Away }) }
+
 /// Whether the evening may give way to a rough one, once everyone is out of the water: while nothing has come of
 /// it yet, or when every animal is calm.
-pub fn Dive.gives_way(d: Dive) -> bool { !d.begun || d.all_calm() }
+pub fn Dive.gives_way(d: Dive) -> bool { (!d.begun || d.all_calm()) && !d.prize_waits() }
 
 /// Diver `who` asks for an evening with this sky, or takes that back if they had asked for it. Asking for a
 /// calm one calls off the rough one that is on.
@@ -70,7 +89,7 @@ fn Dive.ask_for(mut d: Dive, who: u64, sky: Sky) -> Option<Refusal> {
     }
     if sky.rough() {
         if !d.offers().any({ o => o.sky == sky }) { return .None }
-        if !d.gives_way() { return .Some(.StillSick) }
+        if !d.gives_way() { return .Some(if d.prize_waits() { .PrizeWaits } else { .StillSick }) }
     } else if !d.tonight.rough() { return .None }
     d.asking(who, .Some(sky))
     .None
@@ -132,6 +151,9 @@ fn Dive.turns_to(mut d: Dive, b: Beast) -> u64 {
 
 /// The note that is not as divers know it, which the plate leaves for them to hear.
 pub fn Beast.changed(b: Beast) -> Option<u64> { if b.mind is .Octopus(o) && o.verse == 2 { .None } else { b.turned } }
+
+/// The note that is changed in the song as it is heard now, for the animal to show.
+pub fn Beast.stands_out(b: Beast) -> Option<u64> { if b.was.is_some() && b.song.listening > LISTENS { b.was } else { b.changed() } }
 
 /// Which place in the haul is the prize's: one past the pump's.
 fn Dive.prize_mark(d: Dive) -> u64 { d.pump_mark() + 1 }
