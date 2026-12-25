@@ -603,8 +603,8 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             }
             .Wiped => {
                 let place = g.dive.place.lines[g.dive.line].name.clone()
-                if g.dive.pump.undid[g.me] != rules.Harm.Breathing { g.hud.tell("${undone_by(g.dive.pump, g.me)} You start again at $place.", ALARM, 8.0) }
-                else { g.hud.tell(if lost { "Everyone is out of air. You start again at $place, and your bag’s finds are back on the reef." } else { "Everyone is out of air. You start again at $place." }, ALARM, 4.0) }
+                if g.dive.pump.undid[g.me] != rules.Harm.Breathing { g.hud.tell("${undone_by(g.dive.pump, g.me)} You start again at $place.${stays_wrecked(g.dive)}", ALARM, 8.0) }
+                else { g.hud.tell(if lost { "Everyone is out of air. You start again at $place, and your bag’s finds are back on the reef." } else { "Everyone is out of air. You start again at $place.${stays_wrecked(g.dive)}" }, ALARM, 4.0) }
             }
             .Bagged { by, find } => g.take(find, by, true)
             .Left { .. } => {}
