@@ -1,5 +1,6 @@
 /// Small life, which goes about its day and minds the divers in it. In Cannery Row it is only there once the row
-/// has healed: anchovies along the Anchovy Line, and blue rockfish hanging in the kelp. The rest is the slough's. Topsmelt school in the
+/// has healed: anchovies along the Anchovy Line, and blue rockfish hanging in the kelp. Until then the line has only
+/// the dying ones in drift.blood. The rest is the slough's. Topsmelt school in the
 /// channel and wait at the Tide Gate for the ebb, shiner perch pick over the eelgrass, rock crabs forage on
 /// the boat ramp and the old wall, clams put their siphons up out of the mud, and seals and godwits keep to
 /// the banks. None of it can be touched, and none of it glows or bruises, as only sick animals do.
@@ -74,6 +75,8 @@ pub struct Wildlife {
     edges: Vec<Vec<math.Vec3>> = []
     sleepers: Vec<Sleeper> = []
     swimmers: Vec<Swimmer> = []
+    /// Where the dying fish in view are, along the Anchovy Line.
+    sinking: Vec<math.Vec3> = []
 }
 
 /// A number from 0 to 1 that every browser draws alike, the `n`th for `seed`.
@@ -540,6 +543,7 @@ pub fn Wildlife.step(mut w: Wildlife, d: rules.Dive, reef: rules.Reef, bodies: [
     // One too small to see goes with every frame, so that the first has the shader ready.
     let nobody = Stance { f: Frame { at: cam.at, ..plain() }, how: [0.0, 0.0, 0.0, 0.0], size: 0.0 }
     w.troops[if row { ANCHOVY } else { SMELT }].add(nobody)
+    if row { w.sinking = w.troops[ANCHOVY].strands(d, reef, cam, clock) }
     if row && !d.healed() { return }
     for s in mut w.schools {
         s.step(d, reef, alarm, clock, dt)

@@ -1,0 +1,130 @@
+/// What divers can rely on when the plate marks where to go.
+namespace rules
+
+/// A dive in which nothing hunts, sickens, surges or pumps, with diver 0 alone in the water at line `line`.
+fn at_line(reef: Reef, line: u64, since: f64) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    d.clock = since
+    d.gate.open = 1.0
+    d.all_wrecked()
+    d.pump.breath = .Stops
+    d.pump.gone = RUNS_DOWN
+    for i in 0..d.beasts.len() { d.beasts[i].calm = true }
+    d.join(reef, 0)
+    d.divers[0].body.at = d.place.lines[line].at.at_height(-3.0)
+    d
+}
+
+/// Whether diver 0 comes within `near` of `to` in time, swimming only at what the mark shows, `y` high.
+fn Dive.heads_for(mut d: Dive, reef: Reef, to: Uv, near: f64, y: f64) -> bool {
+    for _i in 0..(140.0 / DT).to_u64() {
+        let way = reef.way(d.map_of(0), to)
+        if way.far < near { return true }
+        d.divers[0].air = AIR_MAX
+        d.tick(reef, [d.steers_for(0, way.first, y), Stroke {}])
+    }
+    false
+}
+
+test "a diver who swims at the mark comes to every clue from every line, whatever the tide" {
+    for (zone, y) in [(Zone.CanneryRow, -3.6f64), (Zone.ElkhornSlough, -7.0)] {
+        let reef = zone.reef()
+        let at_first = Dive.new(reef, Log.new())
+        for i in Item.values() {
+            if i.zone() != zone || !Question.values().any({ q => q.puzzle().needs.contains(i) }) { continue }
+            assert at_first.goal_of(i).is_some()
+            let .Some(g) = at_first.goal_of(i) else { continue }
+            for line in 0..zone.place().lines.len() {
+                for since in [5.0f64, 80.0] {
+                    let d = at_line(reef, line, since)
+                    assert d.heads_for(reef, g.at, if g.near == HIDING { HIDING } else { std.f64.min(g.near, 6.0) }, y)
+                }
+            }
+        }
+    }
+}
+
+/// Both divers at the station in Cannery Row with nothing logged.
+fn fresh_party(reef: Reef) -> Dive {
+    let d = Dive.new(reef, Log.new())
+    d.seat(reef, 0, A)
+    d.seat(reef, 1, B)
+    for i in 0u64..2 { d.divers[i].aboard = true }
+    d
+}
+
+test "either diver picks the question the party follows, both see it, and it is in the save" {
+    let reef = Reef.cannery_row()
+    let d = fresh_party(reef)
+    assert d.shelf(0).follows(d) != .Some(Question.Ammonite)
+    d.choose(reef, 1, .Follow { question: .Ammonite })
+    for s in [d.shelf(0), d.shelf(1)] {
+        assert s.follows(d) == .Some(Question.Ammonite)
+        assert s.goal(d) is .Some((g, _)) && g.item == Item.Ammonite
+    }
+    assert (Log.read(d.log.write()) ?? Log.new()).board.follow == .Some(Question.Ammonite)
+    // Page two is not open yet.
+    d.choose(reef, 0, .Follow { question: .Machine })
+    assert d.shelf(0).follows(d) == .Some(Question.Ammonite)
+}
+
+test "a clue in either bag gives way to the next question with somewhere to look" {
+    let reef = Reef.cannery_row()
+    let d = fresh_party(reef)
+    d.choose(reef, 0, .Follow { question: .Ammonite })
+    for l in mut d.haul { if l.thing.is(.Ammonite) { l.lot = .Bagged { by: 1 } } }
+    assert d.shelf(0).follows(d) is .Some(q) && q != Question.Ammonite
+    assert d.shelf(0).goal(d).is_some()
+}
+
+test "a party goes in at any line it has reached, once nobody is in the water" {
+    let reef = Reef.cannery_row()
+    let d = fresh_party(reef)
+    d.choose(reef, 0, .Line { line: 2 })
+    assert d.line == 0 && d.shelf(0).lines == [0u64]
+    d.reach_line(2)
+    d.divers[1].aboard = false
+    d.choose(reef, 0, .Line { line: 2 })
+    assert d.line == 0
+    // One who dropped out in the water has a place there until their buddy goes on without them.
+    d.leave(1)
+    d.hold(1, GRACE)
+    d.choose(reef, 0, .Line { line: 2 })
+    assert d.line == 0
+    d.choose(reef, 0, .GoOn)
+    d.choose(reef, 0, .Line { line: 2 })
+    assert d.line == 2
+    assert (Log.read(d.log.write()) ?? Log.new()).reached(d.place) == [0u64, 2]
+}
+
+test "a save from before lines were kept has reached those by its finds" {
+    let l = Log.new()
+    l.trips = 5
+    for item in [Item.SiltCore, Item.SignVenmarrick] { l.finds.push(Find { item, by: [A.clone()], trip: 1 }) }
+    assert l.reached(Zone.CanneryRow.place()) == [0u64, 1, 2]
+    assert l.reached(Zone.ElkhornSlough.place()) == [0u64, 2]
+}
+
+test "the line ahead is the next one past the line a diver has come to or left behind" {
+    let d = Dive.new(Reef.cannery_row(), Log.new())
+    for (u, v, next) in [(112.0f64, -20.0f64, Option<u64>.Some(1)), (90.0, -10.0, .Some(1)), (50.0, 0.0, .None), (32.0, 6.0, .Some(2)), (-10.0, 5.0, .Some(2)), (-100.0, -8.0, .None), (-114.0, -12.0, .None)] {
+        assert d.line_ahead(uv(u, v).at_height(-4.0)) == next
+    }
+}
+
+test "no place the board or a mark names tells of the pump until the party has stopped it" {
+    let reef = Zone.ElkhornSlough.reef()
+    for stilled in [false, true] {
+        let d = Dive.new(reef, Log.new())
+        d.log.stilled = stilled
+        d.log.zone = .ElkhornSlough
+        d.log.board.verdicts = [Verdict { question: q, answer: right_answer(q), by: [A.clone()] } for q in Question.values() if q.page() == .One]
+        d.seat(reef, 0, A)
+        let s = d.shelf(0)
+        assert s.unfound(.Water).contains(.NitratePipe)
+        let named = false
+        for q in Question.values() { for name in s.places_for(d, q) { if name.contains("Pump") { named = true } } }
+        assert named == stilled
+        assert s.places_for(d, .Water).contains("Past the Docks") == !stilled
+    }
+}

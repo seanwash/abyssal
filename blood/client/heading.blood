@@ -1,0 +1,108 @@
+/// The marks at the edge of the plate that say which way to swim: to the place the party's question sends
+/// them, and to the nearest line for a diver with something to log. Each points round what stands between,
+/// and says where it leads. `rules/heading.blood` works out the places and the ways.
+namespace client
+
+/// A way marked at the edge of the plate. `end` is whether it is where the way ends, and `clear`
+/// has the points of what is there that an eye can make out through the water.
+pub struct Mark { at: math.Vec3, words: str, ink: Ink, end: bool, clear: Vec<math.Vec3> }
+
+/// How much of a thing the water may hide before an eye loses it.
+const LOST: f32 = 0.62
+
+/// Whether an eye can make out a thing at `p` through the water, as `thick` in the shaders hides it. Night
+/// darkens the water, so less can be made out by night.
+fn Game.makes_out(g: Game, p: math.Vec3) -> bool {
+    let mine = p.sub(to_v3(g.dive.divers[g.me].body.at))
+    let far = mine.length()
+    let other = g.dive.divers[1 - g.me]
+    if other.here && !other.aboard { far = std.f32.min(far, p.sub(to_v3(other.body.at)).length()) }
+    let back = Camera.new(p, 1.0, 1.0).back
+    let near = mine.dot(back)
+    let way = (far * 0.72 + std.f32.max(-near, 0.0) * 0.55) / (1.0 + std.f32.max(near, 0.0) * 0.2)
+    (1.0 - std.f32.exp(-(way / (g.mood.reach * LAMP_REACH * sight(g.dive.divers[g.me]) * 1.45)).pow(1.7))) * g.mood.dark < LOST
+}
+
+/// How far off, as a mark says it. Right over a place or under it, that is how far down or up it lies.
+fn how_far(far: f64, down: f64) -> str {
+    if far < 6.0 && down > far { return "${down.to_u32()} m down" }
+    if far < 6.0 && -down > far { return "${(-down).to_u32()} m up" }
+    "${far.to_u32()} m"
+}
+
+fn bound_for(name: str, way: rules.Way) -> str { if way.through.len() > 0 { "$name, through ${way.through}" } else { name.clone() } }
+
+/// The way to line `line`. Its rope hangs all the way down, so it is marked level with the diver.
+fn Game.marks_line(g: Game, line: u64, way: rules.Way, words: str, ink: Ink) -> Mark {
+    let y = g.dive.divers[g.me].body.at.y
+    let it = g.dive.place.lines[line]
+    let end = way.first.u == it.at.u && way.first.v == it.at.v
+    let at = to_v3(way.first.at_height(std.f64.min(y, -0.6)))
+    let clear: Vec<math.Vec3> = []
+    let deep: f64 = -0.6
+    let floor = g.stage.reef.floor_at(it.at).y
+    while end && deep > floor {
+        let p = to_v3(it.at.at_height(deep))
+        if g.makes_out(p) { clear.push(p) }
+        deep -= 0.5
+    }
+    Mark { at, words: "${bound_for(it.name, way)}$words · ${way.far.to_u32()} m", ink, end, clear }
+}
+
+/// The way back to the line that is the shortest swim.
+fn Game.marks_back(g: Game, words: str) -> Mark {
+    let (line, way) = g.dive.way_back(g.stage.reef, g.dive.divers[g.me].body.at)
+    g.marks_line(line, way, words, GOLD)
+}
+
+/// The way to a line, for a diver with something to log, and by night for everyone, since open water then shows
+/// nothing to steer by.
+fn Game.way_out(g: Game) -> Option<Mark> { if !g.dive.divers[g.me].swimming() || g.dive.bag(g.me).len() == 0 && !g.dive.tonight.night { .None } else { .Some(g.marks_back("")) } }
+
+/// The way to where the party's question sends them. With nowhere left to look here, that is the next line on a
+/// rough evening, whose animals are all along the row, and else the station, if the board or another zone has
+/// something for them.
+fn Game.way_on(g: Game) -> Option<Mark> {
+    if !g.dive.divers[g.me].swimming() { return .None }
+    let rough = g.dive.tonight.rough()
+    // A party that is offered rough evenings knows its way about, though a diver new to it may not.
+    if !rough && (!g.lessons.knows(.Log) || g.lessons.lead(g.dive, g.me).is_some()) { return .None }
+    let at = g.dive.divers[g.me].body.at
+    if g.shelf.goal(g.dive) is .Some((goal, place)) {
+        let way = g.stage.reef.way(rules.to_map(at.x, at.z), goal.at)
+        if way.far < goal.near && (place.y > 0.0 || (place.y - at.y).abs() < goal.near) { return .None }
+        let there = way.first.u == goal.at.u && way.first.v == goal.at.v
+        let deep = if there && place.y <= 0.0 { place.y } else { at.y }
+        let to = to_v3(way.first.at_height(deep))
+        return .Some(Mark { at: to, words: "${bound_for(goal.name, way)} · ${how_far(way.far, at.y - deep)}", ink: PAPER, end: there, clear: if there && g.makes_out(to) { [to] } else { [] } })
+    }
+    if rough {
+        if g.dive.line_ahead(at) is .Some(line) { return .Some(g.marks_line(line, g.stage.reef.way(rules.to_map(at.x, at.z), g.dive.place.lines[line].at), "", PAPER)) }
+    }
+    // The way back is marked already.
+    if g.way_out().is_some() { return .None }
+    if g.shelf.loose().len() > 0 || board_news(g.dive, g.me, g.shelf).0.len() > 0 { return .Some(g.marks_back("")) }
+    let q = g.shelf.follows(g.dive)?
+    for i in g.shelf.unfound(q) { if i.zone() != g.dive.place.zone { return .Some(g.marks_back(", for ${i.zone().place().name}")) } }
+    .None
+}
+
+/// Whether find `l` is what the party's question sends them to, so that it shines for them.
+fn sought(goal: Option<(rules.Goal, rules.P3)>, l: rules.Loot) -> bool {
+    let .Some((it, _)) = goal else { return false }
+    match l.thing { .Find { item } => item == it.item, _ => false }
+}
+
+/// Whether a point in the water is on the plate.
+fn Hud.holds(h: Hud, at: math.Vec3, cam: Camera) -> bool {
+    let (x, y) = h.over(at, cam)
+    x > 0.0 && x < h.w && y > 0.0 && y < h.h
+}
+
+/// Marks a way, unless its end is in plain view. An end on the plate that the water hides is marked where it is,
+/// and a turn on the way always at the edge.
+fn Hud.mark_way(mut h: Hud, way: Option<Mark>, cam: Camera) {
+    let .Some(m) = way else { return }
+    for p in m.clear { if h.holds(p, cam) { return } }
+    h.marks(m.at, m.words, m.ink, cam, !m.end || !h.holds(m.at, cam))
+}

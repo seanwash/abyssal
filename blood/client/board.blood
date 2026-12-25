@@ -183,7 +183,7 @@ fn Pinboard.look(mut b: Pinboard, s: rules.Shelf, right: f32, down: f32) {
 }
 
 /// The board's keys: the swim keys look around it, and F does what there is to do there.
-fn Desk.press_board(mut k: Desk, s: rules.Shelf, code: str) -> Press {
+fn Desk.press_board(mut k: Desk, d: rules.Dive, s: rules.Shelf, code: str) -> Press {
     k.board.off = false
     k.board.linger = 0.0
     if way(code) is .Some((right, down)) {
@@ -193,7 +193,7 @@ fn Desk.press_board(mut k: Desk, s: rules.Shelf, code: str) -> Press {
         else if k.board.carrying() { k.board.look(s, 0.0, right + down) } else { k.board.look(s, right, down) }
         return .Taken
     }
-    if code == USE { return k.board.act(s) }
+    if code == USE { return k.board.act(d, s) }
     if code == STORY && s.case.closed(.Two) { return .Story { tale: .Ending } }
     .Unused
 }
@@ -206,7 +206,7 @@ fn Pinboard.slide(mut b: Pinboard, s: rules.Shelf, off: bool) {
     b.go(b.first_open(s, .Machine) ?? At.Asked { question: .Machine })
 }
 
-fn Pinboard.act(mut b: Pinboard, s: rules.Shelf) -> Press {
+fn Pinboard.act(mut b: Pinboard, d: rules.Dive, s: rules.Shelf) -> Press {
     match b.at {
         .Loose { item } => {
             b.held = .Some(item)
@@ -222,6 +222,7 @@ fn Pinboard.act(mut b: Pinboard, s: rules.Shelf) -> Press {
             b.off = true
         } else if b.first_open(s, question) is .Some(at) { b.go(at) }
         else if b.turns_on(s) is .Some(page) { b.go(first_asked(s, page)) }
+        else if s.can_follow(question) && s.follows(d) != .Some(question) { return .Chose { choice: .Follow { question } } }
         .Answer { question, answer } => return .Chose { choice: .Mark { question, answer } }
         .Turn { page } => b.go(first_asked(s, page))
         .Pinned { .. } | .Halves => {}
@@ -407,7 +408,7 @@ fn Hud.caption_at(mut h: Hud, f: Fig, words: str, x: f32, y: f32, ink: Ink) {
     let _ = h.middle(words, cx, cy, Set { size: SMALL, face: Face.Italic, ink })
 }
 
-/// Where a clue is still to be pinned.
+/// Where a clue is still to be pinned. What it is stays unsaid, since that is for divers to find.
 fn Hud.unknown(mut h: Hud, f: Fig, x: f32, y: f32, r: f32) {
     h.ring(f, x, y, r, 1.0, RULE, true)
     let (cx, cy) = f.out(x, y)
@@ -483,11 +484,11 @@ fn Hud.sickness(mut h: Hud, f: Fig, g: Drawing) {
     let names = ["the bloom", "the anchovies", "the sea lion"]
     for i in 0u64..3 {
         let x = 55.0 + i.to_f32() * 110.0
-        h.caption_at(f, names[i], x, 115.0, SOFT)
         if !g.c.pins.contains(needs[i]) {
             h.unknown(f, x, 56.0, 42.0)
             continue
         }
+        h.caption_at(f, names[i], x, 115.0, SOFT)
         h.disc(f, x, 56.0, 42.0, (if i == 0 { CALM } else { PAPER }).fade(0.07))
         h.ring(f, x, 56.0, 42.0, 1.3, LINE_INK, false)
         h.ring(f, x, 56.0, 39.0, 0.7, FINE, false)
@@ -599,16 +600,23 @@ fn Hud.seal(mut h: Hud, words: str, seat: u64, x: f32, y: f32) -> f32 {
     x + wide
 }
 
+/// The places a question still wants searched, or that they are none of them open yet.
+fn where_to(d: rules.Dive, s: rules.Shelf, q: rules.Question) -> str {
+    let all = s.places_for(d, q)
+    if all.len() == 0 { return if q.puzzle().needs.any({ i => !s.zones.contains(i.zone()) }) { ". None are left in these waters." } else { "." } }
+    let out = ""
+    for i in 0..all.len() { out.push("${if i == 0 { ": " } else { ", " }}${if all[i].starts_with("The ") { "the ${all[i][4..]}" } else if all[i].starts_with("Past ") { "past ${all[i][5..]}" } else { all[i].clone() }}") }
+    out
+}
+
 /// How a question stands, in a line for the list.
 fn standing(d: rules.Dive, me: u64, s: rules.Shelf, q: rules.Question) -> (str, Ink) {
     let c = s.case
     let needs = q.puzzle().needs.len()
     let missing = c.missing(q)
     if c.solved(q) is .Some(it) { return ("Worked out by ${worked_by(it)}", GOLD) }
-    if missing == needs { return ("No clues pinned yet.", SOFT) }
     if missing > 0 {
-        let seeks = s.seeks(q)
-        return ("Needs ${counted(missing, "more clue")}.${if seeks.len() > 0 { " $seeks" } else { "" }}", SOFT)
+        return ("${if missing == needs { "Needs ${counted(missing, "clue")}" } else { "Needs ${counted(missing, "more clue")}" }}${where_to(d, s, q)}", SOFT)
     }
     if waits_for(d, me, c, q, false) { return (waiting(d, me, c, q), SOFT) }
     (if waits_for(d, me, c, q, true) { waiting(d, me, c, q) } else { "Ready to answer" }, GAIN)
@@ -671,6 +679,7 @@ fn Hud.board_list(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
     }
     y += 14.0
     let all = asked_on(s, b.page(s))
+    let follows = s.follows(d)
     let high = std.f32.min((p.foot - y) / all.len().to_f32(), 66.0)
     for q in all {
         let on = b.question == q && !b.reads_clue()
@@ -679,6 +688,8 @@ fn Hud.board_list(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
         if b.at == (.Asked { question: q }) { h.chosen(p.x, y, p.wide, high - 6.0) }
         let mid = y + (high - 6.0) / 2.0
         let (words, ink) = standing(d, me, s, q)
+        // Both divers see which one the marks in the water lead to.
+        if follows == .Some(q) { h.mark("FOLLOWING", p.x + p.wide - 10.0 - h.mark_width("FOLLOWING"), y + 17.0, 1.0) }
         if high < 60.0 {
             // Under a tall pile of clues in a small window, how it stands goes on the same line.
             let end = h.left(q.puzzle().ask, p.x + 14.0, mid + 7.0, Set { size: BODY }) + 14.0
@@ -774,7 +785,10 @@ fn Hud.question(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboard,
         return end + 30.0 * size
     }
     let missing = c.missing(q)
-    if missing > 0 { return h.wrapped(standing(d, me, s, q).0, x, y + 20.0 * size, width, 25.0 * size, body) }
+    if missing > 0 {
+        let end = h.wrapped("${standing(d, me, s, q).0}${if missing < q.puzzle().needs.len() && s.seeks(q).len() > 0 { ". ${s.seeks(q)}" } else { "" }}", x, y + 20.0 * size, width, 25.0 * size, body)
+        return if s.follows(d) == .Some(q) { h.wrapped("In the water, a mark leads the way.", x, end + 32.0 * size, width, 25.0 * size, body) } else { end }
+    }
     if q == rules.Question.Machine && b.to_join(s) { return h.wrapped("The hammer’s plate is torn down one side. Slide it up to the brass plate, where the rest was filed away.", x, y + 20.0 * size, width, 25.0 * size, body) }
     h.answers(d, me, c, b, q, x, y, width, size)
 }
@@ -797,7 +811,7 @@ fn Hud.board_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboar
     if b.off { let _ = h.fitted("It doesn’t help with: ${b.question.puzzle().ask}", x, p.foot - 62.0, width, Set { size: BODY, ink: ALARM }) }
     let _ = h.offer(match b.at {
         .Loose { .. } => "[F] Pick up this clue"
-        .Asked { question } => if b.carrying() { "[F] Pin it here    [Esc] Put it back" } else if b.first_open(s, question).is_some() { "[F] Choose an answer" } else if b.turns_on(s).is_some() { "[F] Turn the page" } else { "" }
+        .Asked { question } => if b.carrying() { "[F] Pin it here    [Esc] Put it back" } else if b.first_open(s, question).is_some() { "[F] Choose an answer" } else if b.turns_on(s).is_some() { "[F] Turn the page" } else if s.can_follow(question) && s.follows(d) != .Some(question) { "[F] Follow this question" } else { "" }
         .Answer { question, answer } => if d.divers[1 - me].here && s.case.marked(question, true) == .Some(answer) { "" } else { "[F] Mark this answer" }
         .Halves => "[A] [D] Slide the plate"
         .Turn { .. } => "[F] Turn the page"

@@ -155,7 +155,7 @@ pub fn Keys.press(mut k: Keys, code: str, down: bool) -> bool {
 /// Whether the game does something each time this key goes down, whatever it does while held.
 fn pressed_once(code: str) -> bool {
     for p in Page.values() { if p.tab().code == code { return true } }
-    for c in [USE, STORY, EVENINGS, GO_ON, "KeyR", "KeyM", "KeyI"] { if code == c { return true } }
+    for c in [USE, STORY, LINES, EVENINGS, GO_ON, "KeyR", "KeyM", "KeyI"] { if code == c { return true } }
     false
 }
 

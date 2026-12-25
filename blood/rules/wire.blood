@@ -48,6 +48,8 @@ pub fn Choice.write(c: Choice) -> Vec<u8> {
         .Kit { kit } => [3, kit.tag(), 0]
         .Travel { zone } => [4, zone.tag(), 0]
         .Tonight { sky } => [5, sky.bits().to_u64(), 0]
+        .Follow { question } => [7, question.tag(), 0]
+        .Line { line } => [8, line, 0]
         .Rerig { .. } => [6, 0, 0]
         .SawEnding => [12, 0, 0]
         .GoOn => [9, 0, 0]
@@ -72,6 +74,8 @@ pub fn Choice.read(b: [u8]) -> Option<Choice> {
         12 => .Some(.SawEnding)
         3 => .Some(.Kit { kit: Kit.at(b[2].to_u64())? })
         4 => .Some(.Travel { zone: Zone.at(b[2].to_u64())? })
+        7 => .Some(.Follow { question: Question.at(b[2].to_u64())? })
+        8 => .Some(.Line { line: b[2].to_u64() })
         _ => .None
     }
 }
@@ -147,6 +151,8 @@ fn Pen.event(mut p: Pen, e: Event) {
         .MiteWrecked { mite, by } => [70, by, mite, 0]
         .Won { find } => [71, 0, find, 0]
         .CalledOff => [72, 0, 0, 0]
+        .Followed { who, question } => [73, who, question.tag(), 0]
+        .Chosen { who, line } => [74, who, line, 0]
         .GaveUp { who, finds } => [75, who, finds, 0]
         .WentOn { who, finds } => [76, who, finds, 0]
     }
@@ -191,6 +197,8 @@ fn Pen.shelf(mut p: Pen, s: Shelf) {
     }
     s.case.write(mut p)
     s.gear.write(mut p)
+    p.byte(s.lines.len().to_u8())
+    for i in s.lines { p.byte(i.to_u8()) }
     p.byte(s.zones.len().to_u8())
     for z in s.zones { p.byte(z.tag().to_u8()) }
     for z in s.heading { p.byte(match z { .Some(it) => it.tag().to_u8(), .None => NO_ONE }) }
@@ -201,7 +209,7 @@ fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     let flags = r.u8()?
     let s = Shelf {
         trips, yours: flags & 1 != 0, kept: if flags & 2 != 0 { .Saved } else if flags & 4 != 0 { .Failed } else { .Nowhere }, fresh: [], entries: []
-        case: Case { pins: [], settled: [], marks: [] }, gear: Rack { hung: [], fresh: 0 }, zones: [], heading: [.None, .None]
+        case: Case { pins: [], settled: [], marks: [], follow: .None }, gear: Rack { hung: [], fresh: 0 }, lines: [], zones: [], heading: [.None, .None]
         outlook: Outlook { offers: [], asks: [.None, .None] }, ending: flags & 8 != 0
     }
     for _i in 0..r.u8()? { s.fresh.push(Item.at(r.u8()?.to_u64())?) }
@@ -214,6 +222,7 @@ fn read_shelf(mut r: std.bytes.Reader) -> Option<Shelf> {
     }
     s.case = read_case(mut r)?
     s.gear = read_rack(mut r)?
+    for _i in 0..r.u8()? { s.lines.push(r.u8()?.to_u64()) }
     for _i in 0..r.u8()? { s.zones.push(Zone.at(r.u8()?.to_u64())?) }
     for i in 0u64..2 { s.heading[i] = Zone.at(r.u8()?.to_u64()) }
     s.outlook = read_outlook(mut r)?
@@ -403,6 +412,8 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 70 { Event.MiteWrecked { mite: beast, by: who } }
             else if kind == 71 { Event.Won { find: beast } }
             else if kind == 72 { Event.CalledOff }
+            else if kind == 73 { Event.Followed { who, question: Question.at(beast)? } }
+            else if kind == 74 { Event.Chosen { who, line: beast } }
             else if kind == 75 { Event.GaveUp { who, finds: beast } }
             else if kind == 76 { Event.WentOn { who, finds: beast } }
             else { Event.Again })

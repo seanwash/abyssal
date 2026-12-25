@@ -43,6 +43,7 @@ fn Dive.pass_lines(mut d: Dive) {
         let line = d.nearest_line(at)
         if line != d.line && d.line_away(line, at) < PASSED {
             d.line = line
+            d.reach_line(line)
             d.events.push(Event.Passed { line })
         }
     }
@@ -51,6 +52,7 @@ fn Dive.pass_lines(mut d: Dive) {
 /// Diver `i` climbs out and logs what they bagged.
 fn Dive.climb(mut d: Dive, i: u64) {
     d.line = d.nearest_line(d.divers[i].body.at)
+    d.reach_line(d.line)
     let finds = d.bring_up(i)
     d.divers[i].aboard = true
     if d.line == d.place.lines.len() - 1 { d.divers[i].kept = false }
@@ -109,6 +111,10 @@ fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
     /// Pin a clue to a question on the case board, or mark the answer you believe.
     Pin { item: Item, question: Question },
     Mark { question: Question, answer: u64 },
+    /// Follow a question to the places it still wants searched.
+    Follow { question: Question },
+    /// Go in at this line next.
+    Line { line: u64 },
     /// Put on a piece of gear, by its id, or take it off if it is on.
     Wear { piece: u16 },
     /// Give a piece away for good.
@@ -136,6 +142,8 @@ pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
         .Kit { kit } => d.take_kit(who, kit)
         .Pin { item, question } => d.pin(who, item, question)
         .Mark { question, answer } => d.mark(who, question, answer)
+        .Follow { question } => d.follow(who, question)
+        .Line { line } => d.go_in_at(who, line)
         .Wear { piece } => d.wear(who, piece)
         .GiveAway { piece } => d.give_away(piece)
         .Travel { zone } => d.head_for(who, zone)

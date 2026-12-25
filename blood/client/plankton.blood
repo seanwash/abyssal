@@ -8,7 +8,7 @@ const BOX: math.Vec3 = math.Vec3 { x: 26.0, y: 12.0, z: 26.0 }
 @derive(Copy) struct Speck { at: math.Vec3, vel: math.Vec3, size: f32, glow: f32 }
 
 /// `next` is the speck a diver stirs alight next, and `owed` how much of one the last step left over.
-pub struct Plankton { specks: Vec<Speck>, mesh: u32, data: Vec<f32>, next: u64, owed: f32 }
+pub struct Plankton { specks: Vec<Speck>, mesh: u32, data: Vec<f32>, next: u64, owed: f32, threads: f32 = 0.0 }
 
 /// Specks a second that a hand or a fin stirs alight by night.
 const SPARKS: f32 = 14.0
@@ -44,6 +44,19 @@ pub fn Plankton.trail(mut p: Plankton, from: [math.Vec3], vel: math.Vec3, dt: f3
             let off = v3(std.f32.sin(turn), std.f32.sin(turn * 1.7), std.f32.cos(turn))
             p.specks[p.next] = Speck { at: at.add(off.scale(0.12)), vel: vel.scale(0.18).add(off.scale(0.22)), size: 0.010 + 0.008 * std.f32.sin(turn * 3.1).abs(), glow: 1.0 }
         }
+    }
+}
+
+/// Has what sinks at each of `from` leave a thread of sparks hanging over it, a few a second.
+pub fn Plankton.thread(mut p: Plankton, from: [math.Vec3], dt: f32) {
+    p.threads += dt * 3.0
+    if p.threads < 1.0 { return }
+    p.threads -= 1.0
+    for at in from {
+        p.next = (p.next + 2654435) % SPECKS
+        let turn = p.next.to_f32() * 2.399
+        let off = v3(std.f32.sin(turn), 0.0, std.f32.cos(turn))
+        p.specks[p.next] = Speck { at: at.add(off.scale(0.08)), vel: v3(0.0, 0.05, 0.0), size: 0.009 + 0.006 * std.f32.sin(turn * 3.1).abs(), glow: 0.9 }
     }
 }
 

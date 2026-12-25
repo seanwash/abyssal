@@ -50,6 +50,8 @@ A second zone's animals load their voices when the party first goes there. `chec
 
 `rules/items.blood`: a line in `Item` at the end, its facts, and its zone in `Item.zone`, which ends in a catch-all, so the compiler does not ask. Its look goes in `client/finds.blood`. It lies on the reef by the zone's `spots`, or an animal leaves it by `Beast.leaves`.
 
+A find that is a clue needs a place to look for it. One in the zone's `spots` has that already. For one that an animal or a machine gives up, add where to `Item.sought_at` in `rules/heading.blood`, and to `Dive.goal_of` how near its mark goes out if 3 m is too close. The board and the marks may name the place, and never what waits there. If the place’s own name would tell, `Dive.goal_of` gives a direction until the party has been there. A zone with banks or walls lists its deep ways in `Zone.deeps`, so that marks lead round them, and `rules/heading_tests.blood` swims every way.
+
 ## A machine
 
 There are three: the survey drone, in `rules/drone.blood` and `client/drone.blood`, the hammer, in `rules/hammer.blood` and `client/hammer.blood`, and the ebb pump, in `rules/pump.blood` and `client/pump.blood`.

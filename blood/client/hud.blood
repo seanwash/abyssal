@@ -601,14 +601,6 @@ fn Hud.label(mut h: Hud, l: rules.Loot, cam: Camera, aimed: bool, mut placed: Ve
     let _ = h.middle(tag.title, x, y, Set { size: 17.0, face: Face.Italic, ink: tag.ink })
 }
 
-/// Points the way to the nearest line from the edge of the plate, for a diver with something to log.
-fn Hud.way_out(mut h: Hud, d: rules.Dive, me: u64, cam: Camera) {
-    if d.bag(me).len() == 0 { return }
-    let at = d.divers[me].body.at
-    let line = d.nearest_line(at)
-    let _ = h.points_to(to_v3(d.place.lines[line].at.at_height(-0.6)), "${d.place.lines[line].name} · ${d.line_away(line, at).to_u32()} m", GOLD, cam)
-}
-
 /// Points the way to a buddy out of sight past the edge of the plate, in the colour of their suit, or in red once they are out of air.
 /// Returns whether they are out of air there.
 fn Hud.astray(mut h: Hud, d: rules.Dive, r: Reading) -> bool {
@@ -619,14 +611,28 @@ fn Hud.astray(mut h: Hud, d: rules.Dive, r: Reading) -> bool {
     h.points_to(r.divers[1 - r.me], "Your buddy · ${other.body.at.dist(d.divers[r.me].body.at).to_u32()} m", if other.down { ALARM } else { suit_ink(1 - r.me) }, r.camera) && other.down
 }
 
+/// How far out from the middle of the plate `dx`, `dy` is, with 1 where marks stand. Below, they stop short of the caption.
+fn Hud.beyond(h: Hud, dx: f32, dy: f32) -> f32 { std.f32.max(dx.abs() / (h.w / 2.0 - 90.0), dy.abs() / (h.h / 2.0 - (if dy > 0.0 { 172.0f32 } else { 130.0 }))) }
+
 /// Marks the way to `to` with `words` at the edge of the plate. Returns whether it is off the plate, and so was marked.
 fn Hud.points_to(mut h: Hud, to: math.Vec3, words: str, ink: Ink, cam: Camera) -> bool {
     let (x, y) = h.over(to, cam)
     let dx = x - h.w / 2.0
     let dy = y - h.h / 2.0
-    // Below, it stops short of the caption.
-    let over = std.f32.max(dx.abs() / (h.w / 2.0 - 90.0), dy.abs() / (h.h / 2.0 - (if dy > 0.0 { 172.0f32 } else { 130.0 })))
+    let over = h.beyond(dx, dy)
     if over <= 1.0 { return false }
+    h.marks(to, words, ink, cam, true)
+    true
+}
+
+/// Marks the way to `to` with `words`: at the edge of the plate if it is to go there, and else over the place.
+fn Hud.marks(mut h: Hud, to: math.Vec3, words: str, ink: Ink, cam: Camera, edge: bool) {
+    let (x, y) = h.over(to, cam)
+    let dx = x - h.w / 2.0
+    let dy = y - h.h / 2.0
+    let over = h.beyond(dx, dy)
+    if !edge { over = std.f32.max(over, 1.0) }
+    if over < 0.01 { return }
     let px = h.w / 2.0 + dx / over
     let py = h.h / 2.0 + dy / over
     let half = h.run(words, 0.0, 0.0, Set { size: 16.0 }, false) / 2.0
@@ -641,7 +647,6 @@ fn Hud.points_to(mut h: Hud, to: math.Vec3, words: str, ink: Ink, cam: Camera) -
     h.shape(px - 60.0, py - 26.0, 120.0, 62.0, Shape.Shade, Ink { a: 0.8, ..NIGHT })
     h.shape(px - 8.0, py - 8.0, 16.0, 16.0, Shape.Diamond, ink)
     let _ = h.middle(words, mid, py + 26.0, Set { size: 16.0, face: Face.Italic })
-    true
 }
 
 /// How tall a song's notes are drawn, how far apart, and in what colours.
@@ -675,6 +680,9 @@ pub struct Reading {
     pub beasts: Vec<math.Vec3>
     pub drone: math.Vec3
     pub near: Option<Near>
+    /// The way to a line and the way on, where there is one to mark.
+    pub out: Option<Mark>
+    pub on: Option<Mark>
     pub lessons: Lessons
     /// The song of the animal your key would play to.
     pub song: Option<Singing>
@@ -770,7 +778,9 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     // The other ways wait until the buddy breathes again, or two could be written over each other.
     if !h.astray(d, r) {
         h.lead(d, r, mut placed)
-        h.way_out(d, r.me, r.camera)
+        h.mark_way(r.out, r.camera)
+        // An animal that needs them comes before the way on.
+        if !(r.near is .Some(n) && !d.beasts[n.beast].calm) && !r.hush && !d.spoils(r.me) { h.mark_way(r.on, r.camera) }
     }
     h.wanted(d, r)
 

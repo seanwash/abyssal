@@ -341,9 +341,9 @@ struct Verdict { question: Question, answer: u64, by: Vec<str> }
 @derive(Copy) struct Mark { who: u64, question: Question, answer: u64 }
 
 /// The board as a party's log keeps it.
-pub struct Board { pins: Vec<Item>, verdicts: Vec<Verdict>, marks: Vec<Mark> }
+pub struct Board { pins: Vec<Item>, verdicts: Vec<Verdict>, marks: Vec<Mark>, follow: Option<Question> }
 
-fn Board.new() -> Board { Board { pins: [], verdicts: [], marks: [] } }
+fn Board.new() -> Board { Board { pins: [], verdicts: [], marks: [], follow: .None } }
 
 /// The pins and settled answers as lines of the log's file.
 fn Board.write(b: Board, mut out: str) {
@@ -353,12 +353,17 @@ fn Board.write(b: Board, mut out: str) {
         for who in v.by { out.push(" $who") }
         out.push("\n")
     }
+    if b.follow is .Some(q) { out.push("follow ${q.name()}\n") }
 }
 
 /// Takes in one of those lines. Returns whether it was one this game knows.
 fn Board.read_line(mut b: Board, words: [str]) -> bool {
     if words[0] == "pin" && words.len() == 2 && Item.from_name(words[1]) is .Some(item) {
         b.pins.push(item)
+        return true
+    }
+    if words[0] == "follow" && words.len() == 2 && Question.from_name(words[1]) is .Some(q) {
+        b.follow = .Some(q)
         return true
     }
     if words[0] != "settled" || words.len() < 4 { return false }
@@ -374,7 +379,7 @@ fn Board.read_line(mut b: Board, words: [str]) -> bool {
 
 /// Whether the party has worked out page `p`.
 fn Board.worked_out(b: Board, p: CasePage) -> bool {
-    Case { pins: [], settled: [Settled { question: v.question, answer: v.answer, yours: false, theirs: false } for v in b.verdicts], marks: [] }.closed(p)
+    Case { pins: [], settled: [Settled { question: v.question, answer: v.answer, yours: false, theirs: false } for v in b.verdicts], marks: [], follow: .None }.closed(p)
 }
 
 /// A settled answer, and whether you or your buddy had a hand in it.
@@ -383,12 +388,12 @@ fn Board.worked_out(b: Board, p: CasePage) -> bool {
 /// An answer you or your buddy has marked.
 @derive(Copy) pub struct Marked { pub question: Question, pub answer: u64, pub yours: bool }
 
-/// The board as one diver sees it.
-pub struct Case { pub pins: Vec<Item>, pub settled: Vec<Settled>, pub marks: Vec<Marked> }
+/// The board as one diver sees it. `follow` is the question the party chose to follow, if they have.
+pub struct Case { pub pins: Vec<Item>, pub settled: Vec<Settled>, pub marks: Vec<Marked>, pub follow: Option<Question> }
 
 fn Dive.case(d: Dive, seat: u64) -> Case {
     let b = d.log.board
-    let c = Case { pins: b.pins.clone(), settled: [], marks: [Marked { question: m.question, answer: m.answer, yours: m.who == seat } for m in b.marks] }
+    let c = Case { pins: b.pins.clone(), settled: [], marks: [Marked { question: m.question, answer: m.answer, yours: m.who == seat } for m in b.marks], follow: b.follow }
     for v in b.verdicts {
         let s = Settled { question: v.question, answer: v.answer, yours: false, theirs: false }
         for who in v.by { if who == d.who[seat] { s.yours = true } else { s.theirs = true } }
@@ -486,10 +491,9 @@ pub fn Shelf.seeks(s: Shelf, q: Question) -> str {
     for item in q.puzzle().needs {
         if s.case.pins.contains(item) || s.entries.any({ e => e.item == item }) { continue }
         match item {
-            .NitrateFarm => return "The farm channel is untested."
-            .NitrateDocks => return "The water at the docks is untested."
+            // The places they still need say enough.
+            .NitrateFarm | .NitrateDocks => return ""
             .SaltAnchovyNear | .SaltAnchovyFar => return "The Anchovy Line was never tested for salt."
-            .NitratePipe => return "The water under the jetty is untested."
             .SignScarrowby | .SignThole | .SignVenmarrick => return "No piece shows the whole mark."
             _ => {}
         }
@@ -572,10 +576,11 @@ fn Case.write(c: Case, mut p: Pen) {
         p.byte(m.answer.to_u8())
         p.byte(if m.yours { 1 } else { 0 })
     }
+    p.byte(match c.follow { .Some(q) => q.tag().to_u8(), .None => NO_ONE })
 }
 
 fn read_case(mut r: std.bytes.Reader) -> Option<Case> {
-    let c = Case { pins: [], settled: [], marks: [] }
+    let c = Case { pins: [], settled: [], marks: [], follow: .None }
     for _i in 0..r.u8()? { c.pins.push(Item.at(r.u8()?.to_u64())?) }
     for _i in 0..r.u8()? {
         let question = Question.at(r.u8()?.to_u64())?
@@ -584,5 +589,6 @@ fn read_case(mut r: std.bytes.Reader) -> Option<Case> {
         c.settled.push(Settled { question, answer, yours: whose & 1 != 0, theirs: whose & 2 != 0 })
     }
     for _i in 0..r.u8()? { c.marks.push(Marked { question: Question.at(r.u8()?.to_u64())?, answer: r.u8()?.to_u64(), yours: r.u8()? == 1 }) }
+    c.follow = Question.at(r.u8()?.to_u64())
     .Some(c)
 }

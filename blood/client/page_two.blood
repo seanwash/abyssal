@@ -12,11 +12,11 @@ fn Hud.hammering(mut h: Hud, f: Fig, g: Drawing) {
     let sample = rank_ink(.Sample)
     for i in 0u64..4 {
         let x = HAMMERING_AT[i]
-        h.caption_at(f, names[i], x, 115.0, SOFT)
         if !g.c.pins.contains(needs[i]) {
             h.unknown(f, x, 54.0, 34.0)
             continue
         }
+        h.caption_at(f, names[i], x, 115.0, SOFT)
         if i == 0 {
             // A slow, even beat, each blow dying away before the next.
             h.engrave(f.within(x, 54.0, 1.0, 0.0), "M -36 0 L -31 0 L -29 -26 L -26 20 L -23 -10 L -20 5 L -17 0 L -7 0 L -5 -26 L -2 20 L 1 -10 L 4 5 L 7 0 L 17 0 L 19 -26 L 22 20 L 25 -10 L 28 5 L 31 0 L 36 0", 1.4, sample, 1.0)
@@ -69,11 +69,11 @@ fn Hud.sick_fish(mut h: Hud, f: Fig, g: Drawing) {
             .HeartbeatRecording => ("her heart", "M -25 0 L -21 0 L -19 -13 L -16 9 L -14 0 L -12 -14 L -9 8 L -7 0 L -3 0 L -1 -9 L 2 6 L 4 0 L 13 0 L 15 -9 L 18 6 L 20 0 L 25 0")
             _ => ("", "")
         }
-        h.caption_at(f, name, x, 115.0, SOFT)
         if !g.c.pins.contains(needs[i]) {
             h.unknown(f, x, 58.0, r)
             continue
         }
+        h.caption_at(f, name, x, 115.0, SOFT)
         h.disc(f, x, 58.0, r, PAPER.fade(0.07))
         h.ring(f, x, 58.0, r, 1.3, LINE_INK, false)
         let at = f.within(x, 58.0, r / 30.0, 0.0)
@@ -109,11 +109,11 @@ fn Hud.water(mut h: Hud, f: Fig, g: Drawing) {
     h.caption_at(f, "Anchovy Line", (sample_at(3) + sample_at(4)) * 0.5, 22.0, SOFT)
     for i in 0u64..6 {
         let x = sample_at(i)
-        h.caption_at(f, names[i], x, 115.0, SOFT)
         if !g.c.pins.contains(needs[i]) {
             h.unknown(f, x, 58.0, 10.0)
             continue
         }
+        h.caption_at(f, names[i], x, 115.0, SOFT)
         // Kirby Park's was not tested for salt.
         let nitrate = if i == 0 { rules.KIRBY } else { readings[i - 1].nitrate }
         // Ten times the nitrate stands as much higher each time, or the farm's would leave the page.

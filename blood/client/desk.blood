@@ -26,6 +26,9 @@ pub const USE: str = "KeyF"
 /// The key that tells the opening again from the shelf, and the end of page two from the board.
 pub const STORY: str = "KeyT"
 
+/// The key that goes in at another line, from the shelf.
+const LINES: str = "KeyL"
+
 /// What became of a key pressed at the station.
 @derive(Copy) pub enum Press { Unused, Taken, Story { tale: Tale }, Chose { choice: rules.Choice } }
 
@@ -96,7 +99,7 @@ pub fn Desk.press(mut k: Desk, d: rules.Dive, me: u64, s: rules.Shelf, code: str
         .Shelf => k.press_shelf(d, s, code)
         .Kit => k.press_kit(d, me, code)
         .Locker => k.gear.press(s, code)
-        .Board => k.press_board(s, code)
+        .Board => k.press_board(d, s, code)
     }
 }
 
@@ -140,12 +143,21 @@ fn zone_words(d: rules.Dive, me: u64, s: rules.Shelf) -> str {
     "To ${mine.place().name} once $waits · [F] ${if next == d.place.zone { "Stay here" } else { "Go to $to" }}"
 }
 
-/// The shelf's keys: the swim keys look along it, R begins a new evening, N shows the evenings on offer, and F
-/// asks for another zone.
+/// The next line after this one that the party has reached, coming round to the first. There is none while
+/// anyone is in the water, since that is where they would start again.
+fn next_line(d: rules.Dive, s: rules.Shelf) -> Option<u64> {
+    if [0u64, 1].any({ n => d.stays(n) && !d.divers[n].aboard }) { return .None }
+    for i in s.lines { if i > d.line { return .Some(i) } }
+    if s.lines.len() > 0 && s.lines[0] != d.line { .Some(s.lines[0]) } else { .None }
+}
+
+/// The shelf's keys: the swim keys look along it, R begins a new evening, N shows the evenings on offer, L picks
+/// the line to go in at, and F asks for another zone.
 fn Desk.press_shelf(mut k: Desk, d: rules.Dive, s: rules.Shelf, code: str) -> Press {
     if k.evening.is_some() || code == EVENINGS { return k.press_evenings(d, s, code) }
     if code == "KeyR" { return .Chose { choice: .Evening } }
     if code == STORY { return .Story { tale: .Opening } }
+    if code == LINES { if next_line(d, s) is .Some(line) { return .Chose { choice: .Line { line } } } }
     if code == USE { if next_zone(d, s) is .Some(zone) { return .Chose { choice: .Travel { zone } } } }
     let .Some((right, down)) = way(code) else { return .Unused }
     let .Some(from) = k.picked(s) else { return .Taken }
@@ -375,6 +387,7 @@ fn Hud.shelf_card(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, k: Desk, x
     }
     let zones = zone_words(d, me, s)
     if zones.len() > 0 { y = h.fitted_line(zones, x, y, width, Set { size: 20.0 * size, ink: if s.heading[1].is_some() && s.heading[0].is_none() { GOLD } else { PAPER } }) + line + 1.0 }
+    if next_line(d, s) is .Some(to) { y = h.fitted_line("[L] Go in at ${d.place.lines[to].name}, not ${d.place.lines[d.line].name}", x, y, width, Set { size: 20.0 * size }) + line + 1.0 }
     let .Some(e) = k.picked(s) else { return y }
     h.fill(x, y - 14.0, width, h.hair(), RULE)
     let facts = e.item.facts()

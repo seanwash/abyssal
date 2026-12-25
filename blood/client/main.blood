@@ -690,6 +690,11 @@ fn Game.hear(mut g: Game) needs { Speaker } {
                 Speaker.play(g.voices.climbed, 0.3, 1.0, 0.0)
                 g.hud.tell(if finds == 0 { "You go on without your buddy. They can join you later." } else { "You go on without your buddy, and what they carried is logged. They can join you later." }, PAPER, 6.0)
             }
+            .Followed { who, question } => if who != g.me { g.hud.tell("Your buddy would like to know: ${question.puzzle().ask}", PAPER, 5.0) }
+            .Chosen { who, line } => {
+                let name = g.dive.place.lines[line].name.clone()
+                g.hud.tell(if who == g.me { "The next dive goes in at $name." } else { "Your buddy chose $name for the next dive." }, PAPER, 4.0)
+            }
             .CalledOff => g.hud.tell("A calm evening again. The animals are as you left them.", PAPER, 5.0)
             .Again => {
                 g.was = g.dive.bodies()
@@ -893,6 +898,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         if k.flies() { movers.push(Mover.ball(to_v3(body.at), to_v3(body.vel), 0.4)) }
     }
     g.wakes.step(g.dive, g.me, bodies, g.flats.shark(g.stage.reef), camera, clock, dt)
+    let goal = g.shelf.goal(g.dive)
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
     let named: Vec<u64> = []
     g.shafts.begin(at)
@@ -901,7 +907,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     for i in 0..g.dive.haul.len() {
         let l = g.dive.haul[i]
         if l.lot != rules.Lot.Lying || !camera.sees(to_v3(l.at), 0.6) { continue }
-        g.flesh.find(l, i, aimed == .Some(i), clock.to_f32())
+        g.flesh.find(l, i, aimed == .Some(i), sought(goal, l), clock.to_f32())
         if hush { continue }
         if l.thing is .Gear { piece } { g.shafts.add(to_v3(l.at), piece.tier()) }
         let lit: f64 = if g.keys.names { 9.0 } else { 4.5 }
@@ -948,6 +954,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.stage.scenery.meadow.step(movers, g.dive, clock, dt)
     g.stage.forest.step(me.at, movers, g.dive, clock, dt)
     g.stage.forest.lay_out(me.at, camera, movers)
+    g.plankton.thread(g.stage.scenery.wild.sinking, dt)
     g.plankton.ring(g.gadgets)
     g.plankton.jolt(g.machine)
     g.plankton.step(at, movers, g.dive, clock, dt)
@@ -1006,6 +1013,8 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     g.hud.draw(g.dive, Reading {
         song
         near: spoken
+        out: g.way_out()
+        on: g.way_on()
         lessons: g.lessons
         me: g.me
         place: g.dive.place.areas[area].name.clone()

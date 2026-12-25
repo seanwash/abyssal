@@ -138,6 +138,9 @@ pub fn Diver.at_surface(d: Diver) -> bool { d.body.at.y > SURFACE_Y - 1.6 }
     /// The prize of a rough evening came loose, and the party called a rough evening off.
     Won { find: u64 },
     CalledOff,
+    /// Diver `who` chose the question the party follows, or the line everyone goes in at.
+    Followed { who: u64, question: Question },
+    Chosen { who: u64, line: u64 },
     /// Diver `by`'s harpoon cut at a rope, a rope parted, and a net sank with no mouth drawing on it.
     Sliced { rope: u64, by: u64 },
     RopeCut { rope: u64, by: u64 },
