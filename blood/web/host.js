@@ -455,7 +455,8 @@ const start = async () => {
     if (down && (e.metaKey || e.ctrlKey)) {
       return;
     }
-    if (ears.state === "suspended") {
+    // Safari calls sound that waits for a key "interrupted", where Chrome says "suspended".
+    if (ears.state !== "running") {
       ears.resume();
     }
     if (
