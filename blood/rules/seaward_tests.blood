@@ -28,6 +28,14 @@ test "a blow shakes open the plating of a drone low beside the hammer, even one 
     }
 }
 
+test "a drone already hanging open gets to shut before a blow can open it again" {
+    let reef = Zone.ElkhornSlough.reef()
+    let d = under_bridge(reef, 7.5, 3.0, 2.0, 2.6)
+    d.drone.doing = .Cool { left: 1.0 }
+    for _i in 0..90 { d.fight(reef, DT) }
+    assert !d.drone.gapes()
+}
+
 test "a shock let go beside the hammer loosens the bolts near it, and one farther off does not" {
     let reef = Zone.ElkhornSlough.reef()
     for (away, loosens) in [(1.2f64, true), (6.0, false)] {
