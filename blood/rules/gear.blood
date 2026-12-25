@@ -38,6 +38,8 @@ fn Stat.facts(s: Stat) -> StatFacts {
     }
 }
 
+fn Stat.most_words(s: Stat) -> str { "${s.facts().most}${if s == Stat.Bag { "" } else { "%" }} is the most" }
+
 /// What a line or a power does nothing without.
 @derive(Copy, Eq) pub enum Needs { Nothing, Harpoon, Sonar, Either, Buddy }
 
@@ -73,6 +75,34 @@ pub fn Perk.words(p: Perk) -> str {
     "${if p.amount > 0 { "+" } else { "" }}$n $words${if n > 1 { "s" } else { "" }}"
 }
 
+/// When a knack does its work.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum When { Still, Deep, Hunted, Low, Laden, Near }
+
+/// The line that sets a rare piece apart: more of a stat, but only at certain moments. So it is worth what a diver
+/// makes of it, and asks them to dive for it.
+@derive(Copy, Eq) pub struct Knack { pub when: When, pub perk: Perk }
+
+/// How far down is deep, in metres, the share of a tank that is low, and how many finds make a bag full enough.
+const DEEP: f64 = 10.0
+const LOW_AIR: f64 = 33.0
+const LADEN_WITH: u64 = 3
+
+struct WhenFacts { words: str, stats: Vec<Stat> }
+
+/// A moment in words, and the stats that are worth having more of in it.
+fn When.facts(w: When) -> WhenFacts {
+    match w {
+        .Still => WhenFacts { words: "while you hold still", stats: [.Air, .Guard, .Calm, .Reload] }
+        .Deep => WhenFacts { words: "below 10 m", stats: [.Air, .Swim, .Guard, .Calm] }
+        .Hunted => WhenFacts { words: "while something is after you", stats: [.Swim, .Guard, .Calm, .Reload] }
+        .Low => WhenFacts { words: "while your air is under a third", stats: [.Air, .Swim, .Guard] }
+        .Laden => WhenFacts { words: "with three finds in your bag", stats: [.Air, .Swim, .Guard] }
+        .Near => WhenFacts { words: "near your buddy", stats: [.Swim, .Guard, .Calm, .Medic] }
+    }
+}
+pub fn Knack.words(k: Knack) -> str { "${k.perk.words()} ${k.when.facts().words}" }
+fn Knack.needs(k: Knack) -> Needs { if k.when == When.Near { .Buddy } else { k.perk.stat.needs() } }
+
 struct SlotFacts { makes: [str; 3], main: Stat, extra: Vec<Stat> }
 
 /// Each slot's makes, its main stat, and the extra lines it can roll.
@@ -100,6 +130,9 @@ pub struct PowerFacts {
     lost: str
     toll: Option<Toll> = Option<Toll>.None
 }
+
+/// What it would do for whoever takes it up, to stand on its own.
+pub fn PowerFacts.gain_words(f: PowerFacts) -> str { "${f.gain[..1].upper()}${f.gain[1..]}" }
 
 pub fn Power.facts(p: Power) -> PowerFacts {
     match p {
@@ -219,6 +252,10 @@ const NO_PERK: Perk = Perk { stat: Stat.Air, amount: 0 }
     pub title: Title = Title.Tuned
     perks: [Perk; 4] = [NO_PERK; 4]
     count: u64 = 0
+    /// Every rare piece found has one, and a named one can be given one.
+    pub knack: Option<Knack> = Option<Knack>.None
+    /// A second power, off another named piece, on a named one.
+    pub second: Option<Power> = Option<Power>.None
     /// Whether a line of another piece, unlike any it had, has been moved onto it.
     moved: bool = false
 }
@@ -229,6 +266,13 @@ pub fn Piece.fine(p: Piece) -> bool { p.tier() is .Rare | .Named }
 pub fn Piece.lines(p: Piece) -> Vec<Perk> {
     let out: Vec<Perk> = []
     for i in 0..p.count { out.push(p.perks[i]) }
+    out
+}
+/// Its own power, and any second one.
+pub fn Piece.powers(p: Piece) -> Vec<Power> {
+    let out: Vec<Power> = []
+    if p.title is .Named { power } { out.push(power) }
+    if p.second is .Some(power) { out.push(power) }
     out
 }
 /// What kind of tank, fins, lamp or rig it is.
@@ -304,7 +348,19 @@ fn Rng.fill(mut rng: Rng, slot: Slot, tier: Tier, o: Odds) -> Piece {
         p.with(rng.perk(stat, o.luck))
         left.retain { s => s != stat }
     }
+    if p.tier() == Tier.Rare { p.knack = .Some(rng.knack(facts.main, o)) }
     p
+}
+
+/// A knack a step larger than a line would roll. It is never for `main`, the stat its slot always gives, which would leave
+/// little of it to count.
+fn Rng.knack(mut rng: Rng, main: Stat, o: Odds) -> Knack {
+    let whens = [w for w in When.values() if o.buddy || w != When.Near]
+    let when = whens[rng.below(whens.len())]
+    let stats = [s for s in when.facts().stats if s != main && (o.buddy || s.needs() != Needs.Buddy)]
+    let perk = rng.perk(stats[rng.below(stats.len())], o.luck)
+    let facts = perk.stat.facts()
+    Knack { when, perk: Perk { amount: perk.amount + facts.step, ..perk } }
 }
 
 /// A family of finds. Once the party has logged every one, both divers have its boon.
@@ -329,15 +385,42 @@ pub fn Family.found(f: Family, logged: [Item]) -> u64 {
 }
 
 /// Everything a diver wears and the party's boons, added up.
-@derive(Copy) pub struct Build { sums: [i32; 13] = [0; 13], powers: [bool; 13] = [false; 13] }
+@derive(Copy) pub struct Build {
+    sums: [i32; 13] = [0; 13]
+    powers: [bool; 13] = [false; 13]
+    /// How many of the pieces worn have each power. Only comparisons ask, so nobody is sent it.
+    copies: [i32; 13] = [0; 13]
+    /// The knack of the piece in each slot, and which moments it is now, by their tags.
+    knacks: [Option<Knack>; 4] = [Option<Knack>.None; 4]
+    now: [bool; 6] = [false; 6]
+}
 
 fn Build.add(mut b: Build, p: Perk) { b.sums[p.stat.tag()] += p.amount }
 fn Build.put_on(mut b: Build, p: Piece) {
     for k in p.lines() { b.add(k) }
-    if p.title is .Named { power } { b.powers[power.tag()] = true }
+    for power in p.powers() {
+        b.powers[power.tag()] = true
+        b.copies[power.tag()] += 1
+    }
+    b.knacks[p.slot.tag()] = p.knack
 }
-/// How much of a stat counts, in percent or bag slots.
-fn Build.counts(b: Build, s: Stat) -> i32 { std.num.min(b.sums[s.tag()], s.facts().most) }
+/// How much of a stat counts now, in percent or bag slots. A knack counts toward the same most as any line.
+fn Build.counts(b: Build, s: Stat) -> i32 {
+    let sum = b.sums[s.tag()]
+    for k in b.knacks { if k is .Some(it) { if it.perk.stat == s && b.now[it.when.tag()] { sum += it.perk.amount } } }
+    std.num.min(sum, s.facts().most)
+}
+/// How much of a stat its knacks for moment `w` hold, and how much of that they would add to what always counts.
+fn Build.held(b: Build, w: When, s: Stat) -> i32 {
+    let sum: i32 = 0
+    for k in b.knacks { if k is .Some(it) { if it.when == w && it.perk.stat == s { sum += it.perk.amount } } }
+    sum
+}
+fn Build.adds(b: Build, w: When, s: Stat) -> i32 {
+    let always = b.sums[s.tag()]
+    let most = s.facts().most
+    std.num.min(always + b.held(w, s), most) - std.num.min(always, most)
+}
 /// The same as a share: 0.15 for 15%.
 pub fn Build.share(b: Build, s: Stat) -> f64 { b.counts(s).to_f64() / 100.0 }
 pub fn Build.has(b: Build, p: Power) -> bool { b.powers[p.tag()] }
@@ -345,30 +428,48 @@ pub fn Build.has(b: Build, p: Power) -> bool { b.powers[p.tag()] }
 pub fn Build.room(b: Build) -> u64 { BAG + std.num.max(b.counts(.Bag), 0).to_u64() }
 
 /// One thing a change of gear does for its diver, or costs them. It is `idle` if it does nothing with what they
-/// have. Then `needs` says what it waits for, or its words that no more of it counts.
-pub struct Swing { pub words: str, pub good: bool, pub power: bool = false, pub needs: Needs = Needs.Nothing, pub idle: bool = false }
+/// have. Then `needs` says what it waits for, or its words why it doesn't count. It is `cut` if only part of it counts.
+pub struct Swing { pub words: str, pub good: bool, pub power: bool = false, pub needs: Needs = Needs.Nothing, pub idle: bool = false, pub cut: bool = false }
+
+/// How `amount` more or less of a stat counts, where the gear itself has `past` more or less of it and `words` puts an
+/// amount in words. All of a piece's lines are told of, so one that never counted is too, with `why`.
+fn swing_of(amount: i32, past: i32, needs: Needs, h: Having, why: str, words: (i32) -> str) -> Option<Swing> {
+    if amount == 0 && past == 0 { return .None }
+    if amount == 0 { return .Some(Swing { words: if past > 0 { "${words(past)}, but $why" } else { "${words(-past)}, which added nothing: $why" }, good: past > 0, idle: true }) }
+    let cut = amount > 0 && past > amount && h.meets(needs)
+    .Some(Swing { words: if cut { "${words(amount)}, as $why" } else { words(amount) }, good: amount > 0, needs, idle: !h.meets(needs), cut })
+}
 
 /// All that changing from the gear of `from` to this would gain and lose a diver who has `h`, powers first.
 pub fn Build.swings(b: Build, from: Build, h: Having) -> Vec<Swing> {
     let out: Vec<Swing> = []
     for p in Power.values() {
         let on = b.has(p)
-        if on == from.has(p) { continue }
         let facts = p.facts()
+        if on == from.has(p) {
+            let more = b.copies[p.tag()] - from.copies[p.tag()]
+            if more != 0 { out.push(Swing { words: "${facts.gain}, which another piece ${if more > 0 { "gives you already" } else { "still gives you" }}", good: more > 0, power: true, idle: true }) }
+            continue
+        }
         let needs = p.needs()
         out.push(Swing { words: if on { facts.gain } else { facts.lost }, good: on, power: true, needs, idle: !h.meets(needs) })
         if facts.toll is .Some(t) { out.push(Swing { words: if on { t.on } else { t.off }, good: !on, needs: t.needs, idle: !h.meets(t.needs) }) }
     }
     for stat in Stat.values() {
-        // The seal's tank spares all of the extra air that depth uses, and its power says so.
-        if stat == Stat.Depth && (b.has(.ElephantSeal) || from.has(.ElephantSeal)) { continue }
-        let amount = b.counts(stat) - from.counts(stat)
-        let needs = stat.needs()
-        if amount != 0 { out.push(Swing { words: Perk { stat, amount }.words(), good: amount > 0, needs, idle: !h.meets(needs) }) }
-        // More of what they have all they can of would otherwise go unsaid, though the piece lists it.
-        let past = b.sums[stat.tag()] - from.sums[stat.tag()]
-        if amount == 0 && past > 0 { out.push(Swing { words: "${Perk { stat, amount: past }.words()}, but ${stat.facts().most}${if stat == Stat.Bag { "" } else { "%" }} is the most", good: true, idle: true }) }
+        // The seal's power spares all of the extra air that depth uses, and says so.
+        let spared = stat == Stat.Depth && b.has(.ElephantSeal)
+        if stat == Stat.Depth && spared != from.has(.ElephantSeal) { continue }
+        let amount = if spared { 0 } else { b.counts(stat) - from.counts(stat) }
+        let why = if spared { "depth costs you none anyway" } else { stat.most_words() }
+        if swing_of(amount, b.sums[stat.tag()] - from.sums[stat.tag()], stat.needs(), h, why, { amount => Perk { stat, amount }.words() }) is .Some(s) { out.push(s) }
     }
+    for when in When.values() { for stat in when.facts().stats {
+        let past = b.held(when, stat) - from.held(when, stat)
+        if past == 0 { continue }
+        let amount = (if b.held(when, stat) > 0 { b.adds(when, stat) } else { 0 }) - (if from.held(when, stat) > 0 { from.adds(when, stat) } else { 0 })
+        let needs = Knack { when, perk: Perk { stat, amount: past } }.needs()
+        if swing_of(amount, past, needs, h, stat.most_words(), { amount => Knack { when, perk: Perk { stat, amount } }.words() }) is .Some(s) { out.push(s) }
+    } }
     out
 }
 
@@ -390,6 +491,24 @@ pub fn Piece.build(p: Piece) -> Build {
     let b = Build {}
     b.put_on(p)
     b
+}
+
+/// Which moments it is for diver `i`, for the knacks they wear.
+fn Dive.moments(d: Dive, i: u64) -> [bool; 6] {
+    let v = d.divers[i]
+    let out: [bool; 6] = [false; 6]
+    if !v.swimming() { return out }
+    for w in When.values() {
+        out[w.tag()] = match w {
+            .Still => hyp3(v.stroke.x, v.stroke.y, v.stroke.z) < 0.1
+            .Deep => v.body.at.y < -DEEP
+            .Hunted => d.beasts.any({ b => !b.calm && b.prey == .Some(i) }) || d.drone.here && d.drone.roused() && d.drone.prey == .Some(i)
+            .Low => v.air < LOW_AIR
+            .Laden => [l for l in d.haul if l.lot == (Lot.Bagged { by: i })].len() >= LADEN_WITH
+            .Near => d.together()
+        }
+    }
+    out
 }
 
 /// How near a buddy has to be for gear that helps them both, and how fast air moves to even theirs out.
@@ -517,7 +636,7 @@ fn Dive.roll_piece(mut d: Dive, luck: f64, fine: bool, reward: Option<Power>) ->
     let had = d.all_gear()
     let new = d.log.trips < LONG_ENOUGH && !had.any({ p => p.fine() })
     let owned: [bool; 13] = [false; 13]
-    for p in had { if p.title is .Named { power } { owned[power.tag()] = true } }
+    for p in had { for power in p.powers() { owned[power.tag()] = true } }
     let piece = match reward {
         .Some(p) if !owned[p.tag()] => p.piece(d.chance.below(3))
         _ => d.chance.roll(Odds { luck, fine: fine || reward.is_some(), new, buddy: d.paired() }, d.short_of(had), d.pool(owned))
@@ -710,6 +829,8 @@ fn Locker.write(l: Locker, mut out: str) {
         out.push("\n")
         // A line of its own, so that a game from before re-rigging still reads the piece.
         if p.moved { out.push("rerigged ${p.id}\n") }
+        if p.knack is .Some(k) { out.push("knack ${p.id} ${k.when.name()} ${k.perk.stat.name()}:${k.perk.amount}\n") }
+        if p.second is .Some(power) { out.push("second ${p.id} ${power.name()}\n") }
     }
     for w in l.worn { out.push("wears ${w.who} ${w.id}\n") }
 }
@@ -781,6 +902,27 @@ fn Locker.read_line(mut l: Locker, words: [str]) -> bool {
         } }
         return known
     }
+    if words[0] == "knack" && words.len() == 4 {
+        let .Some(when) = When.from_name(words[2]) else { return false }
+        let parts = words[3].split(":")
+        if parts.len() != 2 { return false }
+        let .Some(stat) = Stat.from_name(parts[0]) else { return false }
+        let .Some(amount) = count_of(parts[1]) else { return false }
+        if amount == 0 || amount > 100 { return false }
+        for p in mut l.pieces { if "${p.id}" == words[1] {
+            p.knack = .Some(Knack { when, perk: Perk { stat, amount: amount.to_i32() } })
+            return true
+        } }
+        return false
+    }
+    if words[0] == "second" && words.len() == 3 {
+        let .Some(power) = Power.from_name(words[2]) else { return false }
+        for p in mut l.pieces { if "${p.id}" == words[1] {
+            p.second = .Some(power)
+            return true
+        } }
+        return false
+    }
     if words[0] != "wears" || words.len() != 3 { return false }
     let .Some(id) = count_of(words[2]) else { return false }
     let .Some(p) = l.find(id.to_u16()) else { return false }
@@ -796,12 +938,16 @@ const OFFSET: i32 = 100
 fn Piece.write(p: Piece, mut pen: Pen) {
     let (first, second) = match p.title { .Plain | .Tuned => (0u64, 0u64), .Rare { first, second } => (first, second), .Named { power } => (power.tag(), 0u64) }
     let tier: u8 = match p.tier() { .Tuned => 0, .Rare => 1, .Named => 2, .Plain => 3 }
-    for b in [(p.id / 256).to_u8(), (p.id % 256).to_u8(), p.slot.tag().to_u8(), p.make.to_u8(), tier, first.to_u8(), second.to_u8(), p.count.to_u8() + (if p.moved { 128u8 } else { 0 })] { pen.byte(b) }
+    for b in [(p.id / 256).to_u8(), (p.id % 256).to_u8(), p.slot.tag().to_u8(), p.make.to_u8(), tier, first.to_u8(), second.to_u8(), p.count.to_u8() + (if p.moved { 128u8 } else { 0 }) + (if p.knack.is_some() { 64u8 } else { 0 }) + (if p.second.is_some() { 32u8 } else { 0 })] { pen.byte(b) }
     for k in p.lines() {
         pen.byte(k.stat.tag().to_u8())
         pen.byte((k.amount + OFFSET).to_u8())
     }
+    if p.knack is .Some(k) { k.write(mut pen) }
+    if p.second is .Some(power) { pen.byte(power.tag().to_u8()) }
 }
+fn Knack.write(k: Knack, mut pen: Pen) { for b in [k.when.tag().to_u8(), k.perk.stat.tag().to_u8(), k.perk.amount.to_u8()] { pen.byte(b) } }
+fn read_knack(mut r: std.bytes.Reader) -> Option<Knack> { .Some(Knack { when: When.at(r.u8()?.to_u64())?, perk: Perk { stat: Stat.at(r.u8()?.to_u64())?, amount: r.u8()?.to_i32() } }) }
 fn read_piece(mut r: std.bytes.Reader) -> Option<Piece> {
     let id = r.u8()?.to_u16() * 256 + r.u8()?.to_u16()
     let slot = Slot.at(r.u8()?.to_u64())?
@@ -813,9 +959,12 @@ fn read_piece(mut r: std.bytes.Reader) -> Option<Piece> {
     let p = Piece { id, slot, make, title: if tier == 0 { .Tuned } else if tier == 1 { .Rare { first, second } } else if tier == 3 { .Plain } else { .Named { power: Power.at(first)? } } }
     let count = r.u8()?.to_u64()
     p.moved = count >= 128
-    count %= 128
+    let (knack, second) = (count / 64 % 2 == 1, count / 32 % 2 == 1)
+    count %= 32
     if count > MOST_PERKS { return .None }
     for _i in 0..count { p.with(Perk { stat: Stat.at(r.u8()?.to_u64())?, amount: r.u8()?.to_i32() - OFFSET }) }
+    if knack { p.knack = .Some(read_knack(mut r)?) }
+    if second { p.second = .Some(Power.at(r.u8()?.to_u64())?) }
     .Some(p)
 }
 
@@ -825,12 +974,23 @@ fn Build.write(b: Build, mut pen: Pen) {
     for has in b.powers { bits = bits * 2 + (if has { 1u16 } else { 0 }) }
     pen.byte((bits / 256).to_u8())
     pen.byte((bits % 256).to_u8())
+    let is: u8 = 0
+    for on in b.now { is = is * 2 + (if on { 1u8 } else { 0 }) }
+    pen.byte(is)
+    // As long whatever they wear, so that a diver always takes as many bytes.
+    for k in b.knacks { if k is .Some(it) { it.write(mut pen) } else { for _i in 0u64..3 { pen.byte(NO_ONE) } } }
 }
 fn read_build(mut r: std.bytes.Reader) -> Option<Build> {
     let b = Build {}
     for i in 0..b.sums.len() { b.sums[i] = r.u8()?.to_i32() - OFFSET }
     let bits = r.u8()?.to_u16() * 256 + r.u8()?.to_u16()
     for i in 0..b.powers.len() { b.powers[b.powers.len() - 1 - i] = bits & (1u16 << i.to_u16()) != 0 }
+    let now = r.u8()?
+    for i in 0..b.now.len() { b.now[b.now.len() - 1 - i] = now & (1u8 << i.to_u8()) != 0 }
+    for i in 0..b.knacks.len() {
+        let (when, stat, amount) = (r.u8()?, r.u8()?, r.u8()?)
+        if when != NO_ONE { b.knacks[i] = .Some(Knack { when: When.at(when.to_u64())?, perk: Perk { stat: Stat.at(stat.to_u64())?, amount: amount.to_i32() } }) }
+    }
     .Some(b)
 }
 

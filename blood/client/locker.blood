@@ -25,7 +25,7 @@ pub fn tag_of(t: rules.Thing) -> Tag {
         }
         .Gear { piece } => Tag {
             kick: "${tier_name(piece.tier())} ${slot_name(piece.slot)}", title: piece.name(), ink: tier_ink(piece.tier())
-            sub: match piece.title { .Plain => piece.lines()[0].words(), .Tuned => piece.lines()[1].words(), .Rare { .. } => piece.kind(), .Named { power } => power.facts().power.clone() }
+            sub: match piece.title { .Plain => piece.lines()[0].words(), .Tuned => piece.lines()[1].words(), .Rare { .. } => if piece.knack is .Some(k) { k.words() } else { piece.kind() }, .Named { power } => power.facts().power.clone() }
         }
     }
 }
@@ -286,7 +286,7 @@ fn Hud.locker(mut h: Hud, has: rules.Having, s: rules.Shelf, b: Browse, p: Sprea
                 if worse.len() > 0 { h.right(worse, right - 10.0, base, Set { size: 19.0, ink: ALARM }) }
                 let better = summed(all, true)
                 let ink = GAIN
-                for w in all { if w.power && w.good && w.idle && better.len() == 0 {
+                for w in all { if w.power && w.good && w.needs != rules.Needs.Nothing && w.idle && better.len() == 0 {
                     better = "a power${needs_words(w.needs)}"
                     ink = SOFT
                 } }
@@ -300,6 +300,13 @@ fn Hud.locker(mut h: Hud, has: rules.Having, s: rules.Shelf, b: Browse, p: Sprea
 fn tier_word(t: rules.Tier) -> str { match t { .Plain => "Plain", .Tuned => "Tuned", .Rare => "Rare", .Named => "Named" } }
 fn slot_word(s: rules.Slot) -> str { match s { .Tank => "tank", .Fins => "fins", .Lamp => "lamp", .Rig => "rig" } }
 
+/// Every power of a piece, one under another. Returns where the next line goes.
+fn Hud.piece_powers(mut h: Hud, piece: rules.Piece, x: f32, top: f32, width: f32, size: f32) -> f32 {
+    let y = top
+    for power in piece.powers() { y = h.wrapped(power.facts().power, x, y, width, 24.0 * size, Set { size: BODY * size, ink: tier_ink(rules.Tier.Named) }) + 24.0 * size + 3.0 }
+    y
+}
+
 /// The chosen piece: what it is, its power first, what putting it on or taking it off would change, and last its note
 /// when there is room above `foot`. Returns where it ends.
 fn Hud.piece_card(mut h: Hud, it: rules.Hung, all: [rules.Swing], worn: Option<rules.Piece>, x: f32, top: f32, width: f32, foot: f32, size: f32) -> f32 {
@@ -309,8 +316,9 @@ fn Hud.piece_card(mut h: Hud, it: rules.Hung, all: [rules.Swing], worn: Option<r
     let y = h.fitted_line(piece.name(), x, top, width, Set { size: 30.0 * size, ink }) + line
     h.left("${tier_word(piece.tier())} ${slot_word(piece.slot)}${if piece.tier() == rules.Tier.Plain { "" } else { " · ${piece.kind()}" }}${if piece.rerigged() { " · re-rigged" } else { "" }}", x, y, Set { size: 20.0 * size, ink: SOFT })
     y += line * 1.35
-    if piece.title is .Named { power } { y = h.wrapped(power.facts().power, x, y, width, line, Set { size: BODY * size, ink }) + line + 3.0 }
+    y = h.piece_powers(piece, x, y, width, size)
     for perk in piece.lines() { y = h.fitted_line(perk.words(), x, y, width, Set { size: BODY * size }) + line }
+    if piece.knack is .Some(k) { y = h.wrapped(k.words(), x, y, width, line, Set { size: BODY * size, ink: tier_ink(rules.Tier.Rare) }) + line }
     let mine = it.by == rules.Holder.You
     y = h.head(if mine { "TAKING IT OFF" } else { "IF YOU WEAR IT" }, x, y + 14.0 * size)
     if !mine && worn.is_some() {

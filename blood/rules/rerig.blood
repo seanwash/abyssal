@@ -37,6 +37,30 @@ pub fn Piece.with_line(p: Piece, spare: Piece, line: u64, over: u64) -> Option<P
     .Some(out)
 }
 
+/// The line that stands for a spare's knack, and how many more spares for the slot it takes to move one.
+pub const KNACK: u64 = 9
+pub const KNACK_COSTS: u64 = 2
+
+/// This piece with the knack of `spare` in place of its own, or nothing if that cannot be done. Only rare and named pieces
+/// hold one, and on a named one it takes the place of the one new line.
+pub fn Piece.with_knack(p: Piece, spare: Piece) -> Option<Piece> {
+    if p.id == spare.id || p.slot != spare.slot || !p.fine() || spare.title is .Named { .. } || spare.knack.is_none() || spare.knack == p.knack { return .None }
+    if p.tier() == Tier.Named && p.moved && p.knack.is_none() { return .None }
+    .Some(Piece { knack: spare.knack, moved: true, ..p })
+}
+
+/// What stands for a named spare's power, and how many more spares it takes to join it to another named piece.
+pub const POWER: u64 = 10
+pub const POWER_COSTS: u64 = 8
+
+/// This named piece with the power of `spare`, another named one for whatever slot, as its second, or nothing if
+/// that cannot be done.
+pub fn Piece.with_power(p: Piece, spare: Piece) -> Option<Piece> {
+    let .Named { power } = spare.title else { return .None }
+    if p.id == spare.id || !p.fine() || p.powers().contains(power) { return .None }
+    .Some(Piece { second: .Some(power), ..p })
+}
+
 /// Diver `who` breaks up piece `spare` to move its line `line` onto piece `keep`.
 fn Dive.rerig(mut d: Dive, who: u64, keep: u16, spare: u16, line: u64, over: u64) -> Option<Refusal> {
     if !d.log.locker.pieces.any({ p => p.fine() }) { return .None }
@@ -44,9 +68,31 @@ fn Dive.rerig(mut d: Dive, who: u64, keep: u16, spare: u16, line: u64, over: u64
     let .Some(from) = d.log.locker.find(spare) else { return .Some(.NoPiece) }
     if d.log.locker.wearer(keep) is .Some(w) { if w != d.who[who] && d.stays(1 - who) && w == d.who[1 - who] { return .Some(.Worn) } }
     if d.log.locker.wearer(spare).is_some() { return .Some(.Worn) }
-    let .Some(better) = piece.with_line(from, line, over) else { return .Some(.NoPiece) }
+    let .Some(better) = (if line == POWER { piece.with_power(from) } else if line == KNACK { piece.with_knack(from) } else { piece.with_line(from, line, over) }) else { return .Some(.NoPiece) }
+    if line == KNACK || line == POWER {
+        let more = d.log.locker.fodder(piece, from, line)
+        if more.len() < extra(line) { return .Some(.NoPiece) }
+        for id in more { let _ = d.give_away(id) }
+    }
     for p in mut d.log.locker.pieces { if p.id == keep { p = better } }
     let refused = d.give_away(spare)
     for i in 0u64..2 { d.divers[i].build = d.build_of(i) }
     refused
+}
+
+/// How many more spares it takes to move this.
+pub fn extra(line: u64) -> u64 { if line == POWER { POWER_COSTS } else if line == KNACK { KNACK_COSTS } else { 0 } }
+
+/// The spares that go with `spare` to move that onto `keep`: the plainest nobody wears, for whatever slot, oldest first,
+/// and never a rare or named one.
+pub fn cheapest(all: [Hung], keep: Piece, spare: Piece, line: u64) -> Vec<u16> {
+    let out: Vec<u16> = []
+    for tier in [Tier.Plain, .Tuned] { for h in all {
+        if out.len() < extra(line) && h.by == Holder.Nobody && h.piece.tier() == tier && h.piece.id != keep.id && h.piece.id != spare.id { out.push(h.piece.id) }
+    } }
+    out
+}
+fn Locker.fodder(l: Locker, keep: Piece, spare: Piece, line: u64) -> Vec<u16> {
+    let all = [Hung { piece: p, by: if l.wearer(p.id).is_some() { Holder.You } else { .Nobody } } for p in l.pieces]
+    cheapest(all, keep, spare, line)
 }

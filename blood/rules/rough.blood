@@ -40,7 +40,7 @@ pub fn Log.seasoned(l: Log) -> bool { l.board.worked_out(.One) && l.finds.any({ 
 /// The named pieces a prize for `slot` could be: those chance brings that the party does not have.
 fn Dive.prize_pool(d: Dive, slot: Slot) -> Vec<Power> {
     let had = d.all_gear()
-    [p for p in Power.values() if !p.given() && p.facts().slot == slot && (d.paired() || p.needs() != Needs.Buddy) && !had.any({ g => g.title == (Title.Named { power: p }) })]
+    [p for p in Power.values() if !p.given() && p.facts().slot == slot && (d.paired() || p.needs() != Needs.Buddy) && !had.any({ g => g.powers().contains(p) })]
 }
 
 fn Dive.named_chance(d: Dive, sky: Sky, slot: Slot) -> f64 {

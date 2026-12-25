@@ -458,12 +458,25 @@ test "a comparison counts only as much of a stat as does anything" {
     let has = a_piece(1, .Tank, .Tuned, [Perk { stat: .Guard, amount: 45 }]).build()
     let more = has
     more.add(Perk { stat: .Guard, amount: 45 })
-    assert [s.words.clone() for s in more.swings(has, PAIR)] == ["15% less air lost to bites and shocks"]
+    let part = more.swings(has, PAIR)
+    assert [s.words.clone() for s in part] == ["15% less air lost to bites and shocks, as 60% is the most"] && part[0].cut && !part[0].idle
     let most = more
     most.add(Perk { stat: .Guard, amount: 25 })
     let past = most.swings(more, PAIR)
     assert [s.words.clone() for s in past] == ["25% less air lost to bites and shocks, but 60% is the most"] && past[0].idle
-    assert more.swings(most, PAIR).len() == 0
+    let back = more.swings(most, PAIR)
+    assert [s.words.clone() for s in back] == ["25% less air lost to bites and shocks, which added nothing: 60% is the most"] && back[0].idle && !back[0].good
+}
+
+test "a comparison says when another piece has the same power, or spares what a line would" {
+    let seal = named(1, .ElephantSeal).build()
+    let both = seal
+    both.put_on(Piece { second: .Some(Power.ElephantSeal), ..a_piece(2, .Lamp, .Rare { first: 1, second: 2 }, [Perk { stat: .Depth, amount: 40 }]) })
+    let on = both.swings(seal, PAIR)
+    assert [s.words.clone() for s in on] == ["depth costs you no extra air, which another piece gives you already", "40% less extra air used by depth, but depth costs you none anyway"]
+    assert on.all({ s => s.good && s.idle })
+    let off = seal.swings(both, PAIR)
+    assert off[0].words == "depth costs you no extra air, which another piece still gives you" && off.len() == 2 && off.all({ s => !s.good && s.idle })
 }
 
 test "gear logged with smaller lines comes up to today's, keeps all it had, and stays the same when read again" {
@@ -618,4 +631,58 @@ test "Octopus's Reach soothes the sea lion from half as far again" {
         d.dress(0, named(7, .Octopus))
         assert (d.target(0) is .Calm { .. }) == longer
     }
+}
+
+/// A piece whose only gift is this knack.
+fn knacked(id: u16, slot: Slot, when: When, stat: Stat, amount: i32) -> Piece { Piece { knack: .Some(Knack { when, perk: Perk { stat, amount } }), ..a_piece(id, slot, .Rare { first: 1, second: 2 }, [Perk { stat: .Light, amount: 25 }]) } }
+
+test "a knack works in its moment and at no other, and no further than the most that counts" {
+    let reef = Reef.cannery_row()
+    for (when, stroke, deep, air, works) in [(When.Still, Stroke {}, 6.0f64, 90.0f64, true), (.Still, Stroke { x: 1.0 }, 6.0, 90.0, false), (.Deep, Stroke {}, 9.5, 90.0, false), (.Deep, Stroke {}, 10.5, 90.0, true), (.Low, Stroke {}, 6.0, 34.0, false), (.Low, Stroke {}, 6.0, 32.0, true)] {
+        let d = afloat(reef, deep, 30.0)
+        d.dress(0, knacked(7, .Tank, when, .Air, 35))
+        d.divers[0].air = air
+        d.divers[0].stroke = stroke
+        d.fight(reef, DT)
+        assert near(d.divers[0].build.share(.Air), if works { 0.35 } else { 0.0 }, 1.0e-9)
+    }
+    let d = afloat(reef, 6.0, 30.0)
+    d.dress(0, a_piece(6, .Fins, .Tuned, [Perk { stat: .Air, amount: 25 }, Perk { stat: .Swim, amount: 10 }]))
+    d.dress(0, knacked(7, .Tank, .Still, .Air, 35))
+    d.fight(reef, DT)
+    assert near(d.divers[0].build.share(.Air), 0.4, 1.0e-9)
+}
+
+test "a comparison tells what a knack adds in its moment, and when it adds nothing" {
+    let still = knacked(1, .Tank, .Still, .Guard, 45).build()
+    assert still.swings(Build {}, PAIR).any({ s => s.good && !s.idle && s.words == "45% less air lost to bites and shocks while you hold still" })
+    assert Build {}.swings(still, PAIR).any({ s => !s.good && s.words == "45% more air lost to bites and shocks while you hold still" })
+    let guarded = a_piece(2, .Rig, .Tuned, [Perk { stat: .Guard, amount: 60 }, Perk { stat: .Bag, amount: 2 }]).build()
+    let both = guarded
+    both.put_on(knacked(1, .Tank, .Still, .Guard, 45))
+    assert both.swings(guarded, PAIR).any({ s => s.idle && s.words == "45% less air lost to bites and shocks while you hold still, but 60% is the most" })
+    assert guarded.swings(both, PAIR).any({ s => s.idle && !s.good && s.words == "45% less air lost to bites and shocks while you hold still, which added nothing: 60% is the most" })
+}
+
+test "knacks and second powers are kept in the log and reach the browser" {
+    let reef = Reef.cannery_row()
+    let d = evening(reef)
+    d.dress(0, Piece { second: .Some(Power.Mola), knack: .Some(Knack { when: .Laden, perk: Perk { stat: .Swim, amount: 25 } }), ..named(7, .Raft) })
+    d.fight(reef, DT)
+    let back = Log.read(d.log.write()) ?? Log.new()
+    let e = Dive.new(reef, Log.new())
+    let told = e.read(d.write(0, 1, true))
+    for p in [back.locker.find(7) ?? Piece {}, d.shelf(0).gear.hung[0].piece] {
+        assert p.powers() == [Power.Raft, Power.Mola] && p.knack == d.log.locker.pieces[0].knack
+    }
+    assert told is .Some(t) && t.shelf is .Some(s) && s.gear.hung[0].piece.powers() == [Power.Raft, Power.Mola] && s.gear.hung[0].piece.knack == d.log.locker.pieces[0].knack
+    assert e.divers[0].build.has(.Mola) && e.divers[0].build.has(.Raft)
+}
+
+test "a power joined to another piece counts as had, so the animal that gave it gives something else" {
+    let d = evening(Reef.cannery_row())
+    d.log.locker.pieces.push(Piece { second: .Some(Power.Octopus), ..named(7, .Oystercatcher) })
+    d.free_reward(1, 0, .Octopus)
+    let .Gear { piece } = d.haul[d.gear_of(1)].thing else { return }
+    assert !piece.powers().contains(.Octopus) && piece.fine()
 }

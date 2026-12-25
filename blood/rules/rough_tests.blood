@@ -321,6 +321,35 @@ test "a named or tuned piece takes one new line and has those it holds raised ag
     }
 }
 
+test "a power moves onto a rare or named piece for any slot, for the named spare and eight plain or tuned ones" {
+    let reef = Reef.cannery_row()
+    let raft = Piece { id: 90, slot: .Tank, title: .Named { power: .Raft } }
+    for (spares, keep, can) in [(8u16, Title.Named { power: .Midshipman }, true), (8, KEPT, true), (8, .Tuned, false), (7, KEPT, false)] {
+        let d = with_gear(reef, [lamp(1, keep, [(.Light, 25), (.Calm, 20)]), raft, lamp(91, KEPT, [(.Light, 25)])])
+        for i in 0..spares { d.log.locker.pieces.push(Piece { slot: if i % 2 == 0 { .Rig } else { .Fins }, ..lamp(10 + i, if i < 3 { .Plain } else { .Tuned }, [(.Guard, 25), (.Swim, 10)]) }) }
+        d.choose(reef, 0, .Wear { piece: 1 })
+        d.choose(reef, 0, .Rerig { keep: 1, spare: 90, line: POWER, over: 0 })
+        assert d.divers[0].build.has(.Raft) == can
+        assert d.log.locker.pieces.len() == (if can { 2 } else { 3 + spares.to_u64() })
+        // A rare spare is never among the eight.
+        assert d.log.locker.find(91).is_some()
+    }
+}
+
+test "a knack moves for its spare and two plain or tuned ones, and a named piece holds it in place of a new line" {
+    let reef = Reef.cannery_row()
+    let knack = Option<Knack>.Some(Knack { when: .Still, perk: Perk { stat: .Air, amount: 30 } })
+    for (moved, can) in [(false, true), (true, false)] {
+        let d = with_gear(reef, [Piece { moved, ..lamp(1, .Named { power: .Midshipman }, [(.Light, 35)]) }, Piece { knack, ..lamp(2, KEPT, [(.Light, 25)]) }, lamp(3, .Tuned, [(.Light, 25), (.Luck, 40)]), lamp(4, .Plain, [(.Light, 25)]), lamp(5, .Tuned, [(.Light, 25), (.Luck, 40)])])
+        d.choose(reef, 0, .Rerig { keep: 1, spare: 2, line: KNACK, over: 0 })
+        let kept = d.log.locker.find(1) ?? Piece {}
+        assert (kept.knack == knack) == can
+        // The plainest go first, then the oldest.
+        assert [p.id for p in d.log.locker.pieces] == (if can { [1u16, 5] } else { [1u16, 2, 3, 4, 5] })
+        assert kept.with_line(lamp(6, .Tuned, [(.Light, 25), (.Luck, 40)]), 1, 0).is_none()
+    }
+}
+
 test "a moved line replaces a weaker one like it, or the one the diver gives up on a full piece, and never the first" {
     let full = lamp(1, KEPT, [(.Light, 12), (.Calm, 9), (.Luck, 20), (.Ping, 15)])
     let spare = lamp(2, .Tuned, [(.Light, 20), (.Depth, 25)])

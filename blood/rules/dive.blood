@@ -571,6 +571,7 @@ pub fn Dive.fight(mut d: Dive, reef: Reef, dt: f64) {
         if !dives { return }
     }
     d.clock += dt
+    for i in 0u64..2 { d.divers[i].build.now = d.moments(i) }
     for i in 0u64..2 { if d.divers[i].swimming() { d.breathe(i, dt) } }
     for i in 0u64..2 { d.glares[i] = d.glare(i, d.glares[i], dt) }
     d.even_out(dt)

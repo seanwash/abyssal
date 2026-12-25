@@ -90,11 +90,15 @@ To look at an evening without a party, add `&night=1`, `&restless=1` or both to 
 
 Re-rigging is in `rules/rerig.blood` and `client/rerig.blood`. A line moves only between pieces for the same slot, so it never goes where it could not have been rolled. It opens with a party's first rare or named piece.
 
+Two things cost more than their spare, and give the plain and tuned ones a use. A knack takes `KNACK_COSTS` more, and a power `POWER_COSTS`. A power may come off a named piece for any slot, and a rare or named piece holds one besides its own. `cheapest` picks the spares, and never a rare or named one.
+
 ## Gear
 
 Every number is in `rules/gear.blood`. `Stat.facts` holds how much a line rolls and the most that counts, however much gear adds up to. Make a step big enough to notice in the water. After raising a `most`, or adding a power, check that no fight becomes trivial with four pieces at their best.
 
 A named piece needs its power's `gain` and `lost` in a few words, since the gear page puts those first in every comparison. If a power or a line does nothing without a certain kit or a buddy, say so in `needs`. The page then greys it out and leaves it out of the "better" and "worse" counts.
+
+Every rare piece has a knack: a stat that counts only at certain moments. `When.facts` lists the moments and what each is good for, and `Dive.moments` says when it is one. A knack counts toward the same `most` as any line. Those limits are what keeps fights fair however powers and knacks are combined, so check a new power with every other one on and every stat at its most.
 
 A party finds only plain and tuned pieces until its first rare or named one, which the first drone, a hammer or a boss gives. After `LONG_ENOUGH` trips rare ones turn up anyway.
 
