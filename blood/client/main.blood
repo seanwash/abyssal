@@ -736,7 +736,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         let seal = bodies[3 + g.stage.creatures.len() + i]
         if !g.dive.seals[i].ashore() { movers.push(Mover.ball(to_v3(seal.at), to_v3(seal.vel), 0.32)) }
     }
-    g.flesh.hammers(g.hammers, g.dive, g.stage.reef.ground, g.dive.target(g.me), camera)
+    let hammers = g.flesh.hammers(g.hammers, g.dive, g.stage.reef.ground, g.dive.target(g.me), camera)
     g.flats.mud.wall(g.hammers, g.dive, g.stage.reef.ground, camera)
     g.flats.mud.roll(g.hammers, g.dive, g.stage.reef.ground, camera)
     let aimed: Option<u64> = match g.dive.target(g.me) { .Bag { find } => .Some(find), _ => .None }
@@ -800,6 +800,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
     if gated && camera.sees(to_v3(rules.GATE.at_height(-6.0)), 12.0) { g.surge.step(mut g.bubbles, g.dive.gate, g.stage.reef, clock, dt) }
     g.bubbles.step(g.dive, clock, dt)
     Gpu.fill(g.view.flesh, g.flesh.verts, g.flesh.index)
+    g.view.hammers.load(hammers)
     g.view.swept.load(mut g.flesh.rings)
 
     let other = 1 - g.me
