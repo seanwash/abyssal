@@ -6,7 +6,8 @@
 /// A party can do it once it has found something rare or named.
 ///
 /// A line the piece has already gives way to a better one. Otherwise the new one goes on the end, or on a piece
-/// with no room for another, in the place of one the diver picks. Its first line always stays.
+/// with no room for another, in the place of one the diver picks. Its first line always stays. A line whose rival the piece
+/// has takes that one's place, but never that of a line a named piece came with, or it would no longer be itself.
 namespace rules
 
 pub fn Piece.rerigged(p: Piece) -> bool { p.moved }
@@ -15,12 +16,14 @@ pub fn Piece.rerigged(p: Piece) -> bool { p.moved }
 /// goes on the end, or nothing if it cannot go on.
 fn Piece.gives_up(p: Piece, perk: Perk, over: u64) -> Option<u64> {
     for i in 0..p.count { if p.perks[i].stat == perk.stat { return if perk.amount > p.perks[i].amount { .Some(i) } else { .None } } }
+    let own: u64 = if p.title is .Named { power } { power.facts().perks.len() } else { 1 }
+    for i in 1..p.count { if p.slot.rivals(p.perks[i].stat, perk.stat) { return if i >= own { .Some(i) } else { .None } } }
     if p.count < MOST_PERKS { return .Some(p.count) }
     if over >= 1 && over < p.count { .Some(over) } else { .None }
 }
 
 /// Whether the diver has to pick which line of this piece makes way for `perk`.
-pub fn Piece.picks(p: Piece, perk: Perk) -> bool { p.count == MOST_PERKS && !p.lines().any({ l => l.stat == perk.stat }) }
+pub fn Piece.picks(p: Piece, perk: Perk) -> bool { p.count == MOST_PERKS && !p.lines().any({ l => l.stat == perk.stat || p.slot.rivals(l.stat, perk.stat) }) }
 
 /// This piece with line `line` of `spare` moved onto it, or nothing if that cannot be done. A named piece is
 /// never broken up, and what a line costs its wearer never moves.

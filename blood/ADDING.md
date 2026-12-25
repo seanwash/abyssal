@@ -96,6 +96,8 @@ Two things cost more than their spare, and give the plain and tuned ones a use. 
 
 Every number is in `rules/gear.blood`. `Stat.facts` holds how much a line rolls and the most that counts, however much gear adds up to. Make a step big enough to notice in the water. After raising a `most`, or adding a power, check that no fight becomes trivial with four pieces at their best.
 
+Protection and calming have a cost, so that only a diver who sets out to reach the most of either does. `Slot.facts` lists the `rivals` that a slot has room for only one of, and re-rigging puts one in the place of the other. `room_words` in `client/rerig.blood` says so on the page. Before giving another slot either line, or making one bigger, check how many divers reach the limit by the fifth evening without trying.
+
 A named piece needs its power's `gain` and `lost` in a few words, since the gear page puts those first in every comparison. If a power or a line does nothing without a certain kit or a buddy, say so in `needs`. The page then greys it out and leaves it out of the "better" and "worse" counts.
 
 Every rare piece has a knack: a stat that counts only at certain moments. `When.facts` lists the moments and what each is good for, and `Dive.moments` says when it is one. A knack counts toward the same `most` as any line. Those limits are what keeps fights fair however powers and knacks are combined, so check a new power with every other one on and every stat at its most.

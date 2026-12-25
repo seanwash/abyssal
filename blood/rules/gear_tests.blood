@@ -64,7 +64,7 @@ test "rolls keep the odds luck gives them, and a line is one of its three steps"
                 assert up == 0 || up == facts.step || up == facts.step * 2
                 all += 1.0
                 if up == facts.step * 2 { top += 1.0 }
-                for k in 0..i { assert lines[k].stat != lines[i].stat }
+                for k in 0..i { assert lines[k].stat != lines[i].stat && !p.slot.rivals(lines[k].stat, lines[i].stat) }
             }
         }
         assert near(best / 8000.0, most_named, 0.015)
@@ -316,7 +316,7 @@ test "a browser reads the same gear the server sent" {
     if told is .Some(t) { if t.shelf is .Some(s) {
         assert s.gear.hung.len() == 2 && s.gear.hung[0].by == Holder.You && s.gear.hung[1].by == Holder.Buddy && s.gear.hung[1].piece.id == 600
     } }
-    assert e.divers[0].build.room() == 11 && e.divers[0].build.share(.Guard) == 0.35
+    assert e.divers[0].build.room() == 11 && e.divers[0].build.share(.Guard) == 0.3
     assert e.divers[1].build.has(.Mola) && e.divers[1].bask == 3.0
     assert e.out().len() == 3 && e.bag(1).len() == 1
     for (i, id) in [(0u64, d.out()[0]), (2, d.out()[2])] { assert e.out()[i] == id }
@@ -393,14 +393,14 @@ test "the wearer of Killdeer's Feint is chosen over a nearer buddy, and hits cos
     assert choose_prey(l, d.divers) == .Some(0u64)
     d.divers[0].body.at = l.home.plus(P3 { x: 12.0, y: 1.0, z: 0.0 })
     assert choose_prey(l, d.divers) == .Some(1u64)
-    // 12 air, less 35%, less a third.
+    // 12 air, less 30%, less a third.
     d.wound(mut l, 0, 12.0)
-    assert near(d.divers[0].air, 94.8, 1.0e-9)
+    assert near(d.divers[0].air, 94.4, 1.0e-9)
 }
 
 test "Midshipman's Hum calms faster, halves a wrong note, and its calm stays" {
     let reef = Reef.cannery_row()
-    for (worn, right, wrong) in [(false, 0.03f64, 0.47f64), (true, 0.039, 0.485)] {
+    for (worn, right, wrong) in [(false, 0.03f64, 0.47f64), (true, 0.036, 0.485)] {
         let d = evening(reef)
         for v in mut d.divers { v.body.at = uv(104.0, -6.0).at_height(-4.0) }
         if worn { d.dress(0, named(2, .Midshipman)) }
@@ -488,6 +488,12 @@ test "gear logged with smaller lines comes up to today's, keeps all it had, and 
     assert is[2] == [(Stat.Guard, 35), (Stat.Bag, 5)]
     let again = Log.read(l.write()) ?? Log.new()
     assert again.write() == l.write() && again.locker.pieces.len() == 3
+}
+
+test "gear from when guard and calming rolled larger lines is as it was, and so is today's" {
+    let text = "abyssal log 1\ntrips 4\ngear 11 tank Twin_45s rare:Fog:Errand air:20 guard:45 depth:40 swim:10\ngear 12 fins Long_Blades named:leopard_shark swim:20 calm:30\ngear 13 rig Harness named:otter guard:35 bag:5\ngear 14 lamp Dive_Torch tuned light:25 calm:40\ngear 15 rig Harness plain guard:15\ngear 16 rig Harness named:octopus guard:30 luck:60\n"
+    let l = Log.read(text) ?? Log.new()
+    assert l.locker.pieces.len() == 6 && l.write().contains(text[text.find("gear 11") ?? 0..])
 }
 
 test "Otter's Pocket keeps what its wearer has bagged when both divers run out of air" {
