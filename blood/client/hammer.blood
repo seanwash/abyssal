@@ -643,7 +643,7 @@ fn hammer_caption(d: rules.Dive, me: u64) -> Option<Caption> {
             else if from_afar && v.reload <= 0.0 { "Press [Space] to knock the bolt loose from here" }
             else if target is .Bolt { .. } && !from_afar { if v.stroke.act { "It’s turning. Keep holding [Space]" } else { "Hold [Space] to work the bolt loose" } }
             else if caught.is_some() { "Your buddy has its weight up: get to a bolt" }
-            else if m.low(v.body.at) { if far < rules.RING_REACH { "Swim right up to a bolt at its feet, then hold [Space]" } else { "Each blow runs out through the mud. Above the mud is safe" } }
+            else if m.low(v.body.at) { if far < rules.RING_REACH { "Swim right up to a bolt at its feet, then hold [Space]" } else if v.carries(.Harpoon) && v.reload <= 0.0 { "Swim closer to knock a bolt loose with your harpoon" } else { "Each blow runs out through the mud. Above the mud is safe" } }
             else if climbs { "Stay above the mud until it strikes" }
             else { "Sink [J] to a bolt while its weight is down" }
         return .Some(Caption { kick: "MACHINE", title: "The hammer", sub: (match left { 1 => "One bolt holds it down", 2 => "Two bolts hold it down", 3 => "Three bolts hold it down", _ => "Four bolts hold it down" }).clone(), act: act.clone(), alarm, stuck: target is .Nothing || from_afar && v.reload > 0.0 })

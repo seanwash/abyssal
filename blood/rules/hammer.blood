@@ -9,7 +9,8 @@
 ///
 /// - A buddy can hold the lever at the top of the frame, out of the ring's reach, as the weight tops out.
 ///   The weight hangs there for a beat, or until they let go. It always groans before it falls.
-/// - The harpoon knocks a bolt loose from outside the ring, about as far as one opening does by hand.
+/// - The harpoon knocks a bolt loose from outside the ring, about as far as one opening does by hand. A diver has to
+///   be down by the mud for that. From higher up they could wait at the surface, with all the air there is.
 /// - A sonar ping finds two bolts that are half loose already.
 /// - The field medic's shears take a bolt out in half the time.
 ///
@@ -163,8 +164,8 @@ pub fn Dive.shudder(d: Dive, p: P3) -> f64 {
     most
 }
 
-/// What diver `me`'s key reaches of a hammer, and how far it is. A bolt is in reach only from where the
-/// ring would catch them, and the lever only from above it, for a diver with a buddy in the water.
+/// What diver `me`'s key reaches of a hammer, and how far it is. A bolt is in reach only from as low as
+/// the ring runs, and the lever only from above it, for a diver with a buddy in the water.
 fn Dive.hammer_near(d: Dive, me: u64) -> Option<(Target, f64)> {
     let v = d.divers[me]
     let at = v.body.at
@@ -181,8 +182,8 @@ fn Dive.hammer_near(d: Dive, me: u64) -> Option<(Target, f64)> {
         }
         for b in 0..BOLTS {
             far = m.bolt_at(b).dist(at)
-            let by_hand = m.low(at) && far < v.reach(BOLT_GRASP)
-            if m.out(b) || far >= near || !by_hand && !(v.carries(.Harpoon) && far < BOLT_SHOT) { continue }
+            let by_hand = far < v.reach(BOLT_GRASP)
+            if !m.low(at) || m.out(b) || far >= near || !by_hand && !(v.carries(.Harpoon) && far < BOLT_SHOT) { continue }
             best = .Some((Target.Bolt { hammer: h, bolt: b, by_hand }, far))
             near = far
         }
