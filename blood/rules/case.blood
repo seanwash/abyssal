@@ -144,7 +144,7 @@ fn salt_clue(r: Reading, place: str, note: str) -> Facts {
 }
 fn farm_clue() -> Facts { salt_clue(FARM_WATER, "farm channel", "Taken up the Old Salinas Arm, where ditches drain the fields. Nearly fresh.") }
 fn docks_clue() -> Facts { salt_clue(DOCK_WATER, "the docks", "Taken among the pilings, where the farm channel’s water meets the bay’s.") }
-fn pipe_clue() -> Facts { salt_clue(PIPE_WATER, "under the jetty", "Taken at the mouth of the pipe, before it had time to mix.") }
+fn pipe_clue() -> Facts { salt_clue(PIPE_WATER, "under the jetty", "Taken beside the pipe, behind the pump, before the water had time to mix.") }
 fn line_near_clue() -> Facts { salt_clue(LINE_NEAR, "Anchovy Line, near, again", "Taken again where the line leaves the kelp, and tested for salt this time.") }
 fn line_far_clue() -> Facts { salt_clue(LINE_FAR, "Anchovy Line, far, again", "Taken again at the last of the line before the dark, and tested for salt this time.") }
 
