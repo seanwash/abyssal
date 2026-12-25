@@ -133,6 +133,7 @@ pub fn Dive.evening_waits(d: Dive) -> Option<Refusal> {
 /// Begins a new evening, unless it must wait: the animals are sick again, and the reef has its finds back.
 fn Dive.renew(mut d: Dive, reef: Reef) -> Option<Refusal> {
     if d.evening_waits() is .Some(why) { return .Some(why) }
+    let eased = d.eased()
     for b in mut d.beasts { b = b.anew() }
     d.drone = d.place.drone(0)
     d.hammers = d.place.hammers_at(reef)
@@ -142,6 +143,8 @@ fn Dive.renew(mut d: Dive, reef: Reef) -> Option<Refusal> {
     d.gate = d.place.gate()
     d.tide = d.place.water_turns()
     d.lay_out(reef)
+    if eased is .Some(i) { d.make_well(i, reef) }
+    d.clear_line()
     d.events.push(Event.Evening)
     .None
 }

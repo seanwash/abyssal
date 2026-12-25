@@ -1,0 +1,147 @@
+/// How Cannery Row comes back once the party has stopped the ebb pump. It hangs on `Log.stilled`, so it is
+/// the party's for good, and whoever joins them finds the row as they left it.
+///
+/// The octopus is well every evening once the party has calmed her and logged what she gave up. One they
+/// never calmed still needs her song, but nothing shakes the ruins any more. The other animals they have
+/// calmed are well when the party first comes back. A new evening brings those three fights again.
+///
+/// Nothing here says why. The divers find it, and what it means is for them to say.
+namespace rules
+
+/// Where the octopus sets out a piece of gear for whoever comes by: beside her shells, so that its light does not cross her.
+pub const GIFT: Uv = Uv { u: -95.7, v: -5.6 }
+/// Seconds the sea lion sleeps on its ledge once it is calmed, before it slips into the water.
+const SLEEPS: f64 = 14.0
+
+/// How the Anchovy Line looks without the bloom, and the ruins with more daylight coming down to them.
+const LINE_CLEARED: Water = Water { color: 0x28636e, dark: 0.88, reach: 1.40, sun: 0.80 }
+const RUINS_CLEARED: Water = Water { color: 0x1b4650, dark: 0.92, reach: 1.20, sun: 0.58 }
+
+/// Whether this is Cannery Row, and its water is quiet for good.
+pub fn Dive.healed(d: Dive) -> bool { d.log.stilled && d.place.zone == Zone.CanneryRow }
+
+/// The water in area `i` as it is now.
+pub fn Dive.water_in(d: Dive, i: u64) -> Water {
+    let a = d.place.areas[i]
+    if !d.healed() { return a.water }
+    match a.name { "The Anchovy Line" => LINE_CLEARED, "Cannery Ruins" => RUINS_CLEARED, _ => a.water }
+}
+
+/// What the plate says of area `i` under its name.
+pub fn Dive.sub_of(d: Dive, i: u64) -> str {
+    let a = d.place.areas[i]
+    if d.healed() && a.name == "The Anchovy Line" { "Open water beyond the kelp" } else { a.sub.clone() }
+}
+
+fn Log.has(l: Log, item: Item) -> bool { l.finds.any({ f => f.item == item }) }
+
+/// Whether the party has calmed one of these before, as far as its log can tell: it holds what one leaves.
+fn Log.has_calmed(l: Log, b: Beast) -> bool { b.leaves().any({ item => l.has(item) }) }
+
+/// The octopus's place in the zone's animals, if she is to be well this evening whatever else is.
+fn Dive.eased(d: Dive) -> Option<u64> {
+    if !d.healed() { return .None }
+    for i in 0..d.beasts.len() { if d.beasts[i].mind is .Octopus(_) && (d.beasts[i].calm || d.log.has_calmed(d.beasts[i])) { return .Some(i) } }
+    .None
+}
+
+/// Has every animal the party has calmed before well already, for their first dive here since the pump stopped.
+fn Dive.come_home(mut d: Dive, reef: Reef) {
+    if !d.healed() { return }
+    for i in 0..d.beasts.len() { if !d.beasts[i].calm && d.log.has_calmed(d.beasts[i]) { d.make_well(i, reef) } }
+    d.clear_line()
+}
+
+/// Nothing more dies along the Anchovy Line. What the party has logged from there no longer lies on it.
+fn Dive.clear_line(mut d: Dive) {
+    if !d.healed() { return }
+    for l in mut d.haul {
+        let .Find { item } = l.thing else { continue }
+        if (item == Item.Anchovy || item == Item.BloomSample) && l.lot == Lot.Lying && d.log.has(item) { l.lot = .Away }
+    }
+}
+
+/// Animal `i` is well, and where it likes to be.
+fn Dive.make_well(mut d: Dive, i: u64, reef: Reef) {
+    let b = d.beasts[i].anew()
+    b.calm = true
+    b.meter = 1.0
+    match b.mind {
+        .Octopus(o) => {
+            b.body.at = seat_at(reef, 2)
+            b.mind = .Octopus(Octopus { mood: .Doze, verse: 2, owes: true, ..o })
+        }
+        // Near the line they go in at, so that they meet.
+        .Sealion(_) => {
+            let h = lion_waters()
+            let line = d.place.lines[d.line].at
+            let best: u64 = 0
+            for k in 1..h.waters.len() { if hyp2(h.waters[k].0.u - line.u, h.waters[k].0.v - line.v) < hyp2(h.waters[best].0.u - line.u, h.waters[best].0.v - line.v) { best = k } }
+            b.body.at = h.water(best)
+            b.mind = .Sealion(.Swims { like: Seal { bed: b.home, body: b.body, doing: .Swims { to: best, gone: 0.0 } } })
+        }
+        _ => {}
+    }
+    d.beasts[i] = b
+}
+
+/// The octopus at her door gives up what the party never logged of hers, and sets out a piece of gear. It waits
+/// for the evening's first step, once `chance` is seeded.
+fn Dive.set_out(mut d: Dive, reef: Reef) {
+    let .Some(i) = d.eased() else { return }
+    if d.beasts[i].leaves().any({ item => !d.log.has(item) }) {
+        d.leave_find(i)
+        for l in mut d.haul { if l.from == .Some(i) && l.thing is .Find { item } { if l.lot == Lot.Lying && d.log.has(item) { l.lot = .Away } } }
+    }
+    let at = reef.rest_at(GIFT)
+    for k in 0..d.haul.len() {
+        let l = d.haul[k]
+        if l.from != .Some(i) || !(l.thing is .Gear { .. }) || l.lot != Lot.Away { continue }
+        // Her own piece, for a party without it. After that it is only what the tide might bring: there was no fight.
+        let has = d.log.locker.pieces.any({ p => p.title == (Title.Named { power: .Octopus }) })
+        let piece = d.roll_piece(d.luck(), false, if has { .None } else { .Some(.Octopus) })
+        d.haul[k] = Loot { thing: .Gear { piece }, lot: .Lying, at, home: at, ..l }
+    }
+}
+
+/// Where the well sea lion swims: off the beach, by the breakwater, and out and back through the first of the kelp.
+fn lion_waters() -> Haunt {
+    Haunt { bank: LEDGE, waters: [
+        (uv(120.0, -14.0), -2.6), (uv(112.0, -16.0), -3.0), (uv(100.0, -8.0), -3.4), (uv(82.0, -8.0), -3.6), (uv(62.0, -2.0), -4.0),
+        (uv(44.0, 0.0), -4.0), (uv(34.0, 4.0), -3.4), (uv(50.0, 4.0), -4.2), (uv(72.0, 3.0), -4.4), (uv(94.0, 1.0), -4.0), (uv(112.0, 2.0), -3.8), (uv(118.0, -6.0), -3.0),
+    ] }
+}
+
+/// One step of the sea lion once it is calm: asleep on its ledge, and then, in a row that is well, off to swim.
+fn Dive.lion_well(d: Dive, mut b: Beast, doing: Sealion, reef: Reef, dt: f64) {
+    if !d.healed() { return }
+    match doing {
+        .Rest { left } => {
+            let now = std.f64.min(left, 0.0) - dt
+            b.mind = .Sealion(if now < -SLEEPS { .Swims { like: Seal { bed: b.home, body: b.body, doing: .Swims { to: 0, gone: 0.0 } } } } else { .Rest { left: now } })
+        }
+        .Seize { .. } => b.mind = .Sealion(.Rest { left: 0.0 })
+        .Swims { like } => {
+            let from = b.body.at
+            let s = Seal { body: b.body, ..like }
+            d.live_seal(mut s, lion_waters(), 1.0, reef, dt)
+            collide(reef, mut s.body, SEALION.hull, from)
+            b.body = s.body
+            b.mind = .Sealion(.Swims { like: s })
+        }
+    }
+}
+
+/// Has the row as a party that calmed everyone, logged what that gave them and stopped the pump would find it, to
+/// look at it alone. Without `well`, the animals still need their songs.
+pub fn Dive.all_healed(mut d: Dive, reef: Reef, well: bool) {
+    d.log.stilled = true
+    if !well || !d.healed() { return }
+    let had: Vec<Item> = [.Anchovy, .BloomSample]
+    for i in 0..d.beasts.len() {
+        for item in d.beasts[i].leaves() { had.push(item) }
+        d.make_well(i, reef)
+    }
+    for item in had { d.log.finds.push(Find { item, by: [], trip: 1 }) }
+    d.clear_line()
+}
