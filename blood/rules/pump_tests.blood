@@ -266,6 +266,21 @@ test "the way through the pump opens only once it has stopped, and ends at the g
     }
 }
 
+test "the water at the pipe can be sampled only by a diver who swims through the stopped pump" {
+    let reef = Zone.ElkhornSlough.reef()
+    for stopped in [false, true] {
+        let d = if stopped { after_the_pump(reef) } else { by_the_pump(reef, .None, by_pump(0.0, 3.0, 1.0)) }
+        d.floats(0, by_pump(0.0, 3.0, 1.2))
+        for _i in 0..(20.0 / DT).to_u64() {
+            let water = P3.ZERO
+            for l in d.haul { if l.thing is .Find { item: .NitratePipe } { water = l.at } }
+            let there = water.dist(d.divers[0].body.at) < 1.5
+            d.tick(reef, [if there { Stroke { act: true } } else { d.makes_for(0, water) }, Stroke {}])
+        }
+        assert d.bag(0).any({ t => t is .Find { item: .NitratePipe } }) == stopped
+    }
+}
+
 test "once it has stopped no hammer strikes, though its bolts can still be loosened, and the log keeps that it stopped" {
     let reef = Zone.ElkhornSlough.reef()
     let d = after_the_pump(reef)
