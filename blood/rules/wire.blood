@@ -49,7 +49,7 @@ pub fn Choice.write(c: Choice) -> Vec<u8> {
         .Travel { zone } => [4, zone.tag(), 0]
         .Tonight { sky } => [5, sky.bits().to_u64(), 0]
         .Rerig { .. } => [6, 0, 0]
-        .GoOn => [7, 0, 0]
+        .GoOn => [9, 0, 0]
     }
     [WIRE, row[0].to_u8(), row[1].to_u8(), row[2].to_u8()]
 }
@@ -62,7 +62,7 @@ pub fn Choice.read(b: [u8]) -> Option<Choice> {
     if b.len() != 4 || b[0] != WIRE { return .None }
     match b[1] {
         5 => .Some(.Tonight { sky: sky_of(b[2]) })
-        7 => .Some(.GoOn)
+        9 => .Some(.GoOn)
         0 => .Some(.Evening)
         1 => .Some(.Pin { item: Item.at(b[2].to_u64())?, question: Question.at(b[3].to_u64())? })
         2 => .Some(.Mark { question: Question.at(b[2].to_u64())?, answer: b[3].to_u64() })
@@ -145,8 +145,8 @@ fn Pen.event(mut p: Pen, e: Event) {
         .MiteWrecked { mite, by } => [70, by, mite, 0]
         .Won { find } => [71, 0, find, 0]
         .CalledOff => [72, 0, 0, 0]
-        .GaveUp { who, finds } => [73, who, finds, 0]
-        .WentOn { who, finds } => [74, who, finds, 0]
+        .GaveUp { who, finds } => [75, who, finds, 0]
+        .WentOn { who, finds } => [76, who, finds, 0]
     }
     for x in row { p.byte(x.to_u8()) }
 }
@@ -401,8 +401,8 @@ pub fn Dive.read(mut d: Dive, b: [u8]) -> Option<Told> {
             else if kind == 70 { Event.MiteWrecked { mite: beast, by: who } }
             else if kind == 71 { Event.Won { find: beast } }
             else if kind == 72 { Event.CalledOff }
-            else if kind == 73 { Event.GaveUp { who, finds: beast } }
-            else if kind == 74 { Event.WentOn { who, finds: beast } }
+            else if kind == 75 { Event.GaveUp { who, finds: beast } }
+            else if kind == 76 { Event.WentOn { who, finds: beast } }
             else { Event.Again })
     }
     for s in mut d.seals { read_seal(mut r, mut s)? }
