@@ -218,6 +218,7 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Gpu, Speaker } {
         g.was[g.me] = g.dive.divers[g.me].body
         g.focus = to_v3(g.was[g.me].at)
         if had && !g.dive.divers[g.me].back { g.hud.tell("The line is back, but your dive started over. What you logged is safe.", PAPER, 8.0) }
+        else if missed_words(g.dive.divers[g.me].aside) is .Some(words) { g.hud.tell(words, PAPER, 8.0) }
         else if found { g.hud.tell("The line is back.", PAPER, 3.0) } else if !g.dive.divers[g.me].aboard { g.brief() }
     } else {
         // The step before moves with the correction, so the drawn diver does not jump.
@@ -225,7 +226,9 @@ pub fn hear_server(game: u64, bytes: [u8]) needs { Gpu, Speaker } {
         g.was[g.me].at = g.was[g.me].at.plus(shift)
         g.dive.divers[g.me].stroke = before.stroke
         let here = g.dive.divers[1 - g.me].here
-        if here != buddy { g.hud.tell(if here { "Your buddy is here." } else { "Your buddy has left the dive." }, PAPER, 4.0) }
+        if here != buddy { g.hud.tell(if here { "Your buddy is here." } else if g.dive.awaited(1 - g.me) { "Your buddy lost the line. Their place is kept." } else { "Your buddy has left the dive." }, PAPER, 4.0) }
+        // This page was hidden, and the party may have gone on meanwhile.
+        if !before.here && g.dive.divers[g.me].here { if missed_words(g.dive.divers[g.me].aside) is .Some(words) { g.hud.tell(words, PAPER, 8.0) } }
     }
     g.hear()
     g.weigh_takes(told.used)
@@ -613,7 +616,8 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             }
             .Refused { who, why } => if who == g.me {
                 g.hud.tell(match why {
-                    .InWater => if g.dive.divers[1 - g.me].here { "A new evening waits until your buddy is out of the water." } else { "Your buddy left while still in the water. A new evening waits up to 15 minutes for them to come back." }
+                    .InWater => water_words(g.dive, g.me)
+                    .BuddyKept => "Your buddy’s place is still kept for them."
                     .StillSick => "A new evening waits until every animal is calm."
                     .NoPiece => "That piece isn’t in the locker any more."
                     .Worn => "Your buddy is wearing that."
@@ -658,6 +662,19 @@ fn Game.hear(mut g: Game) needs { Speaker } {
             .Won { find } => {
                 let .Gear { piece } = g.dive.haul[find].thing else { continue }
                 g.hud.tell("The evening’s prize has come loose: ${piece.name()}. Bring it up to keep it.", tier_ink(piece.tier()), 7.0)
+            }
+            .GaveUp { who, finds } => {
+                let place = g.dive.place.lines[g.dive.line].name.clone()
+                if who == g.me {
+                    g.was = g.dive.bodies()
+                    g.focus = to_v3(g.dive.divers[g.me].body.at)
+                }
+                g.hud.tell(if who != g.me { "Your buddy gave up, and starts again at $place." } else if finds == 0 { "You start again at $place." } else { "You start again at $place. Your bag’s finds are back where you found them." }, PAPER, 5.0)
+            }
+            .WentOn { who, finds } => if who != g.me {
+                g.desk.climbed_out(g.shelf, false, finds)
+                Speaker.play(g.voices.climbed, 0.3, 1.0, 0.0)
+                g.hud.tell(if finds == 0 { "You go on without your buddy. They can join you later." } else { "You go on without your buddy, and what they carried is logged. They can join you later." }, PAPER, 6.0)
             }
             .CalledOff => g.hud.tell("A calm evening again. The animals are as you left them.", PAPER, 5.0)
             .Again => {
@@ -979,7 +996,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         sub: g.dive.sub_of(area)
         camera
         muted: g.muted
-        buddy: if g.line.open && !g.dive.divers[other].here { "Invite a buddy · [I] copies the address" } else if g.dive.waits { "Calling the surface…" } else if !g.line.open && g.line.party.len() > 0 { "This dive is not kept · Reload to call again" } else { "" }
+        buddy: if g.line.open && !g.dive.divers[other].here { gone_words(g.dive, g.me) } else if g.dive.waits { "Calling the surface…" } else if !g.line.open && g.line.party.len() > 0 { "This dive is not kept · Reload to call again" } else { "" }
         waiting: g.dive.waits && g.line.lost
         divers: [to_v3(bodies[0].at), to_v3(bodies[1].at)]
         beasts, drone, named, aimed, sounded: g.gadgets.sounded > 0.0, hush

@@ -102,6 +102,7 @@ pub fn Dive.travel(mut d: Dive, reef: Reef) {
         d.divers[i].grasp = .Idle
         d.heading[i] = .None
         d.asks[i] = .None
+        if !d.divers[i].here && d.divers[i].aside == Aside.No { d.divers[i].aside = .Went }
     }
     d.log.zone = reef.zone
     d.log.version += 1

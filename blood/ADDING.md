@@ -88,6 +88,14 @@ To look at an evening without a party, add `&night=1`, `&restless=1` or both to 
 
 Re-rigging is in `rules/rerig.blood` and `client/rerig.blood`. A line moves only between pieces for the same slot, so it never goes where it could not have been rolled.
 
+## A diver in trouble
+
+One diver's trouble must never end the dive for both. The rules are in `rules/stranded.blood`, and their words in `client/stranded.blood`.
+
+A diver out of air for `GIVES_UP_AFTER` may hold the key to start again at the last line. What they had not logged goes back where it was found, and the plate says so first. A rescue stays better: it is quicker and keeps the bag, and giving up does nothing while a buddy has hold of them. The tide carries a diver out of air only as they sink, so they lie near where they fell. If you put in a gate or anything else that can part two divers, check that a buddy can get past it, or that the last line is on the right side of it.
+
+A diver who drops out in the water keeps their place for `GRACE`. After that their buddy, at the station, can go on without them. That brings them out of the water and logs their bag, or puts it back if they were out of air. It never frees their seat, so nobody can be put out of the dive. They come back to wherever the party is, with their kit and gear, for as long as `HOLD`. Anything new that waits for everyone to be out of the water should ask `Dive.stays` and `aboard`, as `Dive.leaves_for` does, and then going on frees it too.
+
 ## A page of the case
 
 All of it is in `rules/case.blood`: a line in `CasePage` and its words, then its questions in `Question`, their page in `Question.page` and their puzzles. Saves hold questions and answers by name. Each question's figure goes in `place_in` and `Hud.figure` in `client/board.blood`; draw it in a file of your own, as `client/page_two.blood` does.

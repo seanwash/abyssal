@@ -51,6 +51,15 @@ fn Dive.pass_lines(mut d: Dive) {
 /// Diver `i` climbs out and logs what they bagged.
 fn Dive.climb(mut d: Dive, i: u64) {
     d.line = d.nearest_line(d.divers[i].body.at)
+    let finds = d.bring_up(i)
+    d.divers[i].aboard = true
+    if d.line == d.place.lines.len() - 1 { d.divers[i].kept = false }
+    d.divers[i].body.vel = P3.ZERO
+    d.events.push(Event.Climbed { who: i, finds })
+}
+
+/// Logs what is in diver `i`'s bag. Returns how much that was.
+fn Dive.bring_up(mut d: Dive, i: u64) -> u64 {
     let finds: Vec<Find> = []
     let trip = d.log.trips + 1
     let gear: u64 = 0
@@ -72,13 +81,11 @@ fn Dive.climb(mut d: Dive, i: u64) {
             }
         }
     }
-    d.divers[i].aboard = true
-    if d.line == d.place.lines.len() - 1 { d.divers[i].kept = false }
-    d.divers[i].body.vel = P3.ZERO
-    d.events.push(Event.Climbed { who: i, finds: finds.len() + gear })
+    let all = finds.len() + gear
     // An empty bag leaves what the trip before brought still marked new.
-    if finds.len() + gear > 0 { d.log.locker.fresh = gear }
+    if all > 0 { d.log.locker.fresh = gear }
     d.log.take(move finds, i, gear)
+    all
 }
 
 /// Diver `i` dives again, with full air.
@@ -112,10 +119,12 @@ fn Dive.go_in(mut d: Dive, reef: Reef, i: u64) {
     Tonight { sky: Sky },
     /// Break up piece `spare` to move its line `line` onto piece `keep`, in the place of `over` if it has no room.
     Rerig { keep: u16, spare: u16, line: u64, over: u64 },
+    /// Go on without a buddy who dropped out in the water and has not come back.
+    GoOn,
 }
 
 /// Why the station would not do it.
-@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Refusal { InWater, StillSick, NoPiece, Worn, KitKept, KitTaken, PrizeWaits }
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Refusal { InWater, StillSick, NoPiece, Worn, KitKept, KitTaken, PrizeWaits, BuddyKept }
 
 /// Does what the diver in seat `who` chose, or says why not. Only a diver at the station can choose.
 pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
@@ -130,6 +139,7 @@ pub fn Dive.choose(mut d: Dive, reef: Reef, who: u64, choice: Choice) {
         .Travel { zone } => d.head_for(who, zone)
         .Tonight { sky } => d.ask_for(who, sky)
         .Rerig { keep, spare, line, over } => d.rerig(who, keep, spare, line, over)
+        .GoOn => d.go_on(reef, who)
     }
     if refused is .Some(why) { d.events.push(Event.Refused { who, why }) }
     d.take_up(reef)

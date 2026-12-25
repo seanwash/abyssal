@@ -1,0 +1,85 @@
+/// What keeps one diver's trouble from ending the dive for both.
+///
+/// - A diver out of air whose buddy has not reached them in a while may give up. They start again at the last
+///   line with full air, and what they had not logged goes back where it was found. A rescue comes first: it
+///   is quicker, it keeps the bag, and the key does nothing while a buddy has hold of them.
+/// - A diver whose page closed or lost the line keeps their place for a while. After that their buddy, at the
+///   station, can go on without them. That brings them out of the water too and logs their bag. It never
+///   takes their seat, so they come back to wherever the party is, with their kit and gear.
+namespace rules
+
+/// Seconds out of air before a diver may give up, and that they then hold the key to do it.
+pub const GIVES_UP_AFTER: f64 = 20.0
+const GIVES_UP_HOLD: f64 = 2.0
+/// Seconds a diver who dropped out has to come back before their buddy can go on without them: enough to
+/// reload the page or to find the network again.
+pub const GRACE: f64 = 60.0
+/// How high over the floor the tide has all its hold on a diver out of air, and none.
+const TUMBLES: f64 = 2.0
+const LIES_STILL: f64 = 0.5
+
+/// What became of a diver while they were away, for their page to say when they are back. `Went` is that the
+/// party went on, `Logged` that their bag was logged too, and `Lost` that they were out of air, so that it went
+/// back where it was found.
+@derive(Copy, Eq, std.Enum, std.EnumTag) pub enum Aside { No, Went, Logged, Lost }
+
+/// Whether diver `i`, out of air, may give up now.
+pub fn Dive.may_give_up(d: Dive, i: u64) -> bool {
+    let v = d.divers[i]
+    v.here && v.down && v.limp >= GIVES_UP_AFTER && d.wiped <= 0.0 && !d.reviving(1 - i)
+}
+
+/// Another step of diver `i`'s key while they are out of air. It counts only steps their own page sent, so a
+/// slow line never holds the key for them, and only a press begun since they could give up.
+fn Dive.lean_on(mut d: Dive, i: u64, act: bool) {
+    let may = d.may_give_up(i)
+    if !may || !act { d.divers[i].quits = 0.0 }
+    if !may { d.divers[i].let_up = false } else if !act { d.divers[i].let_up = true } else if d.divers[i].let_up { d.divers[i].quits += DT / GIVES_UP_HOLD }
+}
+
+/// Another `dt` for whoever is out of air. One who has held the key long enough starts again at the last line.
+fn Dive.tend_fallen(mut d: Dive, reef: Reef, dt: f64) {
+    for i in 0u64..2 {
+        if !d.divers[i].here || !d.divers[i].down { continue }
+        d.divers[i].limp += dt
+        if d.divers[i].quits < 1.0 - 1.0e-6 || !d.may_give_up(i) { continue }
+        let finds = d.bag(i).len()
+        d.give_back(i)
+        d.join(reef, i)
+        d.events.push(Event.GaveUp { who: i, finds })
+    }
+}
+
+/// The share of the tide that carries diver `i`. One out of air is carried as they sink, and lies still on the
+/// bottom, so that their buddy finds them near where they fell.
+fn Dive.carried(d: Dive, reef: Reef, i: u64) -> f64 {
+    let v = d.divers[i]
+    if !v.down || !d.tide.here || d.pump.here && in_basin(v.body.at) { return 1.0 }
+    smooth(LIES_STILL, TUMBLES, v.body.at.y - reef.ground.height_at(v.body.at.x, v.body.at.z))
+}
+
+/// Seconds since diver `i` dropped out, while their place is kept.
+pub fn Dive.away_for(d: Dive, i: u64) -> Option<f64> { if d.divers[i].here || d.holds[i] <= 0.0 { .None } else { .Some(HOLD - d.holds[i]) } }
+
+/// Whether diver `i` dropped out in the water so lately that the dive waits for them.
+pub fn Dive.awaited(d: Dive, i: u64) -> bool { d.away_for(i) is .Some(gone) && gone < GRACE && !d.divers[i].aboard }
+
+/// Whether diver `i` dropped out in the water so long ago that their buddy can go on without them.
+pub fn Dive.left_behind(d: Dive, i: u64) -> bool { d.away_for(i) is .Some(gone) && gone >= GRACE && !d.divers[i].aboard }
+
+/// Diver `who` goes on without their buddy, who comes out of the water as if they had climbed out here. Only
+/// their place in the water goes. One out of air loses what was in their bag, as if they had given up.
+fn Dive.go_on(mut d: Dive, reef: Reef, who: u64) -> Option<Refusal> {
+    let other = 1 - who
+    if !d.left_behind(other) { return .Some(.BuddyKept) }
+    let down = d.divers[other].down
+    let had = d.bag(other).len()
+    if down { d.give_back(other) } else if had > 0 { let _ = d.bring_up(other) }
+    d.divers[other] = Diver {
+        aboard: true, down: false, revive: 0.0, limp: 0.0, body: entry(reef, d.place.lines[d.line].at, other)
+        aside: if had == 0 { .Went } else if down { .Lost } else { .Logged }
+        ..d.divers[other]
+    }
+    d.events.push(Event.WentOn { who: other, finds: if down { 0 } else { had } })
+    .None
+}
