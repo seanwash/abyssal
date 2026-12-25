@@ -36,7 +36,7 @@ struct Alarm { divers: Vec<math.Vec3>, seals: Vec<math.Vec3>, lamps: [Lamp; 2] }
 /// `slot` is where it belongs among the others, each way from -1 to 1, and `faces` the way it points.
 @derive(Copy) struct Minnow { at: math.Vec3, vel: math.Vec3, faces: math.Vec3, slot: math.Vec3, beat: f32, fright: f32 = 0.0, size: f32 }
 
-@derive(Copy, Eq) enum Haven { Channel, Gate }
+@derive(Copy, Eq) enum Haven { Channel, Gate, Jetty }
 struct School { haven: Haven, all: Vec<Minnow> }
 
 /// Perch that live round one tuft of eelgrass, or the foot of a pier.
@@ -85,7 +85,7 @@ fn Wildlife.settle(reef: rules.Reef) -> Wildlife needs { Gpu } {
         troops: [Troop.of(seal_body(), SWIMMER), Troop.of(topsmelt_body(), SWIMMER), Troop.of(perch_body(), SWIMMER), Troop.of(crab_body(), WALKER), Troop.of(siphon_body(), BURROWER), Troop.of(wader_body(), WADER)]
     }
     let rng = rules.Rng.new(88)
-    for (haven, n) in [(Haven.Channel, 34u64), (Haven.Gate, 26)] {
+    for (haven, n) in [(Haven.Channel, 34u64), (Haven.Gate, 26), (Haven.Jetty, 40)] {
         let s = School { haven, all: [] }
         for _i in 0..n { s.all.push(Minnow.new(math.Vec3.ZERO, 0.29 + rng.next().to_f32() * 0.09, mut rng)) }
         w.schools.push(move s)
@@ -215,6 +215,12 @@ fn School.place(s: School, d: rules.Dive, clock: f64) -> (math.Vec3, math.Vec3, 
         let u = 124.0 + std.f64.sin(clock * 0.045) * 5.0
         let at = rules.uv(u, 7.4 + std.f64.sin(clock * 0.07) * 0.8)
         return (to_v3(at.at_height(-3.7 + std.f64.sin(clock * 0.11) * 0.4)), to_v3(rules.ebb_at(at).0.at_height(0.0)), 1.0)
+    }
+    if s.haven == Haven.Jetty {
+        // Nothing swims here until the pump is still. Then they come in from the harbour, the first in a long time.
+        let back = if d.quiet() { rules.smooth(10.0, 26.0, d.pump.gone) } else { 0.0 }
+        let out_ = if back > 0.0 { 24.0 - 17.5 * back } else { 90.0 }
+        return (to_v3(rules.by_pump(std.f64.sin(clock * 0.09) * 5.5 * back, out_ + std.f64.sin(clock * 0.13) * 1.5, 3.0 + std.f64.sin(clock * 0.17) * 0.6)), to_v3(rules.uv(0.0, 1.0).at_height(0.0)), 1.0)
     }
     // It waits in the pool before the flap, goes out as the ebb opens it, and is back before the flood shuts it.
     let now = d.tide.now(clock)

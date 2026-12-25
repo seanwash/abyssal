@@ -117,7 +117,7 @@ pub fn Meadow.plant(reef: rules.Reef) -> Meadow needs { Gpu } {
         for i in 0..((b.u1 - b.u0) / SPACING).to_u64() {
             let map = rules.uv(b.u0 + (i.to_f64() + rng.next()) * SPACING, b.v0 + (j.to_f64() + rng.next()) * SPACING)
             let floor = reef.floor_at(map)
-            let k = thick_at(map, floor.y)
+            let k = if rules.at_jetty(map) { 0.0 } else { thick_at(map, floor.y) }
             if rng.next() > k { continue }
             let (way, share) = rules.ebb_at(map)
             let flow = way.at_height(0.0)

@@ -74,6 +74,8 @@ pub struct View {
     weed: Look
     flesh_look: Look
     built: Look
+    /// Steel and bronze that stand still, and give way before a diver as rock does.
+    hull: Look
     speck: u32
     bubble: u32
     haze: u32
@@ -135,6 +137,7 @@ pub fn View.open() -> View needs { Gpu } {
         weed: look(BLADE_VS, BLADE_FS)
         flesh_look: look(FLESH_VS, "${MATTER}${PELT}${HIDES}${CLOTHES}${FLESH_FS}")
         built: look(BUILT_VS, BUILT_FS)
+        hull: look(FLESH_VS, "${MATTER}${PELT}${HIDES}${CLOTHES}${FLESH_FS.replace("void main() {", "void main() {\n  cutaway(p);")}")
         speck: Gpu.program("${HEAD}${NOISE}${TORCH}${SPECK_VS}", "${HEAD}${SPECK_FS}")
         bubble: Gpu.program("${HEAD}${BUBBLE_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${BUBBLE_FS}")
         haze: Gpu.program("${HEAD}${SCREEN_VS}", "${HEAD}${NOISE}${TORCH}${LIGHT}${HAZE_FS}")
@@ -271,6 +274,8 @@ pub fn View.draw(
     for c in creatures { c.draw_home() }
     Gpu.use_program(v.built.cast, v.globals)
     scenery.draw_built(m.camera)
+    Gpu.use_program(v.hull.cast, v.globals)
+    scenery.draw_hull(m.camera)
     scenery.wild.draw(v.globals, true)
 
     v.set_extra(0.0, 0.0, 0.0, 0.0)
@@ -286,6 +291,8 @@ pub fn View.draw(
     for c in creatures { c.draw_home() }
     Gpu.use_program(v.built.seen, v.globals)
     scenery.draw_built(m.camera)
+    Gpu.use_program(v.hull.seen, v.globals)
+    scenery.draw_hull(m.camera)
     scenery.wild.draw(v.globals, false)
     Gpu.use_program(v.kelp.seen, v.globals)
     forest.draw_blades()

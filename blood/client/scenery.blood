@@ -49,7 +49,7 @@ fn build_under(b: rules.Bounds) -> Chunk needs { Gpu } {
     let m = Mesh.new()
     for v in [b.v0 - 30.0, b.v1 + 30.0] {
         for u in [b.u0 - 30.0, b.u1 + 30.0] {
-            m.v3(to_v3(rules.uv(u, v).at_height(-9.0)))
+            m.v3(to_v3(rules.uv(u, v).at_height(-12.5)))
             m.v3(v3(0.0, -1.0, 0.0))
             for x in [0.0f32, 0.0, 0.0, 1.0] { m.verts.push(x) }
         }
@@ -153,3 +153,9 @@ pub fn Scenery.draw_growth(s: Scenery, cam: Camera) needs { Gpu } { s.growth.dra
 pub fn Scenery.draw_meadow(s: Scenery, globals: [f32], cam: Camera) needs { Gpu } { s.meadow.draw(globals, cam) }
 
 pub fn Scenery.draw_built(s: Scenery, cam: Camera) needs { Gpu } { s.built.draw(cam) }
+
+/// The ebb pump's hull, where there is one.
+pub fn Scenery.draw_hull(s: Scenery, cam: Camera) needs { Gpu } {
+    // Far from it, one of the jetty's piles off the plate stands in, so that its shader is ready before a diver comes.
+    if s.built.hull is .Some(hull) { Gpu.draw(if cam.sees(to_v3(rules.by_pump(0.0, 0.0, 4.0)), 15.0) { hull } else { s.built.pieces[1].mesh }, 1) }
+}

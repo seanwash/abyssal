@@ -124,6 +124,7 @@ fn slough_reef() -> Reef {
     let p = Placer.on(pl, slough_bed)
     let r = (move p).reef(.ElkhornSlough, pl)
     raise_piles(r.ground, mut r.boulders)
+    raise_jetty(r.ground, mut r.boulders)
     r.rocks = RockGrid.build(r.boulders)
     r
 }

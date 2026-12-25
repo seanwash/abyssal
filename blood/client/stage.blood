@@ -66,6 +66,7 @@ fn Game.settle_in(mut g: Game) needs { Gpu, Speaker } {
     g.line.arrive()
     g.machine.arrive()
     g.hammers.arrive(g.dive)
+    g.engine.arrive(g.dive.pump)
     g.bubbles.all.clear()
     g.takes.clear()
     g.was = g.dive.bodies()

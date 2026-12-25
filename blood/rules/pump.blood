@@ -15,7 +15,7 @@
 /// the water over the lanes is always free.
 ///
 /// The bare key is enough. What else helps: the harpoon cuts ropes and breaks mites from afar, a sonar ping
-/// stuns mites and shows which mouth is next, and the field medic's shears are quicker at ropes and works.
+/// stuns mites, and the field medic's shears are quicker at ropes and works.
 namespace rules
 
 pub const MOUTHS: u64 = 3

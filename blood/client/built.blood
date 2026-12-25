@@ -73,6 +73,8 @@ pub struct Built {
     pieces: Vec<Piece>
     /// The Tide Gate's flap, the one thing built that moves.
     flap: Option<u32> = Option<u32>.None
+    /// The ebb pump's hull, which is steel and bronze and so has a shader of its own.
+    hull: Option<u32> = Option<u32>.None
 }
 
 fn made_of(color: u32, kind: f32) -> Skin { Skin { mottle: kind, ..Skin.plain(color) } }
