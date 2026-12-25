@@ -185,8 +185,8 @@ pub fn lingcod_words() -> Words {
         calm: "It settles over its eggs."
         busy: "It’s coiling: slip aside. It keeps your place in the song"
         sung: "Its song, whole. It settles back toward its eggs."
-        calmed: "You calmed the lingcod. Its violet glow drains away."
-        calmed_by_buddy: "Your buddy calmed the lingcod. Its violet glow drains away."
+        calmed: "You calmed the lingcod. The bruises fade from its skin."
+        calmed_by_buddy: "Your buddy calmed the lingcod. The bruises fade from its skin."
     }
 }
 

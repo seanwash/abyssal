@@ -103,7 +103,7 @@ fn Sculpin.at(f: Sculpin, x: f32, y: f32, z: f32, nod: f32) -> math.Vec3 {
 
 pub fn Mesh.sculpin(mut m: Mesh, f: Sculpin, health: Health) {
     let up = f.body.up
-    // The sick violet gives way to red as it flushes, so its temper reads at a glance.
+    // Its bruises give way to red as it flushes, so its temper reads at a glance.
     let ill = if f.unseen { 0.0 } else { health.ill() * (1.0 - 0.95 * f.flush) }
     let glow = if f.unseen { math.Vec3.ZERO } else { Health { singing: health.singing * 0.8, ..health }.signs(f.flare * 0.5).scale(0.26).add(v3(0.75, 0.07, 0.02).scale(f.flush * f.flush * 0.30)) }
     // Every point of it is moved below, so every point is sent.

@@ -259,12 +259,14 @@ pub fn Mother.lap(w: Mother) -> Frame {
 
 /// The light on her fur: the note she sings, and gold once she is well.
 fn otter_glow(h: Health, well: f32) -> math.Vec3 { h.signs(0.0).scale(0.16).add(v3(0.95, 0.66, 0.34).scale(well * 0.03)) }
-/// It shows in her paws, and flares when they shake.
-fn Mother.ache(w: Mother, h: Health) -> math.Vec3 { rgb(0x9b5cff).scale(h.sick * (0.08 + 0.42 * w.lie.shake)) }
+/// Her sickness shows in her paws, the plum of her bruises, and flares when they shake.
+fn Mother.ache(w: Mother, h: Health) -> math.Vec3 { rgb(0xc44bb0).scale(h.sick * (0.08 + 0.42 * w.lie.shake)) }
 
 pub fn Mesh.mother(mut m: Mesh, w: Mother, health: Health) {
     m.near = true
-    m.otter(w.body, w.lie, otter_glow(health, w.well), w.ache(health), health.ill())
+    // Hers fades slower than `Health.ill`, to last through every song, and the end of it goes as she has her pup back.
+    let ill = health.sick * (1.6 - 0.6 * health.sick) * (1.0 - health.relief * 0.3)
+    m.otter(w.body, w.lie, otter_glow(health, w.well), w.ache(health), ill)
     m.near = false
 }
 

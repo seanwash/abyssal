@@ -68,7 +68,7 @@ Another kind of machine needs a field of its own in `Dive`, in `Evening`, in bot
 
 ## Wildlife
 
-Healthy animals that live in the background are not in `creatures.blood`. Nothing can aim at, hurt or bump into them, and they never glow, because a glow means a sick animal.
+Healthy animals that live in the background are not in `creatures.blood`. Nothing can aim at, hurt or bump into them, and they never glow or bruise, because both mean a sick animal.
 
 Harbor seals come to look at divers, so the server moves them, in `rules/seal.blood`. To put one in another zone, give its `Place` a `Haunt` in `seals`: where it hauls out, and the places in the water it swims between. Keep it away from anything that needs a diver's attention.
 
