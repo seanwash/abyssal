@@ -5,7 +5,7 @@ namespace client
 /// The key that shows them, from the shelf.
 pub const EVENINGS: str = "KeyN"
 
-/// Moonlight for night, and for restless the blue of the notes on the plate.
+/// Moonlight for night, and for restless the violet an animal flashes on a changed note.
 const MOON: Ink = Ink { r: 0.45, g: 0.80, b: 0.92, a: 1.0 }
 const STIR: Ink = Ink { r: 0.74, g: 0.66, b: 0.96, a: 1.0 }
 
@@ -36,8 +36,8 @@ fn Desk.press_evenings(mut k: Desk, d: rules.Dive, s: rules.Shelf, code: str) ->
     }
     let all = evenings(s)
     let .Some(now) = k.offered(d, s) else {
-        // Opens on what your buddy asks for, or else on the first rough one.
-        k.evening = .Some(s.outlook.asks[0] ?? s.outlook.asks[1] ?? all[1].sky)
+        // Opens on what one of you asks for, or else on a rough evening that is on, or the first there is.
+        k.evening = .Some(s.outlook.asks[0] ?? s.outlook.asks[1] ?? (if d.tonight.rough() { d.tonight } else { all[1].sky }))
         return .Taken
     }
     if code == EVENINGS {
