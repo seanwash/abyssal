@@ -286,7 +286,8 @@ fn Drone.back_off(mut m: Drone, seconds: f64) {
     if m.doing is .Charge { .. } { m.doing = .Cool { left: COOLS } }
 }
 
-/// The diver it goes for: the nearest it can see. It keeps its prey unless another comes three metres nearer.
+/// The diver it goes for: the nearest it can see, out of the gate's surge, where nobody could swim clear of a
+/// shock. It keeps its prey unless another comes three metres nearer.
 fn Dive.drone_prey(d: Dive) -> Option<u64> {
     let m = d.drone
     let best = Option<u64>.None
@@ -294,7 +295,7 @@ fn Dive.drone_prey(d: Dive) -> Option<u64> {
     for i in 0u64..2 {
         if !d.divers[i].swimming() || !m.sees[i] || d.divers[i].body.at.dist(d.place.corner(0)) > d.place.leash { continue }
         let far = d.divers[i].body.at.dist(m.body.at)
-        if far > SIGHT { continue }
+        if far > SIGHT || d.gate.share_at(d.divers[i].body.at) > 0.0 { continue }
         if m.prey == .Some(i) {
             if m.grudge > 0.0 { return .Some(i) }
             far -= 3.0
