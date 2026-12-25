@@ -54,6 +54,7 @@ fn still_caption(d: rules.Dive, me: u64) -> Option<Caption> {
     let grass = d.place.zone == rules.Zone.ElkhornSlough
     if d.rafts(me) { return .Some(Caption { act: (if grass { "You drift with the eelgrass, and hardly use any air." } else { "You drift with the kelp, and hardly use any air." }).clone() }) }
     if d.divers[me].dug_in() { return .Some(Caption { act: "You’re dug in. Nothing can shove you." }) }
-    if d.target(me) is rules.Target.Frond { return .Some(Caption { act: (if grass { "Hold [Space] to hold on to the eelgrass" } else { "Hold [Space] to hold on to the kelp" }).clone() }) }
+    // How to reach a find near by matters more.
+    if d.target(me) is rules.Target.Frond && d.find_past_reach(me).is_none() { return .Some(Caption { act: (if grass { "Hold [Space] to hold on to the eelgrass" } else { "Hold [Space] to hold on to the kelp" }).clone() }) }
     .None
 }

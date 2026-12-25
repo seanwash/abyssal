@@ -786,7 +786,8 @@ fn Hud.question(mut h: Hud, d: rules.Dive, me: u64, s: rules.Shelf, b: Pinboard,
     }
     let missing = c.missing(q)
     if missing > 0 {
-        let end = h.wrapped("${standing(d, me, s, q).0}${if missing < q.puzzle().needs.len() && s.seeks(q).len() > 0 { ". ${s.seeks(q)}" } else { "" }}", x, y + 20.0 * size, width, 25.0 * size, body)
+        let stands = standing(d, me, s, q).0
+        let end = h.wrapped("$stands${if missing < q.puzzle().needs.len() && s.seeks(q).len() > 0 { "${if stands.ends_with(".") { "" } else { "." }} ${s.seeks(q)}" } else { "" }}", x, y + 20.0 * size, width, 25.0 * size, body)
         return if s.follows(d) == .Some(q) { h.wrapped("In the water, a mark leads the way.", x, end + 32.0 * size, width, 25.0 * size, body) } else { end }
     }
     if q == rules.Question.Machine && b.to_join(s) { return h.wrapped("The hammer’s plate is torn down one side. Slide it up to the brass plate, where the rest was filed away.", x, y + 20.0 * size, width, 25.0 * size, body) }

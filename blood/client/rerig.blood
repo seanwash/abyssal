@@ -86,7 +86,7 @@ fn Browse.hold_rig(mut b: Browse, s: rules.Shelf, keep: rules.Hung, r: Rig, held
 /// The lines to choose from, each with the spare it comes off, dim where it can't be moved or would do nothing now.
 fn Hud.rig_list(mut h: Hud, has: rules.Having, s: rules.Shelf, keep: rules.Hung, moves: [Move], r: Rig, p: Spread) {
     let y = h.head("MOVE SOMETHING ONTO ${keep.piece.name().upper()}", p.x, p.top + 13.0) - 6.0
-    y = h.wrapped(if keep.piece.tier() == rules.Tier.Rare { "The spare is broken up for good. A rare piece can take new lines again and again, and one power." } else { "The spare is broken up for good. ${if keep.piece.tier() == rules.Tier.Named { "This takes one more power, and one new line or knack" } else { "This takes one new line" }}, and what it has can always be raised." }, p.x, y + 14.0, p.wide, 24.0, Set { size: 20.0, ink: SOFT }) + 18.0
+    y = h.wrapped(if keep.piece.tier() == rules.Tier.Rare { "The spare is broken up for good. A rare piece can take new lines again and again, and one power." } else { "The spare is broken up for good. ${if keep.piece.tier() == rules.Tier.Named { if keep.piece.rerigged() { "This has had its one new line or knack. It takes one more power" } else { "This takes one more power, and one new line or knack" } } else if keep.piece.rerigged() { "This has had its one new line" } else { "This takes one new line" }}, and what it has can always be raised." }, p.x, y + 14.0, p.wide, 24.0, Set { size: 20.0, ink: SOFT }) + 18.0
     let high: f32 = 35.0
     let rows = std.num.max(((p.foot - y) / high).to_u64(), 1)
     let at = std.num.min(r.at, moves.len() - 1)

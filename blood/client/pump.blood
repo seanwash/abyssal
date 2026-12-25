@@ -460,7 +460,7 @@ fn pump_caption(d: rules.Dive, me: u64) -> Option<Caption> {
     if k.wrecked() {
         if (at.u - rules.PUMP.u).abs() < 7.0 && out < 4.0 - rules.GRILLE && out > -rules.GRILLE { return .Some(Caption { act: "The pipe goes on through the grille, into the dark." }) }
         if !rules.in_basin(v.body.at) || out > 9.0 || k.gone < 5.0 { return .None }
-        return .Some(Caption { kick: "WRECKED", title: "The ebb pump", act: "Its middle mouth has fallen open. There is a way through." })
+        return .Some(Caption { kick: "WRECKED", title: "The ebb pump", act: (if v.body.at.y - rules.PUMP_FLOOR > rules.THROUGH_TOP - rules.DIVER.h { "Its middle mouth has fallen open. Sink [J]: there is a way through" } else { "Its middle mouth has fallen open. There is a way through" }).clone() })
     }
     if !rules.in_basin(v.body.at) { return .None }
     let high = v.body.at.y - rules.PUMP_FLOOR
@@ -492,7 +492,8 @@ fn pump_act(d: rules.Dive, me: u64, target: rules.Target) -> (str, bool) {
     if target is .Works { return (if acting { "It’s giving. Keep holding [Space]" } else { "Hold [Space] to wreck its works" }, false) }
     if k.breath == rules.Breath.Chokes {
         let up = rules.works_at().y - v.body.at.y
-        return (if up > 1.0 { "Its works are bare: get up [K] to them, over the middle mouth" } else if up < -1.0 { "Its works are bare: sink [J] to them, over the middle mouth" } else { "Its works are bare: swim in to them, over the middle mouth" }, true)
+        let aside = rules.PUMP.u - rules.to_map(v.body.at.x, v.body.at.z).u
+        return (if aside > 1.5 { "Its works are bare: swim right [D] to them, over the middle mouth" } else if aside < -1.5 { "Its works are bare: swim left [A] to them, over the middle mouth" } else if up > 1.0 { "Its works are bare: get up [K] to them, over the middle mouth" } else if up < -1.0 { "Its works are bare: sink [J] to them, over the middle mouth" } else { "Its works are bare: swim in to them, over the middle mouth" }, true)
     }
     if target is .Mite { .. } { return (if bare { "Tap [Space] to hit the mite" } else { "Press [Space] to shoot the mite" }, !bare && v.reload > 0.0) }
     if target is .Rope { rope, by_hand } {
