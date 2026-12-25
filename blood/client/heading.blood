@@ -23,10 +23,12 @@ fn Game.makes_out(g: Game, p: math.Vec3) -> bool {
     (1.0 - std.f32.exp(-(way / (g.mood.reach * LAMP_REACH * sight(g.dive.divers[g.me]) * 1.45)).pow(1.7))) * g.mood.dark < LOST
 }
 
-/// How far off, as a mark says it. Right over a place or under it, that is how far down or up it lies.
+/// How far off, as a mark says it. Right over a place or under it, that is how far down or up it lies. One that is
+/// both deeper and farther in shows on top of the diver, so near by a mark says how much deeper too.
 fn how_far(far: f64, down: f64) -> str {
     if far < 6.0 && down > far { return "${down.to_u32()} m down" }
     if far < 6.0 && -down > far { return "${(-down).to_u32()} m up" }
+    if far < 30.0 && down > 3.0 { return "${far.to_u32()} m, and ${down.to_u32()} m down" }
     "${far.to_u32()} m"
 }
 
@@ -59,26 +61,27 @@ fn Game.marks_back(g: Game, words: str) -> Mark {
 /// nothing to steer by.
 fn Game.way_out(g: Game) -> Option<Mark> { if !g.dive.divers[g.me].swimming() || g.dive.bag(g.me).len() == 0 && !g.dive.tonight.night { .None } else { .Some(g.marks_back("")) } }
 
-/// The way to where the party's question sends them. With nowhere left to look here, that is the next line on a
-/// rough evening, whose animals are all along the row, and else the station, if the board or another zone has
-/// something for them.
+/// The way to a place, until a diver is within `near` of it.
+fn Game.marks_place(g: Game, name: str, place: rules.P3, near: f64) -> Option<Mark> {
+    let at = g.dive.divers[g.me].body.at
+    let end = rules.to_map(place.x, place.z)
+    let way = g.stage.reef.way(rules.to_map(at.x, at.z), end)
+    if way.far < near && (place.y > 0.0 || (place.y - at.y).abs() < near) { return .None }
+    let there = way.first.u == end.u && way.first.v == end.v
+    let deep = if there && place.y <= 0.0 { place.y } else { at.y }
+    let to = to_v3(way.first.at_height(deep))
+    .Some(Mark { at: to, words: "${bound_for(name, way)} · ${how_far(way.far, at.y - deep)}", ink: PAPER, end: there, clear: if there && g.makes_out(to) { [to] } else { [] } })
+}
+
+/// The way to where the party's question sends them. With nowhere left to look here, that is an animal the prize
+/// of a rough evening waits for, and else the station, if the board or another zone has something for them.
 fn Game.way_on(g: Game) -> Option<Mark> {
     if !g.dive.divers[g.me].swimming() { return .None }
     let rough = g.dive.tonight.rough()
     // A party that is offered rough evenings knows its way about, though a diver new to it may not.
     if !rough && (!g.lessons.knows(.Log) || g.lessons.lead(g.dive, g.me).is_some()) { return .None }
-    let at = g.dive.divers[g.me].body.at
-    if g.shelf.goal(g.dive) is .Some((goal, place)) {
-        let way = g.stage.reef.way(rules.to_map(at.x, at.z), goal.at)
-        if way.far < goal.near && (place.y > 0.0 || (place.y - at.y).abs() < goal.near) { return .None }
-        let there = way.first.u == goal.at.u && way.first.v == goal.at.v
-        let deep = if there && place.y <= 0.0 { place.y } else { at.y }
-        let to = to_v3(way.first.at_height(deep))
-        return .Some(Mark { at: to, words: "${bound_for(goal.name, way)} · ${how_far(way.far, at.y - deep)}", ink: PAPER, end: there, clear: if there && g.makes_out(to) { [to] } else { [] } })
-    }
-    if rough {
-        if g.dive.line_ahead(at) is .Some(line) { return .Some(g.marks_line(line, g.stage.reef.way(rules.to_map(at.x, at.z), g.dive.place.lines[line].at), "", PAPER)) }
-    }
+    if g.shelf.goal(g.dive) is .Some((goal, place)) { return g.marks_place(goal.name, place, goal.near) }
+    if rough { if g.dive.still_sick() is .Some((name, place)) { return g.marks_place(name, place, rules.BULKY) } }
     // The way back is marked already.
     if g.way_out().is_some() { return .None }
     if g.shelf.loose().len() > 0 || board_news(g.dive, g.me, g.shelf).0.len() > 0 { return .Some(g.marks_back("")) }

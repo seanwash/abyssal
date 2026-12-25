@@ -11,7 +11,7 @@ pub struct Goal { pub item: Item, pub name: str, pub at: Uv, pub near: f64 }
 /// How near a place its mark goes out: a small find, an animal or a machine, something still in hiding, and
 /// something that a curious diver should find for themselves.
 const AT_HAND: f64 = 3.0
-const BULKY: f64 = 10.0
+pub const BULKY: f64 = 10.0
 const HIDING: f64 = 20.0
 const TUCKED: f64 = 10.0
 
@@ -138,6 +138,18 @@ pub fn Shelf.goal(s: Shelf, d: Dive) -> Option<(Goal, P3)> {
     best
 }
 
+/// Where an animal lies that the evening still waits for, and what the plate calls that place. Both divers are
+/// sent to the same one.
+pub fn Dive.still_sick(d: Dive) -> Option<(str, P3)> {
+    let best = Option<P3>.None
+    for b in d.beasts {
+        if b.calm || !b.awaited() || best is .Some(p) && d.strays(b.body.at) >= d.strays(p) { continue }
+        best = .Some(b.body.at)
+    }
+    let at = best?
+    .Some((d.place.areas[area_at(d.place.areas, at.x, at.z)].name.clone(), at))
+}
+
 fn Thing.is(t: Thing, i: Item) -> bool { match t { .Find { item } => item == i, _ => false } }
 
 /// Follows `q` from now on, for the whole party.
@@ -176,6 +188,10 @@ fn Reef.swims_straight(r: Reef, a: Uv, b: Uv, lands: bool) -> bool {
             let p = uv(a.u + (b.u - a.u) * k - (b.v - a.v) * side, a.v + (b.v - a.v) * k + (b.u - a.u) * side).at_height(0.0)
             if r.ground.height_at(p.x, p.z) > TOO_SHALLOW { return false }
         }
+        // Nor does it show the ebb pump, whose way through is so narrow that a diver has to be right in front of it.
+        let on = Uv { u: a.u + (b.u - a.u) * k, v: a.v + (b.v - a.v) * k }
+        let off = (on.u - PUMP.u).abs()
+        if r.zone == .ElkhornSlough && on.v > PUMP.v - 0.3 && on.v < PUMP.v + PUMP_DEEP + 0.3 && off < FACE_HALF + 2.0 && off > THROUGH_HALF * 0.5 { return false }
         gone += 1.0
     }
     true
@@ -184,13 +200,14 @@ fn Reef.swims_straight(r: Reef, a: Uv, b: Uv, lands: bool) -> bool {
 /// The mouths of the Tide Gate's tunnel.
 const TIDE_MOUTHS: [Uv; 2] = [Uv { u: TUNNEL_U, v: DIKE[0] - 1.5 }, Uv { u: TUNNEL_U, v: DIKE[1] + 1.5 }]
 
-/// The channel, with the mouths of the Tide Gate on it.
+/// The channel, with the mouths of the Tide Gate on it, and on through the middle of the ebb pump.
 fn channel() -> Vec<Uv> {
     let out: Vec<Uv> = []
     for i in 0..CHANNEL.len() {
         if i > 0 && CHANNEL[i - 1].v < DIKE[0] && CHANNEL[i].v > DIKE[1] { for m in TIDE_MOUTHS { out.push(m) } }
         out.push(CHANNEL[i])
     }
+    for v in [PUMP.v - 0.8, PUMP.v + PUMP_DEEP + 0.8] { out.push(Uv { u: PUMP.u, v }) }
     out
 }
 
@@ -275,20 +292,6 @@ pub fn Dive.way_back(d: Dive, r: Reef, p: P3) -> (u64, Way) {
         }
     }
     (best, way)
-}
-
-/// How near a line counts as having come to it.
-const AT_LINE: f64 = 8.0
-
-/// The next line on from `p`, past the one a diver there has come to or left behind. There is none past the
-/// last, nor while the nearest line is itself the next.
-pub fn Dive.line_ahead(d: Dive, p: P3) -> Option<u64> {
-    let near = d.nearest_line(p)
-    if near + 1 >= d.place.lines.len() { return .None }
-    let here = to_map(p.x, p.z)
-    let (by, on) = (d.place.lines[near].at, d.place.lines[near + 1].at)
-    let past = (by.u - here.u) * (on.u - here.u) + (by.v - here.v) * (on.v - here.v) < 0.0
-    if past || d.line_away(near, p) < AT_LINE { .Some(near + 1) } else { .None }
 }
 
 /// The lines of this zone the party has reached, any of which it can go in at: the first, where a party begins,

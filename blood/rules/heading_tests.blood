@@ -105,10 +105,28 @@ test "a save from before lines were kept has reached those by its finds" {
     assert l.reached(Zone.ElkhornSlough.place()) == [0u64, 2]
 }
 
-test "the line ahead is the next one past the line a diver has come to or left behind" {
-    let d = Dive.new(Reef.cannery_row(), Log.new())
-    for (u, v, next) in [(112.0f64, -20.0f64, Option<u64>.Some(1)), (90.0, -10.0, .Some(1)), (50.0, 0.0, .None), (32.0, 6.0, .Some(2)), (-10.0, 5.0, .Some(2)), (-100.0, -8.0, .None), (-114.0, -12.0, .None)] {
-        assert d.line_ahead(uv(u, v).at_height(-4.0)) == next
+test "on a rough evening the mark leads to one sick animal after another, and to none once all are calm" {
+    let reef = Reef.cannery_row()
+    let d = at_line(reef, 1, 5.0)
+    d.line = 1
+    assert d.still_sick().is_none()
+    for b in mut d.beasts { if b.mind is .Lingcod(_) || b.mind is .Cabezon(_) || b.mind is .Octopus(_) { b.calm = false } }
+    for nest in [LINGCOD_NEST, CABEZON_NEST] {
+        assert d.still_sick() is .Some((_, at)) && hyp2(to_map(at.x, at.z).u - nest.u, to_map(at.x, at.z).v - nest.v) < 5.0
+        for b in mut d.beasts { if hyp2(to_map(b.body.at.x, b.body.at.z).u - nest.u, to_map(b.body.at.x, b.body.at.z).v - nest.v) < 5.0 { b.calm = true } }
+    }
+    // The octopus holds nobody up.
+    assert d.still_sick().is_none()
+}
+
+test "from behind the wrecked pump the mark leads a diver out through its middle, wherever they set out" {
+    let reef = Zone.ElkhornSlough.reef()
+    for aside in [-3.5f64, 0.0, 2.5, 3.5] {
+        let d = at_line(reef, 2, 5.0)
+        for on in [0.41f64, 3.0] {
+            d.divers[0].body.at = uv(PUMP.u + aside, PUMP.v + PUMP_DEEP + on).at_height(-6.5)
+            assert d.heads_for(reef, HARBOR_LINE, 3.0, -7.0)
+        }
     }
 }
 
