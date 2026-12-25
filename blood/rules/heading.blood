@@ -278,6 +278,14 @@ pub fn Reef.way(r: Reef, a: Uv, b: Uv) -> Way {
     Way { first: path[first], far, through: through.clone() }
 }
 
+/// Where to sink to first, for a diver behind the ebb pump whose way out goes through it and who is too high for that.
+pub fn Reef.dips(r: Reef, w: Way, p: P3) -> Option<P3> {
+    let at = to_map(p.x, p.z)
+    let back = PUMP.v + PUMP_DEEP
+    if r.zone != .ElkhornSlough || (at.u - PUMP.u).abs() > CUT_HALF + 2.0 || at.v < back || w.first.v > back + 1.0 || p.y <= PUMP_FLOOR + THROUGH_TOP - DIVER.h { return .None }
+    .Some(uv(PUMP.u, back).at_height(PUMP_FLOOR + THROUGH_TOP / 2.0))
+}
+
 /// The line that is the shortest swim from `p`, and the way there.
 pub fn Dive.way_back(d: Dive, r: Reef, p: P3) -> (u64, Way) {
     let from = to_map(p.x, p.z)

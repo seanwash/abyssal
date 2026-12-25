@@ -464,7 +464,13 @@ fn pump_caption(d: rules.Dive, me: u64) -> Option<Caption> {
     let at = rules.to_map(v.body.at.x, v.body.at.z)
     let out = rules.PUMP.v - at.v
     if k.wrecked() {
+        if v.air < LOW_AIR {
+            // The machine is over whoever is in the way through it.
+            if (at.u - rules.PUMP.u).abs() > rules.THROUGH_HALF || out > 0.3 || out < -rules.PUMP_DEEP - 0.3 { return .None }
+            return .Some(Caption { act: (if out > -rules.PUMP_DEEP / 2.0 { "Air is low: swim back [S] from under the pump, then rise [K]" } else { "Air is low: swim on [W] from under the pump, then rise [K]" }).clone(), alarm: true })
+        }
         if (at.u - rules.PUMP.u).abs() < 7.0 && out < 4.0 - rules.GRILLE && out > -rules.GRILLE { return .Some(Caption { act: "The pipe goes on through the grille, into the dark." }) }
+        if (at.u - rules.PUMP.u).abs() < 7.0 && out <= -rules.PUMP_DEEP && out > -rules.PUMP_DEEP - 6.0 && v.body.at.y - rules.PUMP_FLOOR > rules.THROUGH_TOP - rules.DIVER.h { return .Some(Caption { act: "Sink [J]: the way out is back through the pump", stuck: true }) }
         if !rules.in_basin(v.body.at) || out > 9.0 || k.gone < 5.0 { return .None }
         return .Some(Caption { kick: "WRECKED", title: "The ebb pump", act: (if v.body.at.y - rules.PUMP_FLOOR > rules.THROUGH_TOP - rules.DIVER.h { "Its middle mouth has fallen open. Sink [J]: there is a way through" } else { "Its middle mouth has fallen open. There is a way through" }).clone() })
     }
