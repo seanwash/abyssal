@@ -143,10 +143,10 @@ fn Drone.faces(m: Drone, p: P3) -> bool {
 pub fn Drone.open_to(m: Drone, p: P3) -> bool { m.gapes() || !m.faces(p) && !(m.doing is .Reel { .. }) && !m.wrecked() }
 
 /// Whether a blow from diver `me` would get through where they are: Oystercatcher's Chisel lets a bolt through
-/// shut plating.
+/// shut plating, though not while it keeps shut tight after losing a section.
 pub fn Dive.gets_through(d: Dive, me: u64) -> bool {
     let v = d.divers[me]
-    d.drone.open_to(v.body.at) || !d.drone.wrecked() && v.carries(.Harpoon) && v.build.has(.Oystercatcher)
+    d.drone.open_to(v.body.at) || !d.drone.wrecked() && !(d.drone.doing is .Reel { .. }) && v.carries(.Harpoon) && v.build.has(.Oystercatcher)
 }
 
 /// Whether nothing solid stands between two points.
