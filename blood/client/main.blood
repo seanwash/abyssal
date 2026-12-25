@@ -1014,7 +1014,7 @@ fn Game.draw(mut g: Game, dt: f32, w: u32, h: u32, dot: f32) needs { Gpu, Speake
         song
         near: spoken
         out: g.way_out()
-        on: g.way_on()
+        on: g.way_on(named)
         lessons: g.lessons
         me: g.me
         place: g.dive.place.areas[area].name.clone()

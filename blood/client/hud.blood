@@ -818,8 +818,7 @@ pub fn Hud.draw(mut h: Hud, d: rules.Dive, r: Reading, dt: f32, w: u32, tall: u3
     if !h.astray(d, r) {
         h.lead(d, r, mut placed)
         h.mark_way(r.out, r.camera)
-        // An animal that needs them comes before the way on.
-        if !(r.near is .Some(n) && !d.beasts[n.beast].calm) && !r.hush && !d.spoils(r.me) { h.mark_way(r.on, r.camera) }
+        if !r.hush && !d.spoils(r.me) { h.mark_way(r.on, r.camera) }
     }
     h.wanted(d, r)
 
