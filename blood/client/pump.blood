@@ -69,9 +69,11 @@ pub fn PumpVoices.open() -> PumpVoices needs { Speaker } {
     let draw = Tape.new(DRAW_LASTS.to_f64())
     draw.hiss(0.0, DRAW_LASTS.to_f64(), 0.008, 0.10, 2.0, 1.0)
     for i in 0..6 { draw.tone(i.to_f64() * 0.433, 0.38, 72.0, 52.0, 0.24, 0.9, 0.0, Swell { attack: 0.03, hold: 0.05, fade: 9.0 }) }
-    // Four knocks closer and closer together, and a whistle that ends as it blasts.
+    // Five knocks closer and closer together, and a whistle that ends as it blasts.
     let cough = Tape.new(rules.COUGHS)
-    for (at, gain) in [(0.0f64, 0.42f64), (0.85, 0.50), (1.50, 0.58), (1.95, 0.64), (2.22, 0.70)] { cough.tone(at, 0.45, 104.0, 40.0, gain, 0.9, 0.0, Swell { attack: 0.003, fade: 9.0 }) }
+    for (at, gain) in [(0.0f64, 0.42f64), (0.85, 0.50), (1.50, 0.58), (1.95, 0.64), (2.22, 0.70)] {
+        cough.tone(at, std.f64.min(0.45, rules.COUGHS - at), 104.0, 40.0, gain, 0.9, 0.0, Swell { attack: 0.003, fade: 9.0 })
+    }
     cough.tone(0.2, 2.28, 230.0, 690.0, 0.12, 0.9, 0.015, Swell { attack: 1.4, hold: 2.28, fade: 4.0 })
     let blast = Tape.new(rules.BLOWS)
     blast.hiss(0.0, 5.0, 0.004, 0.07, 3.0, 0.45)

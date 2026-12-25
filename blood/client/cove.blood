@@ -349,14 +349,14 @@ pub fn Cove.step(mut c: Cove, d: rules.Dive, b: rules.Beast, o: rules.Otter, her
     c.next -= dt
     if keeper is .Nobody && c.next <= 0.0 && !b.calm {
         Speaker.play(c.cry, loud, 0.97 + 0.06 * std.f32.sin(l.clock * 7.0), side)
-        c.next = 2.7
+        c.next = 2.7 + 0.22 * std.f32.sin(l.clock * 1.6)
         c.since = 0.0
         c.called = c.pup.at
         c.replies = 1.45
     }
     if c.replies > 0.0 {
         c.replies -= dt
-        if c.replies <= 0.0 && keeper is .Nobody { Speaker.play(c.answer, loud * 0.8, 1.0, side) }
+        if c.replies <= 0.0 && keeper is .Nobody { Speaker.play(c.answer, loud * 0.8, 1.0 + 0.04 * std.f32.sin(l.clock * 2.9), side) }
     }
     let crying = if c.since < 0.5 || c.since > 0.7 && c.since < 1.35 { 1.0f32 } else { 0.0 }
     let sung = match b.song.pulse(b.notes()) { .Some(p) if b.notes()[p.0].beat == rules.Beat.Short => p.1.to_f32(), _ => 0.0 }

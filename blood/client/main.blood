@@ -645,7 +645,14 @@ fn Game.regulate(mut g: Game, d: rules.Diver, dt: f32) needs { Speaker } {
     g.regulator.next -= dt
     if catch_air || g.regulator.next <= 0.0 {
         let rate = 1.0f32 + 0.42 * (1.0 - (d.air / LOW_AIR).to_f32())
-        Speaker.single(if catch_air { g.voices.catch_air } else { g.voices.shallow }, 0.21, rate)
+        // The pump and tearing ropes mask the regulator. Lift the two catches more
+        // than the breaths between them, and only within earshot of a working pump.
+        let gain = 0.21f32
+        if g.dive.pump.here && !(g.dive.pump.breath is .Sleeps) && !g.dive.pump.wrecked() {
+            let (near, _) = g.heard(rules.by_pump(0.0, 1.0, 2.0), RATTLES)
+            gain += near * (if catch_air { 0.63f32 } else { 0.35f32 })
+        }
+        Speaker.single(if catch_air { g.voices.catch_air } else { g.voices.shallow }, gain, rate)
         g.regulator.next = 2.25 / rate
     }
 }
