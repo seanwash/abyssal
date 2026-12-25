@@ -712,7 +712,7 @@ fn Hud.question(mut h: Hud, d: rules.Dive, me: u64, c: rules.Case, b: Pinboard, 
     if b.at is .Pinned { item, .. } { return h.clue(item, x, y + 20.0 * size, width, size) }
     let body = Set { size: BODY * size, ink: SOFT }
     if solved is .Some(it) {
-        let end = h.wrapped(p.close, x, y + 20.0 * size, width, 26.0 * size, Set { ink: PAPER.fade(late), ..body })
+        let end = h.wrapped(c.close(q), x, y + 20.0 * size, width, 26.0 * size, Set { ink: PAPER.fade(late), ..body })
         h.left("Worked out by ${worked_by(it)}", x, end + 30.0 * size, Set { size: 20.0 * size, ink: GOLD.fade(late) })
         return end + 30.0 * size
     }

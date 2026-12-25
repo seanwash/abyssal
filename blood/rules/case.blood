@@ -233,7 +233,7 @@ pub fn Question.puzzle(q: Question) -> Puzzle {
                 right("noise", "The noise"),
                 wrong("wound", "A wound, or a parasite", "Neither the lingcod’s swab nor the bat ray’s shows one."),
             ]
-            close: "The noise fits. Neither the lingcod nor the bat ray has a wound or a parasite, and she has none of the bloom’s poison. In trials, sound this low harmed the octopus’s relatives. No trial on these animals turned up, so it is not proven."
+            close: "The noise fits. Neither the lingcod nor the bat ray has a wound or a parasite, and the bat ray has none of the bloom’s poison. In trials, sound this low harmed the octopus’s relatives. No trial on these animals turned up, so it is not proven."
         }
         .Water => Puzzle {
             ask: "Which water feeds the bloom?"
@@ -356,6 +356,13 @@ pub fn Case.missing(c: Case, q: Question) -> u64 {
 pub fn Case.solved(c: Case, q: Question) -> Option<Settled> {
     for s in c.settled { if s.question == q && q.puzzle().answers[s.answer].against.is_none() { return .Some(s) } }
     .None
+}
+
+/// What the page says once `q` is answered. A party can settle the sick fish before it meets the otter, so
+/// she is spoken of only once her serum is pinned.
+pub fn Case.close(c: Case, q: Question) -> str {
+    let close = q.puzzle().close
+    if q == .SickFish && c.pins.contains(.OtterSerum) { "$close The otter carries the bloom’s poison, so hers is a different sickness." } else { close }
 }
 
 /// Whether the party has settled on this answer and seen it ruled out.

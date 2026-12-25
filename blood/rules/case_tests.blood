@@ -225,6 +225,20 @@ test "page two's clues wait until page one is worked out, and then need not be f
     }
 }
 
+test "the settled sick fish speak of the otter only once her serum is pinned, however late" {
+    let reef = Reef.cannery_row()
+    let d = at_the_board(reef)
+    d.finish_page_one(reef)
+    // As a save that settled the question before there was an otter has it.
+    let l = Log.read(d.log.write()) ?? Log.new()
+    l.board.verdicts.push(Verdict { question: .SickFish, answer: right_answer(.SickFish), by: [] })
+    let old = Dive.new(reef, move l)
+    old.seat(reef, 0, A)
+    assert !old.shelf(0).case.close(.SickFish).contains("otter")
+    old.choose(reef, 0, .Pin { item: .OtterSerum, question: .SickFish })
+    assert old.shelf(0).case.close(.SickFish).contains("The otter carries the bloom’s poison")
+}
+
 test "either machine's clue asks whose it was, and pinning both leaves the question without an answer" {
     let reef = Reef.cannery_row()
     for first in [Item.DroneHousing, .BrokenSensor] {
