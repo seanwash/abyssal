@@ -104,7 +104,7 @@ float railed(vec3 p) {
 /// Headlights that spill over a deck's railings as something drives along it. They reach a few metres down.
 /// `G[23]` has where the nearest on each deck is along it and how bright; the two decks run opposite ways.
 vec3 headlights(vec3 p) {
-  if (G[23].y + G[23].w <= 0.0) return vec3(0.0);
+  if (G[22].y <= 0.0 || G[23].y + G[23].w <= 0.0) return vec3(0.0);
   float u = (p.x - p.z) * 0.70711 - G[22].x, v = -(p.x + p.z) * 0.70711, sum = 0.0;
   for (int i = 0; i < 2; i++) {
     vec2 car = i == 0 ? G[23].xy : G[23].zw;

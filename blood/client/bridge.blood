@@ -11,8 +11,10 @@ const TYRES_CARRY: f64 = 34.0
 const DRIVES: f32 = 13.0
 const MIDSTREAM: f32 = 64.0
 
-/// Where the decks lie, for the shaders.
-fn decks_over(zone: rules.Zone) -> (f32, f32) { if zone == rules.Zone.ElkhornSlough { (rules.BRIDGE_U.to_f32(), DECKS_APART.to_f32()) } else { (0.0, 0.0) } }
+/// Farther along the slough than this from the bridge, none of it is on the plate.
+const DECKS_SEEN: f64 = 45.0
+/// Where the decks lie, for the shaders. They skip the work of it for a diver too far off to see any.
+fn decks_over(zone: rules.Zone, at: rules.P3) -> (f32, f32) { if zone == rules.Zone.ElkhornSlough && (rules.to_map(at.x, at.z).u - rules.BRIDGE_U).abs() < DECKS_SEEN { (rules.BRIDGE_U.to_f32(), DECKS_APART.to_f32()) } else { (0.0, 0.0) } }
 
 /// An eight-sided pier from the floor through the surface, on a footing the current has scoured bare.
 fn Mesh.pier_leg(mut m: Mesh, foot: math.Vec3, mut rng: rules.Rng) {
