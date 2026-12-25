@@ -31,6 +31,8 @@ pub struct Log {
     pub stilled: bool = false
     /// The divers who have seen the end of page two.
     ended: Vec<str> = []
+    /// The divers who were in on the case. Its end comes by itself to them alone.
+    crew: Vec<str> = []
     /// The station lines the party has reached, each by its zone and its name.
     lines: Vec<str> = []
     /// How many prizes of rough evenings the party has logged.
@@ -73,6 +75,18 @@ fn Log.learn(mut l: Log, who: str, kind: str) {
 /// Whether diver `who` has logged a find or learned a song here.
 fn Log.names(l: Log, who: str) -> bool { l.finds.any({ f => f.by.contains(who) }) || l.known.any({ k => k.who == who }) }
 
+/// Counts `who` in on the case. Once it is worked out, nobody else is.
+fn Log.lets_in(mut l: Log, who: str) { if !l.board.worked_out(.Two) && !l.crew.contains(who) { l.crew.push(who.clone()) } }
+
+/// Everyone who has logged a find, learned a song or settled an answer.
+fn Log.hands(l: Log) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in l.finds { for who in f.by { out.push(who.clone()) } }
+    for k in l.known { out.push(k.who.clone()) }
+    for v in l.board.verdicts { for who in v.by { out.push(who.clone()) } }
+    out
+}
+
 const TITLE: str = "abyssal log 1"
 
 /// The log as the text its file holds, a line to each thing. Whatever else a party keeps writes its
@@ -90,6 +104,7 @@ pub fn Log.write(l: Log) -> str {
     if l.zone != Zone.CanneryRow { out.push("zone ${l.zone.name()}\n") }
     if l.stilled { out.push("stilled pump\n") }
     for who in l.ended { out.push("ended $who\n") }
+    for who in l.crew { out.push("crew $who\n") }
     for line in l.lines { out.push("reached $line\n") }
     if l.prizes > 0 { out.push("prizes ${l.prizes}\n") }
     for line in l.strange { out.push("$line\n") }
@@ -112,6 +127,8 @@ pub fn Log.read(text: str) -> Option<Log> {
         if line.len() == 0 { continue }
         if !l.read_line(line.split(" "))? { l.strange.push(line.clone()) }
     }
+    // A case worked out before the log kept who was in on it.
+    if l.crew.len() == 0 && l.board.worked_out(.Two) { for who in l.hands() { if !l.crew.contains(who) { l.crew.push(who.clone()) } } }
     .Some(l)
 }
 
@@ -131,6 +148,8 @@ fn Log.read_line(mut l: Log, words: [str]) -> Option<bool> {
         l.stilled = true
     } else if words[0] == "ended" && words.len() == 2 {
         l.ended.push(words[1].clone())
+    } else if words[0] == "crew" && words.len() == 2 {
+        l.crew.push(words[1].clone())
     } else if words[0] == "reached" && words.len() > 2 && Zone.from_name(words[1]).is_some() {
         let line = words[1].clone()
         for word in words[2..] { line.push(" $word") }
@@ -162,7 +181,7 @@ pub struct Shelf {
     pub zones: Vec<Zone>
     pub heading: [Option<Zone>; 2]
     pub outlook: Outlook
-    /// Whether page two is worked out and you have yet to see how it ends.
+    /// Whether page two is worked out, you were in on it, and you have yet to see how it ends.
     pub ending: bool
 }
 
@@ -171,7 +190,7 @@ pub fn Shelf.expects(s: Shelf, item: Item) -> bool { s.zones.contains(item.zone(
 
 pub fn Dive.shelf(d: Dive, seat: u64) -> Shelf {
     let l = d.log
-    let s = Shelf { entries: [], trips: l.trips, fresh: [], yours: l.climber == seat, kept: l.kept, gear: d.rack(seat), case: d.case(seat), lines: l.reached(d.place), zones: l.open_zones(), heading: [d.heading[seat], d.heading[1 - seat]], outlook: d.outlook(seat), ending: l.board.worked_out(.Two) && !l.ended.contains(d.who[seat]) }
+    let s = Shelf { entries: [], trips: l.trips, fresh: [], yours: l.climber == seat, kept: l.kept, gear: d.rack(seat), case: d.case(seat), lines: l.reached(d.place), zones: l.open_zones(), heading: [d.heading[seat], d.heading[1 - seat]], outlook: d.outlook(seat), ending: l.board.worked_out(.Two) && l.crew.contains(d.who[seat]) && !l.ended.contains(d.who[seat]) }
     for item in Item.values() {
         let e = Entry { item, count: 0, trip: 0, yours: false, theirs: false }
         for f in l.finds {
