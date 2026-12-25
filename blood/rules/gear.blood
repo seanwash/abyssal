@@ -433,7 +433,7 @@ fn Dive.uncover(mut d: Dive, reef: Reef, i: u64) {
         let free: Vec<P3> = []
         for place in d.place.tide {
             let at = reef.rest_at(place)
-            if !d.haul.any({ l => l.of_tide() && l.lot == Lot.Lying && l.at.dist(at) < 1.5 }) { free.push(at) }
+            if !d.haul.any({ l => l.thing is .Gear { .. } && l.lot == Lot.Lying && l.at.dist(at) < 1.5 }) { free.push(at) }
         }
         if free.len() == 0 { return }
         let at = free[d.chance.below(free.len())]

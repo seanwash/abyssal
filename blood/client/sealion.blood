@@ -72,7 +72,7 @@ fn Lion.swim_step(mut l: Lion, b: rules.Beast, doing: rules.Sealion, dt: f32) {
     l.stroke += dt * (1.5 + std.f32.min(fast, 5.0) * 1.0)
     let over: f32 = 0.0
     let looks: f32 = 0.0
-    if doing is .Swims { like } {
+    if doing is .Swims { like, .. } {
         if like.doing is .Looks { gone, .. } {
             over = (rules.smooth(3.2, 4.8, gone) - rules.smooth(6.4, 8.0, gone)).to_f32() * 2.7
             looks = std.f32.sin(l.clock * 0.9) * 0.25
@@ -208,7 +208,7 @@ pub fn sealion_words(doing: rules.Sealion) -> Words {
         latin: "Zalophus californianus", name: "California sea lion"
         found: ""
         closer: "Swim closer to calm"
-        calm: if doing is .Swims { .. } { "It rolls over to look at you, and is off again." } else { "It sleeps on the warm rock, breathing slowly." }
+        calm: if doing is .Swims { like, .. } { if like.doing is .Leads { .. } { "It swims ahead, and waits for you." } else { "It rolls over to look at you, and is off again." } } else { "It sleeps on the warm rock, breathing slowly." }
         busy: "It’s seizing: ease back and wait. It keeps your place in the song"
         sung: "Its song, whole. Its breathing slows."
         calmed: "You calmed the sea lion. The seizures let go of it, and it sleeps."

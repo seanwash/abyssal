@@ -229,7 +229,7 @@ fn Dive.octopus_step(mut d: Dive, mut l: Beast, was: Octopus, reef: Reef, dt: f6
         l.body.at = seat_at(reef, 2)
         o = Octopus { mood: .Doze, verse: 2, twist: o.twist, at_ease: d.healed() }
         l.mind = .Octopus(o)
-        if was.owes { d.set_out(reef) }
+        if was.owes { for i in 0..d.beasts.len() { if d.beasts[i].mind is .Octopus(_) { d.set_out(i, reef.rest_at(GIFT)) } } }
         if o.at_ease { d.turn_to_company(mut l, dt) }
         return
     }

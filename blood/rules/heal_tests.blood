@@ -22,14 +22,14 @@ fn Dive.waits_ashore(mut d: Dive, reef: Reef, seconds: f64) { for _i in 0..(seco
 /// What lies on the reef that animal `i` left, finds and gear.
 fn Dive.left_by(d: Dive, i: u64) -> Vec<Thing> { [l.thing for l in d.haul if l.from == .Some(i) && l.lot == Lot.Lying] }
 
-test "a party that calmed everyone and stopped the pump comes back to find them all well, and a new evening brings back every fight but hers" {
+test "a party that calmed everyone and stopped the pump comes back to find them all well, and a new evening brings back only the lingcod's and the cabezon's fights" {
     let reef = Reef.cannery_row()
     let d = Dive.new(reef, log_with(all_calmed(), true))
     d.seat(reef, 0, A)
     assert d.beasts.all({ b => b.calm })
     d.waits_ashore(reef, 1.0)
     d.choose(reef, 0, .Evening)
-    assert !d.beasts[0].calm && !d.beasts[1].calm && !d.beasts[LION_AT].calm && d.beasts[OCTO].calm
+    assert !d.beasts[0].calm && !d.beasts[1].calm && d.beasts[LION_AT].calm && d.beasts[OCTO].calm
     assert d.evening_waits() == .Some(Refusal.StillSick)
     assert d.drone.here && !d.drone.wrecked()
 }
@@ -129,7 +129,7 @@ test "the sea lion swims all its waters without sticking on a rock, comes to loo
     for _i in 0..(420.0 / DT).to_u64() {
         d.fight(reef, DT)
         assert !d.beasts[LION_AT].ashore()
-        if d.beasts[LION_AT].mind is .Sealion(.Swims { like }) { if like.doing is .Swims { to, .. } { if !seen.contains(to) { seen.push(to) } } }
+        if d.beasts[LION_AT].mind is .Sealion(.Swims { like, .. }) { if like.doing is .Swims { to, .. } { if !seen.contains(to) { seen.push(to) } } }
     }
     assert seen.len() == lion_waters().waters.len()
     d.seat(reef, 0, A)
@@ -140,7 +140,7 @@ test "the sea lion swims all its waters without sticking on a rock, comes to loo
         if i == 0 { d.divers[0].body.at = d.beasts[LION_AT].body.at.plus(P3 { x: 5.0, y: 0.0, z: 5.0 }) }
         d.step_alone(reef, 0, Stroke {})
         near = std.f64.min(near, d.divers[0].body.at.dist(d.beasts[LION_AT].body.at))
-        if d.beasts[LION_AT].mind is .Sealion(.Swims { like }) { looked = looked || like.doing is .Looks { .. } }
+        if d.beasts[LION_AT].mind is .Sealion(.Swims { like, .. }) { looked = looked || like.doing is .Looks { .. } }
     }
     assert looked && near > 1.4
 }
@@ -172,4 +172,74 @@ test "a buddy who joins finds the row as the party has it, and their browser is 
     assert seen.octo().at_ease && !seen.beasts[LION_AT].ashore()
     assert seen.beasts[LION_AT].body.at.dist(d.beasts[LION_AT].body.at) < 0.01
     for k in 0..d.haul.len() { assert seen.haul[k].lot == d.haul[k].lot }
+}
+
+test "a well sea lion has one piece of gear out each evening, where a diver can bag it, and leads them to it" {
+    let reef = Reef.cannery_row()
+    let places: Vec<P3> = []
+    for evening in 0u64..12 {
+        let d = Dive.new(reef, log_with(all_calmed(), true))
+        d.chance = Rng.new((evening * 77 + 5).to_u32())
+        d.line = evening % 2
+        d.seat(reef, 0, A)
+        d.waits_ashore(reef, 2.0)
+        // The second half of them come after a new evening, once the other two are calm.
+        if evening >= 6 {
+            for k in 0u64..2 { d.beasts[k].calm = true }
+            d.choose(reef, 0, .Evening)
+            d.waits_ashore(reef, 2.0)
+        }
+        let left = d.left_by(LION_AT)
+        assert left.len() == 1 && left[0] is .Gear { .. }
+        let gift = d.gift_of(LION_AT) ?? P3.ZERO
+        if !places.any({ p => p.dist(gift) < 1.0 }) { places.push(gift) }
+        d.divers[0].aboard = false
+        d.divers[0].body = Body { at: d.beasts[LION_AT].body.at.plus(P3 { x: 4.0, y: 0.0, z: 4.0 }), vel: P3.ZERO, yaw: 0.0 }
+        let led = false
+        let nearest = 1.0e9f64
+        for _i in 0..(100.0 / DT).to_u64() {
+            d.divers[0].air = AIR_MAX
+            let stroke = Stroke {}
+            if d.beasts[LION_AT].mind is .Sealion(.Swims { like, .. }) {
+                if like.doing is .Leads { .. } {
+                    led = true
+                    // They follow it a little way behind.
+                    let to = like.body.at.less(d.divers[0].body.at)
+                    let flat = hyp2(to.x, to.z)
+                    if flat > 3.5 { stroke = Stroke { x: to.x / flat, z: to.z / flat } }
+                    nearest = std.f64.min(nearest, hyp2(like.body.at.x - gift.x, like.body.at.z - gift.z))
+                }
+            }
+            d.step_alone(reef, 0, stroke)
+        }
+        assert led
+        assert nearest < THERE + 0.3
+        d.divers[0].body = Body { at: gift.plus(P3 { x: 0.5, y: 1.2, z: 0.5 }), vel: P3.ZERO, yaw: 3.9 }
+        for _i in 0..20 { d.step_alone(reef, 0, Stroke {}) }
+        for _i in 0..40 { d.step_alone(reef, 0, Stroke { act: true }) }
+        assert d.gift_of(LION_AT).is_none()
+        assert d.bag(0).any({ t => t is .Gear { .. } })
+        // It has shown them all it had.
+        d.step_alone(reef, 0, Stroke {})
+        d.step_alone(reef, 0, Stroke {})
+        assert !(d.beasts[LION_AT].mind is .Sealion(.Swims { like: Seal { doing: .Leads { .. }, .. }, .. }))
+        d.waits_ashore(reef, 2.0)
+        assert d.left_by(LION_AT).len() == 0
+    }
+    assert places.len() > 2
+}
+
+test "a sea lion calmed this evening whose swab was left behind is well the next, and the swab is still to be had" {
+    let reef = Reef.cannery_row()
+    let d = Dive.new(reef, log_with([], true))
+    d.seat(reef, 0, A)
+    d.waits_ashore(reef, 1.0)
+    assert !d.beasts[LION_AT].calm
+    for k in 0u64..3 { d.beasts[k].calm = true }
+    d.choose(reef, 0, .Evening)
+    assert d.beasts[LION_AT].calm && !d.beasts[0].calm
+    d.waits_ashore(reef, 8.0)
+    let swab = d.haul.any({ l => l.lot == Lot.Lying && l.thing is .Find { item: .SealionSwab } && l.at.y < -1.0 && (l.at.y - reef.surface_at(l.at.x, l.at.z, SURFACE_Y)).abs() < 1.0 })
+    assert swab
+    assert d.left_by(LION_AT).len() == 2
 }
