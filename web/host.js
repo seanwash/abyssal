@@ -20,6 +20,7 @@ master.connect(ears.destination);
 const sounds = [];
 /** The sound that lasts until it is let go. */
 let held;
+let single;
 const programs = [];
 const meshes = [];
 const targets = [{ fb: null }];
@@ -84,7 +85,7 @@ const ready = (id) => {
       throw new Error([gl.getProgramInfoLog(p), ...logs].join("\n"));
     }
     gl.useProgram(p);
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       gl.uniform1i(gl.getUniformLocation(p, `t${i}`), i);
     }
     it.g = gl.getUniformLocation(p, "G");
@@ -265,6 +266,22 @@ const imports = {
     const place = new StereoPannerNode(ears, { pan });
     it.connect(new GainNode(ears, { gain })).connect(place).connect(master);
     it.start();
+  },
+  ear_single(id, gain, rate) {
+    single?.level.gain.setTargetAtTime(0, ears.currentTime, 0.005);
+    single?.it.stop(ears.currentTime + 0.04);
+    single = undefined;
+    if (!gain || ears.state !== "running") {
+      return;
+    }
+    const it = new AudioBufferSourceNode(ears, {
+      buffer: sounds[id].buffer,
+      playbackRate: rate,
+    });
+    const level = new GainNode(ears, { gain });
+    it.connect(level).connect(master);
+    it.start();
+    single = { it, level };
   },
   ear_play_from(id, gain, pan, from) {
     if (ears.state !== "running") {
