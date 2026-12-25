@@ -319,7 +319,10 @@ fn Game.toggle_sound(mut g: Game) needs { Speaker } {
 fn Game.held_back(mut g: Game, held: bool) -> bool needs { Gpu, Speaker, Wire } {
     if !g.dive.divers[g.me].aboard { return false }
     if g.shelf.ending && !g.dive.waits {
-        if !held { g.open_ending() }
+        if !held {
+            g.open_ending()
+            g.story.spent = true
+        }
         return true
     }
     match g.desk.space(g.dive, g.shelf) {

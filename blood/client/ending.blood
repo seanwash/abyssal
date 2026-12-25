@@ -109,7 +109,6 @@ fn Game.open_ending(mut g: Game) needs { Gpu, Speaker, Wire } {
         d.divers[i].kit = g.dive.divers[i].kit
     }
     g.begin_story(Story { tale: .Ending, begun: true, shown: ending_scenes(s), lines: ending_lines(s, g.dive.pup_home()), over: 45.0, worth: worth(s), ..Story.new() }, move d)
-    g.story.spent = true
 }
 
 /// You have seen it, so it does not come by itself again. The station hears of that once the line is back.
